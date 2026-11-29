@@ -888,7 +888,9 @@ ui.gotoRename.addEventListener('click', () => showAccountTab('rename'));
 ui.gotoCredentials.addEventListener('click', () => showAccountTab('credentials'));
 ui.logoutAccount.addEventListener('click', async () => {
   ui.logoutAccount.disabled = true;
-  try { await api('/v1/parent/logout', { method: 'POST' }); } catch { /* 已经失效 */ }
+  try {
+    await api('/v1/parent/logout', { method: 'POST', headers: { 'content-type': 'application/json' } });
+  } catch { /* 已经失效 */ }
   ui.logoutAccount.disabled = false;
   showGate('已经退出。');
 });

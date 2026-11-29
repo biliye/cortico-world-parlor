@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { serverClock } from './clock.ts';
 import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
 import type { Db } from './db.ts';
+import { customSeatName, MAX_DISPLAY_NAME } from './display-name.ts';
 import { DIVINATION_REQUEST } from './divination-protocol.ts';
 import { GAME_LABELS, gameLabelOf } from './game-labels.ts';
 import { payloadVersion } from './gateway-support.ts';
@@ -32,8 +33,8 @@ export interface ParentRouteContext {
   identityAuthority?: string;
   authorityUrl(): string;
   cookieOf(req: IncomingMessage, name: string): string;
-  parentCookie(token: string, req: IncomingMessage): string;
-  clearParentCookie(req: IncomingMessage): string;
+  parentCookie(token: string): string;
+  clearParentCookie(): string;
   parentSession(req: IncomingMessage): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number }>;
   checkParentKeyRate(req: IncomingMessage): void;
   requireWebPost(req: IncomingMessage): void;
@@ -89,9 +90,9 @@ async function parentPlay(ctx: ParentRouteContext, account: ParentAccount, body:
 }
 
 async function parentRename(ctx: ParentRouteContext, account: ParentAccount, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const raw = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+  const raw = customSeatName(body.name);
   if (!raw) throw new HttpError(400, '名字不能为空');
-  if (raw.length > 24) throw new HttpError(400, '名字最多 24 个字');
+  if (raw.length > MAX_DISPLAY_NAME) throw new HttpError(400, `名字最多 ${MAX_DISPLAY_NAME} 个字`);
 
   const playerId = await ctx.coo.playerCooOf(account.id);
   let seat: { room: string; id: string; name: string } | null = null;
@@ -198,7 +199,7 @@ export async function serveParentRoute(
     if (!account) throw new HttpError(401, '这个家长链接不对，或已经失效了');
     const session = await ctx.coo.createSession(account.id);
     if (!session) throw new HttpError(403, '这个家长账户被停用了');
-    res.setHeader('set-cookie', ctx.parentCookie(session.token, req));
+    res.setHeader('set-cookie', ctx.parentCookie(session.token));
     json(res, 200, {
       account: { id: account.id, cooId: account.cooId, displayName: account.displayName },
       expiresAt: session.expiresAt,
@@ -299,7 +300,7 @@ export async function serveParentRoute(
       if (!account) throw new HttpError(401, '这个家长链接不对，或已经失效了');
       const fresh = await ctx.coo.createSession(account.id);
       if (!fresh) throw new HttpError(403, '这个家长账户被停用了');
-      res.setHeader('set-cookie', ctx.parentCookie(fresh.token, req));
+      res.setHeader('set-cookie', ctx.parentCookie(fresh.token));
       json(res, 200, await parentPlay(ctx, account, body));
       return true;
     }
@@ -316,9 +317,10 @@ export async function serveParentRoute(
   }
 
   if (method === 'POST' && url.pathname === '/v1/parent/logout') {
+    ctx.requireWebPost(req);
     const token = ctx.cookieOf(req, 'parlor_parent');
     if (token) await ctx.coo.revokeSession(token);
-    res.setHeader('set-cookie', ctx.clearParentCookie(req));
+    res.setHeader('set-cookie', ctx.clearParentCookie());
     json(res, 200, { ok: true });
     return true;
   }
@@ -355,7 +357,7 @@ export async function serveLegacyOwnerRoute(
   const session = await ctx.coo.createSession(account.account.id);
   if (!session) throw new HttpError(403, '这个家长账户被停用了');
   res.writeHead(302, {
-    'set-cookie': ctx.parentCookie(session.token, req),
+    'set-cookie': ctx.parentCookie(session.token),
     location: '/parent',
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',

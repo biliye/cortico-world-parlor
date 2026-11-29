@@ -1581,13 +1581,10 @@ export class TableHost {
   }
 
   private async insertTableSeat(tableId: string, seatId: string, cooId: string, position: number, isBot: boolean, now: number): Promise<void> {
-    const exists = await this.db.prepare(
-      'SELECT 1 AS ok FROM table_seats WHERE table_id = ? AND seat_id = ?',
-    ).get(tableId, seatId);
-    if (exists) return;
     await this.db.prepare(
       `INSERT INTO table_seats(table_id, room_id, seat_id, coo_id, position, is_bot, joined_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (table_id, seat_id) DO UPDATE SET left_at = NULL, auto = 0`,
     ).run(tableId, this.roomId, seatId, cooId, position, isBot ? 1 : 0, now);
   }
 

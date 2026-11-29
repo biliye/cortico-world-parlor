@@ -12,6 +12,7 @@
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { migrate, withTransaction, type Db } from './db.ts';
+import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { isCooId, isCooSecret, type ClaimResult } from './ledger.ts';
 
 /**
@@ -44,7 +45,6 @@ export class AccountCreationRateError extends Error {
     this.name = 'AccountCreationRateError';
   }
 }
-export const MAX_DISPLAY_NAME = 24;
 /** ownerKey 是 24 字节随机；SHA-256 足够，不拿它当低熵密码。 */
 export const OWNER_KEY_BYTES = 24;
 
@@ -140,7 +140,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const OWNER_KEY_SHAPE = /^[A-Za-z0-9_-]{32}$/;
 
 const cleanName = (value: unknown): string => (
-  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, MAX_DISPLAY_NAME) : ''
+  truncateDisplayName(normalizeDisplayName(value), MAX_DISPLAY_NAME)
 );
 
 const hashKey = (key: string): string => createHash('sha256').update(key).digest('hex');
@@ -152,8 +152,8 @@ const hashKey = (key: string): string => createHash('sha256').update(key).digest
  * 那时库里还查不到席位名，所以调用方要把孩子名直接传进来，走同一个约定。
  */
 export const parentAccountName = (child: string): string => {
-  const name = child.trim();
-  return name ? cleanName(`${name}的家长`) : '家长';
+  const name = truncateDisplayName(normalizeDisplayName(child), MAX_DISPLAY_NAME - '的家长'.length);
+  return name ? `${name}的家长` : '家长';
 };
 
 const sameHash = (a: string, b: string): boolean => {
@@ -322,14 +322,16 @@ export class CooAccountDb {
   async findParentsByName(name: string): Promise<{ accountId: string; cooId: string | null; name: string }[]> {
     const clean = cleanName(name);
     if (!clean) return [];
+    // 旧账户的显示名可能仍保留全角等兼容字符。
+    const original = hasInvalidNameCharacters(name) ? clean : truncateDisplayName(name.trim().replace(/\s+/g, ' '), MAX_DISPLAY_NAME);
     const rows = await this.db.prepare(
       `SELECT a.id AS account_id, a.player_coo_id AS coo_id, a.display_name AS account_name,
               COALESCE(c.display_name, '') AS player_name
          FROM accounts a
          LEFT JOIN coos c ON c.id = a.player_coo_id
         WHERE a.status = 'active'
-          AND (lower(a.display_name) = lower(?) OR lower(c.display_name) = lower(?))`,
-    ).all(clean, clean) as {
+          AND (lower(a.display_name) IN (lower(?), lower(?)) OR lower(c.display_name) IN (lower(?), lower(?)))`,
+    ).all(clean, original, clean, original) as {
       account_id: string; coo_id: string | null; account_name: string; player_name: string;
     }[];
     const seen = new Set<string>();

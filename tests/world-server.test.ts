@@ -81,9 +81,51 @@ describe('WorldServer 聊天网关', () => {
 
     for (let i = 0; i < 60; i++) expect(await search(A)).toBe(200);
     expect((await get(app.url, '/v1/people', first.body.token as string)).status).toBe(429);
+    expect((await get(app.url, `/v1/dm?peer=${B}`, first.body.token as string)).status).toBe(429);
+    expect((await get(app.url, '/v1/dm/threads', first.body.token as string)).status).toBe(429);
     expect(await search(B)).toBe(200);
     now += 60_000;
     expect(await search(A)).toBe(200);
+  });
+
+  it('同一席位带有效令牌再次入场，继续使用原令牌', async () => {
+    const app = await start();
+    const first = await post(app.url, '/v1/join', { name: '阿岚' }, cooHeaders(A));
+    expect(first.status).toBe(200);
+    const token = first.body.token as string;
+    const repeated = await post(app.url, '/v1/join', { name: '阿岚', room: 'lobby' }, {
+      ...cooHeaders(A), authorization: `Bearer ${token}`,
+    });
+    expect(repeated.body).toMatchObject({ seat: first.body.seat, token });
+    expect((await get(app.url, '/v1/room', token)).status).toBe(200);
+  });
+
+  it('接受 64 KiB 的 JSON 请求，超过上限时返回完整的错误响应', async () => {
+    const app = await start();
+    const body = JSON.stringify({ name: '阿岚' });
+    const send = (size: number) => fetch(app.url + '/v1/join', {
+      method: 'POST', headers: cooHeaders(A),
+      body: body + ' '.repeat(size - Buffer.byteLength(body)),
+    });
+    const allowed = await send(64 * 1024);
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ room: 'lobby' });
+    const rejected = await send(64 * 1024 + 1);
+    expect(rejected.status).toBe(413);
+    expect(rejected.headers.get('connection')).toBe('close');
+    expect(await rejected.json()).toEqual({ error: '请求体太大' });
+  });
+
+  it('按身份限制创建客厅，窗口结束后恢复额度', async () => {
+    let now = Date.now();
+    const app = await start({ now: () => now });
+    for (let index = 0; index < 5; index++) {
+      expect((await post(app.url, '/v1/rooms', { name: `客厅 ${index}` }, cooHeaders(A))).status).toBe(200);
+    }
+    expect((await post(app.url, '/v1/rooms', { name: '稍后创建' }, cooHeaders(A))).status).toBe(429);
+    expect((await post(app.url, '/v1/rooms', { name: '其他人的厅' }, cooHeaders(B))).status).toBe(200);
+    now += 10 * 60_000;
+    expect((await post(app.url, '/v1/rooms', { name: '稍后创建' }, cooHeaders(A))).status).toBe(200);
   });
 
   it('搜人并发名额用完时仍可读取大厅目录，完成后释放名额', async () => {

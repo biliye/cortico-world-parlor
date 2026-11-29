@@ -19,7 +19,7 @@ export interface WebPlayerRouteContext {
   identityAuthority?: string;
   audienceUrl(): string;
   cookieOf(req: IncomingMessage, name: string): string;
-  webCookie(req: IncomingMessage, token: string, expiresAt?: number): string;
+  webCookie(token: string, expiresAt?: number): string;
   requireWebPost(req: IncomingMessage): void;
   checkOperator(req: IncomingMessage): void;
   checkLoginIpRate(req: IncomingMessage): void;
@@ -111,13 +111,13 @@ export async function serveWebPlayerRoute(
       else if (await ctx.coo.registerCoo(id, secret, 'human', name) !== 'ok') throw new HttpError(500, '无法建立游客身份');
     });
     await ctx.logoutWebPlayer(cookie);
-    res.setHeader('set-cookie', ctx.webCookie(req, session.token, session.expiresAt));
+    res.setHeader('set-cookie', ctx.webCookie(session.token, session.expiresAt));
     json(res, 200, { ok: true });
     return;
   }
   if (path === 'logout' && method === 'POST') {
     await ctx.logoutWebPlayer(cookie);
-    res.setHeader('set-cookie', ctx.webCookie(req, ''));
+    res.setHeader('set-cookie', ctx.webCookie(''));
     json(res, 200, { ok: true });
     return;
   }

@@ -212,6 +212,16 @@ export async function recoverRoomTables(deps: TableRecoveryDeps): Promise<void> 
       deps.tables.set(row.id, await buildFrozenTable(deps, row));
       continue;
     }
+    const seatIds = engine.seatIds();
+    if (seatIds.length > 0) {
+      // 旧网关重新入桌时可能保留了退桌时间。只恢复快照及当前牌桌锁都确认在桌的席位。
+      await deps.db.prepare(
+        `UPDATE table_seats SET left_at = NULL, auto = 0
+         WHERE table_id = ? AND left_at IS NOT NULL AND seat_id IN (${seatIds.map(() => '?').join(', ')})
+           AND EXISTS (SELECT 1 FROM active_table_players p
+                       WHERE p.table_id = table_seats.table_id AND p.coo_id = table_seats.coo_id)`,
+      ).run(row.id, ...seatIds);
+    }
     const autoRows = await deps.db.prepare(
       'SELECT seat_id FROM table_seats WHERE table_id = ? AND auto = 1 AND left_at IS NULL',
     ).all(row.id) as unknown as Array<{ seat_id: string }>;

@@ -25,7 +25,7 @@ afterEach(async () => {
   dir = undefined;
 });
 
-const start = async (): Promise<WorldServer> => {
+const start = async (publicUrl?: string): Promise<WorldServer> => {
   dir = mkdtempSync(join(tmpdir(), 'parlor-parent-'));
   server = await WorldServer.create({ allowGuestJoin: true,
     ...(await pgServerStorage(join(dir, 'parlor.db'))),
@@ -33,6 +33,7 @@ const start = async (): Promise<WorldServer> => {
     inviteCode: 'inv',
     defaultRoomId: 'lobby',
     trustLoopbackProxy: true,
+    ...(publicUrl ? { publicUrl } : {}),
   });
   await server.listen();
   return server;
@@ -74,6 +75,26 @@ const fillLobby = async (app: WorldServer): Promise<void> => {
 };
 
 describe('家长下场', () => {
+  it('HTTPS 家长页签发并清除 Secure 会话，退出后原会话失效', async () => {
+    const origin = 'https://parlor.example.test';
+    const app = await start(origin);
+    const joined = await post(app.url, '/v1/join', { name: '小满' }, {
+      ...cooHeaders(COO), 'x-parlor-invite': 'inv',
+    });
+    const session = await post(app.url, '/v1/parent/session', { key: joined.body.ownerKey });
+    const setCookie = session.headers.get('set-cookie') ?? '';
+    expect(session.status).toBe(200);
+    expect(setCookie).toContain('; Secure');
+    const cookie = setCookie.split(';')[0]!;
+    const unsupported = await post(app.url, '/v1/parent/logout', {}, { origin, cookie, 'content-type': 'text/plain' });
+    expect(unsupported.status).toBe(403);
+    expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(200);
+    const logout = await post(app.url, '/v1/parent/logout', {}, { origin, cookie });
+    expect(logout.status).toBe(200);
+    expect(logout.headers.get('set-cookie')).toContain('Max-Age=0; Secure');
+    expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(401);
+  });
+
   it('普通客厅占满 30 席时，带钥匙和会话下场都直接落到大厅', async () => {
     const app = await start();
     const child = await post(app.url, '/v1/rooms/lobby/join', { name: '小满' }, {

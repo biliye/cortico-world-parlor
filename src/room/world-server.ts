@@ -13,6 +13,7 @@ import { isCooId, isCooSecret } from './ledger.ts';
 import { serverClock } from './clock.ts';
 import { AccountCreationRateError, AccountLimitError, CooAccountDb, parentAccountName, type ParentAccount } from './coo-account-db.ts';
 import { migrate, withTransaction, type Db } from './db.ts';
+import { customSeatName, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { openStorage, type StorageKind } from './storage/open.ts';
 import { HALL_CAPACITY } from './schema.ts';
 import { LedgerDb } from './ledger-db.ts';
@@ -260,8 +261,9 @@ export class WorldServer {
   private readonly peopleConcurrency: number;
   private readonly peopleRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 60 }, PUBLIC_RATE_OVERFLOW);
   private peopleInFlight = 0;
+  private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
   private readonly webLoginIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
-  private readonly webRedeemIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
+  private readonly webRedeemIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
   private readonly webLoginNameRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 10 }, PUBLIC_RATE_OVERFLOW);
   private readonly webCredentialRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 5 });
   private readonly divinationChatRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 12 });
@@ -419,9 +421,11 @@ export class WorldServer {
           try { res.end(); } catch { /* 已断开 */ }
           return;
         }
-        if (statusOf(error) >= 500) console.error('parlor: 请求失败', { method: req.method, path: new URL(req.url ?? '/', 'http://localhost').pathname, error: messageOf(error) });
+        const status = statusOf(error);
+        if (status >= 500) console.error('parlor: 请求失败', { method: req.method, url: req.url?.split('?')[0], error: messageOf(error) });
         const alreadySeated = (error instanceof HostError || error instanceof RoomSeatError) && error.code === 'already_seated';
-        json(res, statusOf(error), { error: messageOf(error), ...(alreadySeated ? { code: 'already_seated' } : {}) });
+        const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
+        json(res, status, { error: message, ...(alreadySeated ? { code: 'already_seated' } : {}) });
       });
     });
     const bind = (): Promise<number> => new Promise<number>((resolve, reject) => {
@@ -849,16 +853,21 @@ export class WorldServer {
       if (!this.identityRates.take(this.requestIpRateKey(req), this.now())) throw new HttpError(429, '身份请求太频繁，请稍后重试');
       try {
         const audience = identityOrigin(String(body.audience ?? ''));
-        let cooId = String(body.cooId ?? ''), secret = String(body.cooSecret ?? ''), name = String(body.name ?? '');
+        let cooId = String(body.cooId ?? ''), secret = String(body.cooSecret ?? ''), name: string;
         let kind: 'pet' | 'human' = body.kind === 'human' ? 'human' : 'pet';
         if (body.useParent === true && cookieOf(req, 'parlor_parent')) {
           if (headerValue(req, 'origin') !== this.audienceUrl()) throw new HttpError(403, '来源不对');
           const player = await this.ensurePlayerCoo((await this.parentSession(req)).account);
           cooId = player.cooId; secret = player.secret; name = player.name; kind = 'human';
+        } else {
+          name = customSeatName(body.name);
         }
         const person = await this.registry.enroll(cooId, secret, name, kind);
         json(res, 200, await this.registry.issue(person, audience));
-      } catch (error) { throw new HttpError(403, messageOf(error)); }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(403, messageOf(error));
+      }
       return;
     }
     if (path === '/v1/identity/verify') {
@@ -884,7 +893,7 @@ export class WorldServer {
     await withTransaction(this.db, async () => {
       await this.db.prepare(`INSERT INTO coos(id,kind,display_name,created_at,last_seen_at) VALUES (?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,last_seen_at=excluded.last_seen_at`)
-        .run(person!.cooId, person!.kind, person!.name, this.now(), this.now());
+        .run(person!.cooId, person!.kind, truncateDisplayName(normalizeDisplayName(person!.name), MAX_DISPLAY_NAME), this.now(), this.now());
       await this.db.prepare('INSERT INTO global_handles(coo_id,handle) VALUES (?,?) ON CONFLICT(coo_id) DO UPDATE SET handle=excluded.handle')
         .run(person!.cooId, person!.handle);
     });
@@ -1005,8 +1014,8 @@ export class WorldServer {
     });
   }
 
-  private webCookie(req: IncomingMessage, token: string, expiresAt = 0): string {
-    const secure = this.audienceUrl().startsWith('https:') || headerValue(req, 'x-forwarded-proto') === 'https' ? '; Secure' : '';
+  private webCookie(token: string, expiresAt = 0): string {
+    const secure = this.audienceUrl().startsWith('https:') ? '; Secure' : '';
     const maxAge = Math.max(0, Math.ceil((expiresAt - this.now()) / 1000));
     return `parlor_web=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`;
   }
@@ -1029,8 +1038,8 @@ export class WorldServer {
       identityAuthority: this.identityAuthority,
       authorityUrl: () => this.authorityUrl(),
       cookieOf,
-      parentCookie: (token, req) => this.parentCookie(token, req),
-      clearParentCookie: (req) => this.clearParentCookie(req),
+      parentCookie: (token) => this.parentCookie(token),
+      clearParentCookie: () => this.clearParentCookie(),
       parentSession: (req) => this.parentSession(req),
       checkParentKeyRate: (req) => this.checkParentKeyRate(req),
       requireWebPost: (req) => this.requireWebPost(req),
@@ -1054,7 +1063,7 @@ export class WorldServer {
       identityAuthority: this.identityAuthority,
       audienceUrl: () => this.audienceUrl(),
       cookieOf,
-      webCookie: (r, token, expiresAt) => this.webCookie(r, token, expiresAt),
+      webCookie: (token, expiresAt) => this.webCookie(token, expiresAt),
       requireWebPost: (r) => this.requireWebPost(r),
       checkOperator: (r) => this.checkOperator(r),
       checkLoginIpRate: (r) => this.checkWebRate(this.webLoginIpRates, this.requestIpRateKey(r)),
@@ -1077,7 +1086,9 @@ export class WorldServer {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const method = req.method ?? 'GET';
-    if (method !== 'GET' || url.pathname !== '/v1/people') return this.route(req, res, url, method);
+    if (method !== 'GET' || !['/v1/people', '/v1/dm', '/v1/dm/threads'].includes(url.pathname)) {
+      return this.route(req, res, url, method);
+    }
 
     // 搜人先占独立名额，再验通行证或席位，避免认证查询也挤进共享 PG 池。
     if (this.peopleInFlight >= this.peopleConcurrency) {
@@ -1198,9 +1209,9 @@ export class WorldServer {
       const seat = token ? await seatByTokenHash(this.db, hashSeatToken(token)) : undefined;
       if (!seat || seat.releasedAt !== null) throw new HttpError(401, '席位令牌无效或已经离开');
       const body = await readJson(req);
-      const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+      const name = customSeatName(body.name);
       if (!name) throw new HttpError(400, '名字不能为空');
-      if (name.length > 24) throw new HttpError(400, '名字最多 24 个字');
+      if (name.length > MAX_DISPLAY_NAME) throw new HttpError(400, `名字最多 ${MAX_DISPLAY_NAME} 个字`);
       await withTransaction(this.db, async () => {
         await renameSeat(this.db, seat.roomId, seat.id, name);
         await this.coo.renameCooDisplay(seat.cooId, name);
@@ -1438,7 +1449,8 @@ export class WorldServer {
       if (!room) throw new HttpError(404, '要去的客厅不存在');
       if (room.archivedAt !== null) throw new HttpError(409, '那个客厅已经归档了');
       this.checkInviteRate(cooId);
-      const extra = typeof body.text === 'string' ? body.text.trim().slice(0, 200) : '';
+      const extra = typeof body.text === 'string' ? body.text.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 200) : '';
+      const note = extra ? ` 附言 ${JSON.stringify(extra)}` : '';
       const now = this.now();
 
       // 私密厅：只有房主能邀请；邀请先挂起，接受之后才写长期准入。
@@ -1467,15 +1479,15 @@ export class WorldServer {
           });
           invitationId = invitation.id;
           const line = target.kind === 'human'
-            ? `${seat.name} 邀请你加入私密客厅「${room.name}」${extra ? `：${extra}` : ''}。打开网页的「信箱」，点「接受并进去」。`
-            : `${seat.name} 邀请你加入私密客厅「${room.name}」${extra ? `：${extra}` : ''}。用 parlor_room {op:"accept",params:{id:"${invitation.id}"}} 接受。`;
+            ? `${seat.name} 邀请你加入私密客厅「${room.name}」。打开网页的「信箱」，点「接受并进去」。`
+            : `${seat.name} 邀请你加入私密客厅「${room.name}」。用 parlor_room {op:"accept",params:{id:"${invitation.id}"}} 接受。`;
           const letter = await new MailDb(this.db, { now: this.now }).append({
             to: target.cooId,
             room: room.id,
             kind: 'invite',
             action: 'room_invite',
             fromName: seat.name,
-            text: line,
+            text: line + note,
             invitationId: invitation.id,
           });
           mailSeq = letter.seq;
@@ -1495,14 +1507,14 @@ export class WorldServer {
       const how = target.kind === 'human'
         ? '。打开网页的「信箱」点「进去」就到。'
         : '。用 parlor_room visit 进去。';
-      const line = `${seat.name} 邀请你去「${room.name}」${extra ? `：${extra}` : ''}${how}`;
+      const line = `${seat.name} 邀请你去「${room.name}」${how}`;
       const letter = await new MailDb(this.db, { now: this.now }).append({
         to: target.cooId,
         room: room.id,
         kind: 'invite',
         action: 'invite',
         fromName: seat.name,
-        text: line,
+        text: line + note,
       });
       if (target.roomId) {
         await (await this.host(target.roomId)).pingSeat(target.cooId, line, {
@@ -1521,13 +1533,13 @@ export class WorldServer {
     }
 
     if (method === 'GET' && url.pathname === '/v1/dm/threads') {
-      const cooId = await this.cooOrSeat(req);
+      const cooId = await this.peopleLookupActor(req);
       json(res, 200, await this.dm.dmThreads(cooId));
       return;
     }
 
     if (method === 'GET' && url.pathname === '/v1/dm') {
-      const cooId = await this.cooOrSeat(req);
+      const cooId = await this.peopleLookupActor(req);
       const peer = (url.searchParams.get('peer') ?? '').trim();
       if (!peer) throw new HttpError(400, '要看和谁的会话？');
       const before = Number(url.searchParams.get('before') ?? 0) || 0;
@@ -1547,8 +1559,7 @@ export class WorldServer {
     }
 
     if (method === 'GET' && url.pathname === '/v1/people') {
-      const cooId = await this.cooOrSeat(req);
-      if (!this.peopleRates.take(cooId, this.now())) throw new HttpError(429, '搜人太频繁，请稍后再试');
+      const cooId = await this.peopleLookupActor(req);
       const q = (url.searchParams.get('q') ?? '').trim();
       json(res, 200, await this.dm.searchPeople(cooId, q));
       return;
@@ -1576,6 +1587,7 @@ export class WorldServer {
     if (method === 'POST' && url.pathname === '/v1/rooms') {
       const cooId = await this.cooAuth(req);
       const body = await readJson(req);
+      if (!this.roomCreationRates.take(cooId, this.now())) throw new HttpError(429, '创建客厅太频繁，请稍后再试');
       const name = typeof body.name === 'string' ? body.name : '';
       const visibility = typeof body.visibility === 'string' ? body.visibility as 'public' | 'unlisted' | 'private' : undefined;
       const capacity = typeof body.capacity === 'number' ? body.capacity : undefined;
@@ -1836,7 +1848,10 @@ export class WorldServer {
       const body = await readJson(req);
       const parent = body.parent === true ? (await this.parentSession(req)).account : null;
       if (!this.allowGuestJoin && !parent) throw new HttpError(403, '请用家长的下场玩链接');
-      if (!parent) this.checkInvite(req, body);
+      if (!parent) {
+        this.checkInvite(req, body);
+        customSeatName(person.name);
+      }
       if (parent) {
         const previous = await this.coo.playerCooOf(parent.id);
         if (previous && previous !== person.cooId) throw new HttpError(409, '此家长已有另一份玩家身份；请保留旧记录，暂不能自动合并');
@@ -1871,7 +1886,7 @@ export class WorldServer {
       }
       const body = await readJson(req);
       this.checkInvite(req, body);
-      const name = typeof body.name === 'string' ? body.name : '';
+      const name = customSeatName(body.name);
       const value = typeof body.room === 'string' && body.room.trim() ? body.room.trim() : this.defaultRoomId;
       const room = (await getRoom(this.db, value)) ?? (await resolveRoom(this.db, value));
       if (!room) throw new HttpError(404, `客厅不存在：${value}`);
@@ -1914,6 +1929,12 @@ export class WorldServer {
     }
   }
 
+  private async peopleLookupActor(req: IncomingMessage): Promise<string> {
+    const cooId = await this.cooOrSeat(req);
+    if (!this.peopleRates.take(cooId, this.now())) throw new HttpError(429, '搜人太频繁，请稍后再试');
+    return cooId;
+  }
+
   private async roomRoute(
     req: IncomingMessage,
     res: ServerResponse,
@@ -1924,7 +1945,10 @@ export class WorldServer {
   ): Promise<void> {
     if (action === 'join' && method === 'POST') {
       const body = await readJson(req);
-      const name = typeof body.name === 'string' ? body.name : '';
+      if (url.pathname === '/v1/join' && body.room !== undefined && body.room !== roomId) {
+        throw new HttpError(400, '进入指定客厅请用 /v1/rooms/{room}/join');
+      }
+      const name = customSeatName(body.name);
       // 全局登记只证明身份，入场仍需目标服务器的邀请码；换厅使用已入场的席位令牌。
       if (this.identityAuthority || await this.identify(req) === null) this.checkInvite(req, body);
       const cooId = await this.cooAuth(req, name);
@@ -1944,11 +1968,13 @@ export class WorldServer {
       const account = await this.ensureAccount(req, cooId, name ? parentAccountName(name) : undefined);
       const host = await this.host(roomId);
       // 同一身份丢了令牌时续用原席位；身份认证与房间准入已在上面核过。
-      const joined = resumeSeatId !== undefined || await host.seatOf(cooId) ? await host.reissueSeatToken(cooId, undefined, resumeSeatId) : await host.join(cooId, {
-        name,
-        ...(typeof body.kind === 'string' ? { kind: body.kind as SeatKind } : {}),
-        ...(typeof body.tier === 'string' ? { tier: body.tier as WakeTier } : {}),
-      });
+      const joined = resumeSeatId !== undefined || await host.seatOf(cooId)
+        ? await host.reissueSeatToken(cooId, undefined, resumeSeatId, bearer(req))
+        : await host.join(cooId, {
+          name,
+          ...(typeof body.kind === 'string' ? { kind: body.kind as SeatKind } : {}),
+          ...(typeof body.tier === 'string' ? { tier: body.tier as WakeTier } : {}),
+        });
       if (resumeSeatId === undefined) await this.db.prepare('UPDATE coo_sessions SET return_room_id=NULL WHERE coo_id=?').run(cooId);
       this.pokeClock();
       json(res, 200, {
@@ -1975,7 +2001,7 @@ export class WorldServer {
       if (webSession?.guest_room_id && target.id !== webSession.guest_room_id) throw new HttpError(403, '游客可在获邀客厅试玩');
       const moved = await (await this.host(roomId)).switchTo(seat.cooId, target.id, {
         ...(isWebSeatToken(token) ? { token, preserveToken: true } : {}),
-        ...(typeof body.name === 'string' ? { name: body.name } : {}),
+        ...(typeof body.name === 'string' ? { name: customSeatName(body.name) } : {}),
       });
       // 网页可在同一次往返取得目的地首屏；继续复用 /room 的本人权限投影。
       // 换席位已经提交，首屏读取失败仍须交还新令牌，让客户端单独补读。
@@ -2427,13 +2453,13 @@ export class WorldServer {
     if (!this.ownerKeyVerifyTimes.take(this.requestIpRateKey(req), this.now())) throw new HttpError(429, '试得太多了，过一会儿再试');
   }
 
-  private parentCookie(token: string, req: IncomingMessage): string {
-    const secure = headerValue(req, 'x-forwarded-proto') === 'https' ? '; Secure' : '';
+  private parentCookie(token: string): string {
+    const secure = this.audienceUrl().startsWith('https:') ? '; Secure' : '';
     return `parlor_parent=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(30 * 24 * 3600)}${secure}`;
   }
 
-  private clearParentCookie(req: IncomingMessage): string {
-    const secure = headerValue(req, 'x-forwarded-proto') === 'https' ? '; Secure' : '';
+  private clearParentCookie(): string {
+    const secure = this.audienceUrl().startsWith('https:') ? '; Secure' : '';
     return `parlor_parent=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`;
   }
 
@@ -2529,9 +2555,9 @@ export class WorldServer {
       if (existing) {
         const name = await this.coo.cooDisplayName(existing) || await this.defaultPlayerName(account);
         await this.coo.rotateSecret(existing, secret);
-        return { cooId: existing, secret, name: name.slice(0, 24) };
+        return { cooId: existing, secret, name: truncateDisplayName(normalizeDisplayName(name), MAX_DISPLAY_NAME) };
       }
-      const name = (requested.trim() || await this.defaultPlayerName(account)).slice(0, 24);
+      const name = truncateDisplayName(customSeatName(requested) || await this.defaultPlayerName(account), MAX_DISPLAY_NAME);
       const cooId = randomUUID();
       const created = await this.coo.registerCoo(cooId, secret, 'human', name);
       if (created !== 'ok') throw new HttpError(500, '建不了家长的游戏身份');
@@ -2543,8 +2569,10 @@ export class WorldServer {
   /** 家长玩家的默认名「<孩子名>家的家长」；孩子不在座就退回孩子的显示名，最后退回「家长」。 */
   private async defaultPlayerName(account: ParentAccount): Promise<string> {
     const seat = await activeSeatForCoo(this.db, account.cooId);
-    const child = (seat?.name || await this.coo.cooDisplayName(account.cooId) || '').trim();
-    return child ? `${child}家的家长` : '家长';
+    const suffix = '家的家长';
+    const child = normalizeDisplayName(seat?.name || await this.coo.cooDisplayName(account.cooId));
+    const short = truncateDisplayName(child, MAX_DISPLAY_NAME - suffix.length);
+    return short ? short + suffix : '家长';
   }
 
   /** 回放是 7 天；事件表只增不减会一直长，所以每小时清一次。 */

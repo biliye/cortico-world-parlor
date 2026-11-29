@@ -15,6 +15,7 @@ import { LUCK_WINDOW_MS, rollLuck, type LuckOutcome } from './gifts/luck.ts';
  */
 import { randomBytes } from 'node:crypto';
 import { withTransaction, type Db } from './db.ts';
+import { MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { DIVINATION_ROOM, isDivinationRoom } from './divination-protocol.ts';
 import { EventDb } from './event-db.ts';
 import { parseHandleQuery } from './handles.ts';
@@ -91,7 +92,6 @@ export interface WhisperResult {
 }
 
 const MAX_TEXT = 400;
-const MAX_NAME = 24;
 
 const cleanText = (value: string): string => {
   const text = typeof value === 'string' ? value.trim() : '';
@@ -101,7 +101,7 @@ const cleanText = (value: string): string => {
 };
 
 const cleanName = (value: string): string => {
-  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME) : '';
+  const name = truncateDisplayName(normalizeDisplayName(value), MAX_DISPLAY_NAME);
   if (!name) throw new HostError('invalid', '名字不能为空');
   return name;
 };
@@ -244,13 +244,14 @@ export class RoomHost {
   }
 
   /** 同一个席位换一枚新令牌（家长再次下场）：席位、可见区间、账本都不动。 */
-  async reissueSeatToken(cooId: string, token = this.makeToken(), expectedSeatId?: string): Promise<{ seat: SeatRow; token: string }> {
+  async reissueSeatToken(cooId: string, token = this.makeToken(), expectedSeatId?: string, currentToken = ''): Promise<{ seat: SeatRow; token: string }> {
     return withTransaction(this.db, async () => {
       await lockCooRows(this.db, [cooId]);
       const seat = await this.seatOf(cooId);
       if (!seat) throw new HostError('not_found', '你不在这个客厅里');
       if (expectedSeatId !== undefined && seat.id !== expectedSeatId) throw new HostError('conflict', '席位已变化，请重新连接');
-      await updateSeatToken(this.db, this.roomId, seat.id, hashSeatToken(token));
+      if (currentToken && hashSeatToken(currentToken) === seat.tokenHash) token = currentToken;
+      else await updateSeatToken(this.db, this.roomId, seat.id, hashSeatToken(token));
       await touchSeatSeen(this.db, this.roomId, seat.id, this.now());
       return { seat, token };
     });
