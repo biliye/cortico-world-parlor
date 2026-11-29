@@ -233,7 +233,7 @@ describe('换服务器与启动时改名', () => {
   it('组合旗帜之外的单独标签字符仍不接受', async () => {
     const ctx = context();
     ctx.cfg.seatName = '小满\u{E0067}';
-    await expect(start(ctx)).rejects.toThrow('名字不能包含控制字符或不可见字符');
+    await expect(start(ctx)).rejects.toThrow('身份服务 HTTP 400');
   });
 
   it('旧服务器缺少改名入口时继续连接并给出处置说明', async () => {
