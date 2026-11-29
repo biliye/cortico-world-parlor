@@ -86,6 +86,8 @@ describe('家长下场', () => {
     expect(session.status).toBe(200);
     expect(setCookie).toContain('; Secure');
     const cookie = setCookie.split(';')[0]!;
+    const directOrigin = await post(app.url, '/v1/parent/logout', {}, { origin: app.url, cookie });
+    expect(directOrigin.status).toBe(403);
     const unsupported = await post(app.url, '/v1/parent/logout', {}, { origin, cookie, 'content-type': 'text/plain' });
     expect(unsupported.status).toBe(403);
     expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(200);
@@ -97,6 +99,23 @@ describe('家长下场', () => {
     expect(logout.status).toBe(200);
     expect(logout.headers.get('set-cookie')).toContain('Max-Age=0; Secure');
     expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(401);
+  });
+
+  it.each(['empty', 'json'] as const)('未配置公开源时 localhost 家长页可以用 %s 请求退出', async format => {
+    const app = await start();
+    const origin = app.url.replace('127.0.0.1', 'localhost');
+    const joined = await post(origin, '/v1/join', { name: '小满' }, {
+      ...cooHeaders(COO), 'x-parlor-invite': 'inv',
+    });
+    expect(joined.status).toBe(200);
+    const session = await post(origin, '/v1/parent/session', { key: joined.body.ownerKey });
+    expect(session.status).toBe(200);
+    const cookie = session.headers.get('set-cookie')!.split(';')[0];
+    const headers = new Headers({ origin, cookie, 'sec-fetch-site': 'same-origin' });
+    if (format === 'json') headers.set('content-type', 'application/json');
+    const logout = await fetch(origin + '/v1/parent/logout', { method: 'POST', headers });
+    expect(logout.status).toBe(200);
+    expect((await getWith(origin, '/v1/parent/me', { cookie })).status).toBe(401);
   });
 
   it('普通客厅占满 30 席时，带钥匙和会话下场都直接落到大厅', async () => {

@@ -13,7 +13,7 @@ import { isCooId, isCooSecret } from './ledger.ts';
 import { serverClock } from './clock.ts';
 import { AccountCreationRateError, AccountLimitError, CooAccountDb, parentAccountName, type ParentAccount } from './coo-account-db.ts';
 import { migrate, withTransaction, type Db } from './db.ts';
-import { customSeatName, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
+import { cooSeatName, customSeatName, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { openStorage, type StorageKind } from './storage/open.ts';
 import { HALL_CAPACITY } from './schema.ts';
 import { LedgerDb } from './ledger-db.ts';
@@ -860,7 +860,7 @@ export class WorldServer {
           const player = await this.ensurePlayerCoo((await this.parentSession(req)).account);
           cooId = player.cooId; secret = player.secret; name = player.name; kind = 'human';
         } else {
-          name = customSeatName(body.name);
+          name = kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name);
         }
         const person = await this.registry.enroll(cooId, secret, name, kind);
         json(res, 200, await this.registry.issue(person, audience));
@@ -1023,8 +1023,12 @@ export class WorldServer {
   private requireWebPost(req: IncomingMessage, { allowSameOriginEmpty = false } = {}): void {
     const origin = headerValue(req, 'origin');
     const site = headerValue(req, 'sec-fetch-site');
-    const audience = this.audienceUrl();
-    if ((origin && origin !== audience) || site === 'cross-site') {
+    const host = headerValue(req, 'host');
+    const directOrigin = `http://${host}`;
+    // 直连 HTTP 使用浏览器访问的 Host。反代部署仍以公开源为准。
+    const expectedOrigin = this.publicUrl ?? (host && !/[\s/\\@?#,]/.test(host) && URL.canParse(directOrigin)
+      ? new URL(directOrigin).origin : '');
+    if (!expectedOrigin || (origin && origin !== expectedOrigin) || site === 'cross-site') {
       throw new HttpError(403, '请从会馆页面提交');
     }
     const contentType = headerValue(req, 'content-type');
@@ -1032,7 +1036,7 @@ export class WorldServer {
     // 已打开的旧家长页会发空 POST，只兼容带同源信息的这类请求。
     const length = headerValue(req, 'content-length');
     if (allowSameOriginEmpty && !contentType && (!length || length === '0') && !headerValue(req, 'transfer-encoding')
-      && (!site || site === 'same-origin') && (origin === audience || site === 'same-origin')) return;
+      && (!site || site === 'same-origin') && (origin === expectedOrigin || site === 'same-origin')) return;
     throw new HttpError(403, '请从会馆页面提交');
   }
 
@@ -1217,7 +1221,7 @@ export class WorldServer {
       const seat = token ? await seatByTokenHash(this.db, hashSeatToken(token)) : undefined;
       if (!seat || seat.releasedAt !== null) throw new HttpError(401, '席位令牌无效或已经离开');
       const body = await readJson(req);
-      const name = customSeatName(body.name);
+      const name = seat.kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name);
       if (!name) throw new HttpError(400, '名字不能为空');
       if (name.length > MAX_DISPLAY_NAME) throw new HttpError(400, `名字最多 ${MAX_DISPLAY_NAME} 个字`);
       await withTransaction(this.db, async () => {
@@ -1956,7 +1960,7 @@ export class WorldServer {
       if (url.pathname === '/v1/join' && body.room !== undefined && body.room !== roomId) {
         throw new HttpError(400, '进入指定客厅请用 /v1/rooms/{room}/join');
       }
-      const name = customSeatName(body.name);
+      const name = body.kind === undefined || body.kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name);
       // 全局登记只证明身份，入场仍需目标服务器的邀请码；换厅使用已入场的席位令牌。
       if (this.identityAuthority || await this.identify(req) === null) this.checkInvite(req, body);
       const cooId = await this.cooAuth(req, name);
@@ -2009,7 +2013,7 @@ export class WorldServer {
       if (webSession?.guest_room_id && target.id !== webSession.guest_room_id) throw new HttpError(403, '游客可在获邀客厅试玩');
       const moved = await (await this.host(roomId)).switchTo(seat.cooId, target.id, {
         ...(isWebSeatToken(token) ? { token, preserveToken: true } : {}),
-        ...(typeof body.name === 'string' ? { name: customSeatName(body.name) } : {}),
+        ...(typeof body.name === 'string' ? { name: seat.kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name) } : {}),
       });
       // 网页可在同一次往返取得目的地首屏；继续复用 /room 的本人权限投影。
       // 换席位已经提交，首屏读取失败仍须交还新令牌，让客户端单独补读。

@@ -98,6 +98,7 @@
     "src/room/kernel.ts",
     "src/room/ledger.ts",
     "src/room/mail.ts",
+    "src/room/name-length.ts",
     "src/room/mentions.ts",
     "src/room/ports.ts",
     "src/room/protocol.ts",

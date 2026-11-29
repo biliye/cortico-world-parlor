@@ -1,10 +1,10 @@
 import { HttpError } from './http.ts';
+import { MAX_DISPLAY_NAME, nameSegments, truncateDisplayName } from './name-length.ts';
 
-export const MAX_DISPLAY_NAME = 24;
+export { MAX_DISPLAY_NAME, truncateDisplayName } from './name-length.ts';
 
-// 符合 Unicode RGI 的组合 emoji 需要保留中间的连接符。
-const nameControls = new RegExp('(\\p{RGI_Emoji_ZWJ_Sequence})|\\p{C}', 'gv');
-const nameSegments = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// 完整的标准 emoji 可以包含连接符和标签字符。
+const nameControls = new RegExp('(\\p{RGI_Emoji})|\\p{C}', 'gv');
 
 export const hasInvalidNameCharacters = (name: string): boolean => {
   for (const [, emoji] of name.matchAll(nameControls)) {
@@ -20,15 +20,6 @@ export const normalizeDisplayName = (value: unknown): string => (
     : ''
 );
 
-export const truncateDisplayName = (name: string, limit: number): string => {
-  if (name.length > limit) {
-    for (const { index, segment } of nameSegments.segment(name)) {
-      if (index + segment.length > limit) return name.slice(0, index).trimEnd();
-    }
-  }
-  return name.trimEnd();
-};
-
 /** 家长默认称呼由服务器根据孩子的昵称生成。 */
 export const customSeatName = (value: unknown): string => {
   if (typeof value === 'string' && hasInvalidNameCharacters(value)) {
@@ -40,4 +31,18 @@ export const customSeatName = (value: unknown): string => {
     throw new HttpError(400, '这个称呼由会馆保留给家长默认名，请换一个名字');
   }
   return name;
+};
+
+/** 旧 World 在第 24 个 UTF-16 单元截断，可能只发来 emoji 的一部分。 */
+export const cooSeatName = (value: unknown): string => {
+  if (typeof value === 'string' && value.length === MAX_DISPLAY_NAME) {
+    const name = value.replace(/[\uD800-\uDBFF]$/u, '');
+    const tail = nameSegments.segment(name).containing(name.length - 1);
+    if (tail && hasInvalidNameCharacters(tail.segment)
+      && /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u.test(tail.segment)) {
+      return customSeatName(name.slice(0, tail.index));
+    }
+    return customSeatName(name);
+  }
+  return customSeatName(value);
 };

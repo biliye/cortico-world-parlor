@@ -15,6 +15,7 @@ import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { IDENTITY_FILE, loadOrCreateIdentity, saveIdentity, type CooIdentity } from './room/identity.ts';
 import type { MailPage } from './room/mail.ts';
+import { MAX_DISPLAY_NAME, truncateDisplayName } from './room/name-length.ts';
 import { ParlorServer } from './room/server.ts';
 import type { StoryLiveHint } from './room/story-protocol.ts';
 import { AmbientWakeBudget } from './wake-budget.ts';
@@ -426,7 +427,8 @@ export class ParlorWorld implements World {
   /** 入座用的名字：配置的席位名，留空用 bot 显示名。撞名加序号由服务器做。 */
   private baseSeatName(): string {
     const cfg = this.ctx.cfg;
-    return (cfg.seatName.trim() || this.ctx.botName).trim().replace(/\s+/g, ' ').slice(0, 24);
+    const name = (cfg.seatName.trim() || this.ctx.botName).trim().replace(/\s+/g, ' ');
+    return truncateDisplayName(name, MAX_DISPLAY_NAME);
   }
 
   private async connect(): Promise<void> {

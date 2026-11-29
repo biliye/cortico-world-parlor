@@ -44,8 +44,13 @@ const context = () => {
     storeSecret: (name: string, value: string) => { secrets[name] = value; } };
 };
 
-const start = async (ctx = context()) => {
+const start = async (ctx = context(), { legacyName = false } = {}) => {
   world = PARLOR.create(ctx);
+  if (legacyName) {
+    // 模拟已安装的旧 World 对原始配置应用的 UTF-16 截断。
+    vi.spyOn(world as unknown as { baseSeatName(): string }, 'baseSeatName')
+      .mockImplementation(() => ctx.cfg.seatName.slice(0, 24));
+  }
   const host = new FakeHost();
   await world.start(host);
   return host;
@@ -196,16 +201,39 @@ describe('换服务器与启动时改名', () => {
     expect(rename).toHaveBeenCalledTimes(1);
   });
 
-  it('组合 emoji 昵称在丢失令牌后的重连中仍使用原席位和昵称', async () => {
+  it.each([
+    ['👩‍💻', '👩‍💻'],
+    ['a'.repeat(23) + '👩‍💻', 'a'.repeat(23)],
+    // 英格兰旗的地区标签是完整 emoji 的一部分。
+    ['旗帜🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}', '旗帜🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'],
+  ])('昵称 %s 在丢失令牌后仍找回原席位', async (name, expected) => {
     const ctx = context();
-    ctx.cfg.seatName = '👩‍💻';
+    ctx.cfg.seatName = name;
     await start(ctx);
     const { seat } = await snapshot();
-    expect(seat.name).toBe(ctx.cfg.seatName);
+    expect(seat.name).toBe(expected);
     await world!.stop();
     delete secrets.PARLOR_SEAT_TOKEN;
     await start(ctx);
-    expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: ctx.cfg.seatName });
+    expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: expected });
+  });
+
+  it.each([21, 23])('旧 World 截断 emoji 后，重连仍可找回原席位（前缀 %s 字）', async length => {
+    const ctx = context();
+    const prefix = 'a'.repeat(length);
+    ctx.cfg.seatName = prefix + '👩‍💻';
+    await start(ctx);
+    const { seat } = await snapshot();
+    await world!.stop();
+    delete secrets.PARLOR_SEAT_TOKEN;
+    await start(ctx, { legacyName: true });
+    expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: prefix });
+  });
+
+  it('组合旗帜之外的单独标签字符仍不接受', async () => {
+    const ctx = context();
+    ctx.cfg.seatName = '小满\u{E0067}';
+    await expect(start(ctx)).rejects.toThrow('名字不能包含控制字符或不可见字符');
   });
 
   it('旧服务器缺少改名入口时继续连接并给出处置说明', async () => {
