@@ -61,6 +61,7 @@ export const json = (res: ServerResponse, status: number, body: unknown, req?: I
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': data.length,
+    ...(status === 413 ? { connection: 'close' } : {}),
     ...(req ? { vary: 'accept-encoding' } : {}),
     ...(gzip ? { 'content-encoding': 'gzip' } : {}),
   });
@@ -70,15 +71,19 @@ export const json = (res: ServerResponse, status: number, body: unknown, req?: I
 const readBody = (req: IncomingMessage, limit = 64 * 1024): Promise<string> => new Promise((resolve, reject) => {
   let size = 0;
   const chunks: Buffer[] = [];
-  req.on('data', (chunk: Buffer) => {
+  const onData = (chunk: Buffer): void => {
     size += chunk.length;
     if (size > limit) {
+      req.pause();
+      req.removeListener('data', onData);
+      chunks.length = 0;
+      // 由 413 响应关闭连接，先让客户端收到状态和正文。
       reject(new HttpError(413, '请求体太大'));
-      req.destroy();
       return;
     }
     chunks.push(chunk);
-  });
+  };
+  req.on('data', onData);
   req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
   req.on('error', reject);
 });

@@ -14,6 +14,7 @@ import { globalIdentityEnabled } from './global-identity.ts';
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { withTransaction, type Db } from './db.ts';
+import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { lockCooRows, lockRoomRow } from './storage/locks.ts';
 import { isCooId } from './ledger.ts';
 import { MAX_USER_ROOM_CAPACITY } from './schema.ts';
@@ -25,7 +26,6 @@ export const MAX_ROOM_CAPACITY = MAX_USER_ROOM_CAPACITY;
 export const DEFAULT_ROOM_CAPACITY = MAX_USER_ROOM_CAPACITY;
 export const MAX_ROOM_NAME = 32;
 export const MAX_ROOM_TOPIC = 80;
-export const MAX_SEAT_NAME = 24;
 
 export type RoomKind = 'hall' | 'room';
 export type RoomVisibility = 'public' | 'unlisted' | 'private';
@@ -236,7 +236,10 @@ const isWakeTier = (value: unknown): value is WakeTier => (
 );
 
 const cleanRoomName = (value: unknown): string => {
-  const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  if (typeof value === 'string' && hasInvalidNameCharacters(value)) {
+    throw new RoomSeatError('invalid', '客厅名字不能包含控制字符或不可见字符');
+  }
+  const text = normalizeDisplayName(value);
   if (text.length < 2 || text.length > MAX_ROOM_NAME) {
     throw new RoomSeatError('invalid', `客厅名字要 2–${MAX_ROOM_NAME} 个字`);
   }
@@ -263,7 +266,7 @@ const cleanRoomId = (value: unknown): string => {
 };
 
 const cleanSeatName = (value: unknown): string => {
-  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, MAX_SEAT_NAME) : '';
+  const name = truncateDisplayName(normalizeDisplayName(value), MAX_DISPLAY_NAME);
   if (!name) throw new RoomSeatError('invalid', '席位名字不能为空');
   return name;
 };
@@ -467,11 +470,10 @@ const activeNameTaken = async (db: Db, roomId: string, name: string): Promise<bo
 /** 自动加序号的上限：正常客厅远到不了，纯粹防死循环。 */
 const MAX_NAME_SUFFIX = 50;
 
-/** 截到 24 字以内再接「 2」「 3」；按码位截，别把 emoji 劈成半个。 */
+/** 截到 24 个 UTF-16 单元以内再接「 2」「 3」。 */
 const suffixedSeatName = (base: string, index: number): string => {
   const suffix = ` ${index}`;
-  const keep = Math.max(1, MAX_SEAT_NAME - suffix.length);
-  return Array.from(base).slice(0, keep).join('') + suffix;
+  return truncateDisplayName(base, MAX_DISPLAY_NAME - suffix.length) + suffix;
 };
 
 /**

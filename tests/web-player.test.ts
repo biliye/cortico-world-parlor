@@ -72,6 +72,8 @@ it('正式网页登录退厅时保留会话，牌桌锁阻止退厅，之后可�
 
 it('游客可以主动退席并保留试玩资格，再入场仍只进获邀客厅', async () => {
   await start();
+  expect((await call('/healthz')).body.guestJoin).toBe(false);
+  expect((await call('/v1/player/join', { name: '普通入口' })).status).toBe(403);
   const inviter = await family('invite-leave');
   const invite = await call('/v1/web/invites', {}, { cookie: inviter.cookie });
   const redeemed = await call('/v1/web/redeem', { code: invite.body.code, name: '试退厅' });

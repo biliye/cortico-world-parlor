@@ -155,7 +155,7 @@ try {
   console.log(`多客厅网关在 ${shown}`);
   console.log(`大厅：${server.hallId}；默认客厅：${defaultRoomId}`);
   console.log(`邀请码：${invite}`);
-  console.log(`网页访客加入：${allowGuestJoin ? '开' : '关（只用带钥匙的下场玩链接）'}`);
+  console.log(`旧版公开访客入口：${allowGuestJoin ? '开' : '关'}`);
   console.log(`真人席位离线释放：${offlineHours > 0 ? `${offlineHours} 小时` : '关'}`);
   console.log(`Coo 席位离线释放：${cooOfflineHours > 0 ? `${cooOfflineHours} 小时` : '关'}`);
   console.log(`家长账户上限：${accountLimit ?? `${DEFAULT_ACCOUNT_LIMIT}（默认）`}`);

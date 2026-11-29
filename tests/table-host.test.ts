@@ -204,13 +204,15 @@ describe('客厅牌桌（骰子）', () => {
     expect((await host.tablePublic())?.text).toContain('结束');
   });
 
-  it('一局骰子结完：只记一条战绩，没有押注也没有底池', async () => {
+  it('一局骰子结完：重新入桌的人也记一次战绩，没有押注或底池', async () => {
     fixture = await setup();
     const { host, clock } = fixture;
     await enter(host, A, '阿岚');
     await enter(host, B, '小满');
-    await host.openTable(A, { game: 'dice' });
-    await host.joinTable(B);
+    const { tableId } = await host.openTable(A, { game: 'dice' });
+    await host.joinTable(B, tableId);
+    await host.leaveTable(B, tableId);
+    await host.joinTable(B, tableId);
     await host.startTable(A);
 
     clock.now += 100;
@@ -222,6 +224,7 @@ describe('客厅牌桌（骰子）', () => {
     const summary = await ledger.summaryFor(A);
     expect(summary.games).toBe(1);
     expect(summary.byGame[0]).toMatchObject({ game: 'dice', label: '骰子', games: 1 });
+    expect(await ledger.summaryFor(B)).toMatchObject({ games: 1 });
     const result = await host.tablePublic();
     const winners = Array.isArray(result?.winners) ? result.winners : [];
     expect(winners.length).toBeGreaterThan(0);
@@ -429,10 +432,17 @@ describe('重启与持久化', () => {
     fixture = await setup(file);
     const { host } = fixture;
     await enter(host, A, '阿岚');
-    await enter(host, B, '小满');
+    const b = await enter(host, B, '小满');
+    const c = await enter(host, C, '小柚');
     const opened = await host.openTable(A, { game: 'dice' });
     await host.joinTable(B);
+    await host.joinTable(C);
+    await host.leaveTable(C);
     await host.startTable(A);
+    // 旧库可能留下一个和牌桌存档不一致的退桌时间。
+    const leftAt = fixture.clock.now;
+    await fixture.db.prepare('UPDATE table_seats SET left_at = ? WHERE table_id = ? AND seat_id = ?')
+      .run(leftAt, opened.tableId, b.seat.id);
 
     // 模拟进程重启：关库、重开、新的 RoomHost（引擎已不在内存里）。
     await fixture.close();
@@ -441,6 +451,9 @@ describe('重启与持久化', () => {
     fixture = { db, host: restarted, clock: { now: 1_760_000_100_000 }, close: () => closeTestDb(db) };
 
     expect(opened.tableId).toBeTruthy();
+    const seatRow = db.prepare('SELECT left_at FROM table_seats WHERE table_id = ? AND seat_id = ?');
+    expect(await seatRow.get(opened.tableId, b.seat.id)).toMatchObject({ left_at: null });
+    expect(await seatRow.get(opened.tableId, c.seat.id)).toMatchObject({ left_at: leftAt });
     expect((await restarted.tablePublic())?.status).toBe('playing');
     expect((await restarted.snapshot(A, { limit: 1 })).tablePrivate?.text).toContain('你的点数');
     const events = await restarted.history(A, { since: 0, limit: 200 });

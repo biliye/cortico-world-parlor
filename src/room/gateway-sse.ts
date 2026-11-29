@@ -16,7 +16,6 @@ export interface SseClient {
   seatId: string;
   tokenHash: string;
   webSeat: boolean;
-  seatName: string;
   since: number;
   lastPing: number;
   openedAt: number;
@@ -167,7 +166,6 @@ export class SseHub {
       seatId: seat.id,
       tokenHash: seat.tokenHash,
       webSeat: isWebSeatToken(token),
-      seatName: seat.name,
       since,
       lastPing: now,
       openedAt: now,
@@ -186,7 +184,7 @@ export class SseHub {
     clients.add(client);
     this.traffic.opened += 1;
     // 掉线排查用：一行开、一行关（谁断的、持续多久）。不带令牌。
-    console.log(`parlor: SSE 打开 ${roomId}/${seat.name}（这一厅 ${clients.size} 条） source=${client.source}`);
+    console.log(`parlor: SSE 打开 ${roomId}/${seat.id}（这一厅 ${clients.size} 条） source=${client.source}`);
     req.on('close', () => {
       clients?.delete(client);
       if (clients?.size === 0) this.rooms.delete(roomId);
@@ -196,7 +194,7 @@ export class SseHub {
       client.closed = true;
       this.traffic.closed += 1;
       const ms = Math.max(0, this.now() - client.openedAt);
-      console.log(`parlor: SSE 关闭 ${roomId}/${client.seatName} 持续 ${Math.round(ms / 1000)} 秒（${client.closeReason ?? '客户端断开'}） source=${client.source}`);
+      console.log(`parlor: SSE 关闭 ${roomId}/${client.seatId} 持续 ${Math.round(ms / 1000)} 秒（${client.closeReason ?? '客户端断开'}） source=${client.source}`);
     });
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',

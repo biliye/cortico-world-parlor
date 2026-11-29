@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { withTransaction, type Db } from './db.ts';
+import { customSeatName, MAX_DISPLAY_NAME } from './display-name.ts';
 import { HttpError } from './http.ts';
 
 const DAY = 86_400_000;
@@ -229,8 +230,8 @@ export class WebPlayerDb {
   }
 
   guestName(value: unknown): string {
-    const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-    if (!name || name.length > 24 || /\p{C}/u.test(name)) throw new HttpError(400, '请填写 1～24 个字符的游客昵称');
+    const name = customSeatName(value);
+    if (!name || name.length > MAX_DISPLAY_NAME) throw new HttpError(400, '请填写 1～24 个字符的游客昵称');
     return name;
   }
 

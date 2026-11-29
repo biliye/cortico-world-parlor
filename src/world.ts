@@ -15,6 +15,7 @@ import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { IDENTITY_FILE, loadOrCreateIdentity, saveIdentity, type CooIdentity } from './room/identity.ts';
 import type { MailPage } from './room/mail.ts';
+import { MAX_DISPLAY_NAME, normalizeNameText, truncateDisplayName } from './room/name-length.ts';
 import { ParlorServer } from './room/server.ts';
 import type { StoryLiveHint } from './room/story-protocol.ts';
 import { AmbientWakeBudget } from './wake-budget.ts';
@@ -426,7 +427,8 @@ export class ParlorWorld implements World {
   /** 入座用的名字：配置的席位名，留空用 bot 显示名。撞名加序号由服务器做。 */
   private baseSeatName(): string {
     const cfg = this.ctx.cfg;
-    return (cfg.seatName.trim() || this.ctx.botName).trim().replace(/\s+/g, ' ').slice(0, 24);
+    const name = normalizeNameText(cfg.seatName.trim() || this.ctx.botName);
+    return truncateDisplayName(name, MAX_DISPLAY_NAME);
   }
 
   private async connect(): Promise<void> {
@@ -713,9 +715,10 @@ export class ParlorWorld implements World {
 
   /** 续用席位或重新领令牌时，配置里的名字也要生效；不换席位。 */
   private async syncSeatName(client: ParlorClient): Promise<void> {
-    if (!this.seat || this.seat.name === this.baseSeatName()) return;
+    const name = this.baseSeatName();
+    if (!this.seat || this.seat.name === name) return;
     try {
-      const renamed = await client.rename(this.token, this.baseSeatName());
+      const renamed = await client.rename(this.token, name);
       this.seat = { ...this.seat, name: renamed.name };
     } catch (error) {
       if (!(error instanceof ParlorHttpError) || ![404, 405].includes(error.status)) throw error;

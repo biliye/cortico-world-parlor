@@ -242,10 +242,13 @@ export class MailDb {
       }
       const unreadByRoom = await this.unreadByRoom(cooId);
       const unreadNow = await this.countUnread(cooId, room);
+      const items: MailView[] = [];
+      // 短号查询沿用当前事务的 PG 连接，逐封查询以免在同一连接上并发执行。
+      for (const row of rows) items.push(await toView(this.db, row));
       return {
         unread: unreadNow + changed,
         remaining: markRead ? unreadNow : Math.max(0, unreadNow - rows.length),
-        items: await Promise.all(rows.map((row) => toView(this.db, row))),
+        items,
         marked: changed > 0,
         changed,
         unreadByRoom,
