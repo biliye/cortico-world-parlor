@@ -230,6 +230,25 @@ describe('换服务器与启动时改名', () => {
     expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: prefix });
   });
 
+  it.each([false, true])('规范化后超长的昵称可以入座并续用原席位（旧 World=%s）', async legacyName => {
+    const ctx = context();
+    const prefix = 'abcdefghijklmnopqrstuvw';
+    ctx.cfg.seatName = prefix + 'Ⅷ';
+    const rename = vi.spyOn(ParlorClient.prototype, 'rename');
+    await start(ctx, { legacyName });
+    const { seat } = await snapshot();
+    expect(seat.name).toBe(prefix + 'V');
+    await world!.stop();
+
+    await start(ctx, { legacyName });
+    expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: seat.name });
+    if (legacyName) {
+      expect(rename.mock.calls.map(([, name]) => name)).toEqual([ctx.cfg.seatName, ctx.cfg.seatName]);
+    } else {
+      expect(rename).not.toHaveBeenCalled();
+    }
+  });
+
   it('组合旗帜之外的单独标签字符仍不接受', async () => {
     const ctx = context();
     ctx.cfg.seatName = '小满\u{E0067}';

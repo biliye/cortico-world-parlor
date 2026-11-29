@@ -1,5 +1,5 @@
 import { HttpError } from './http.ts';
-import { MAX_DISPLAY_NAME, nameSegments, truncateDisplayName } from './name-length.ts';
+import { MAX_DISPLAY_NAME, nameSegments, normalizeNameText, truncateDisplayName } from './name-length.ts';
 
 export { MAX_DISPLAY_NAME, truncateDisplayName } from './name-length.ts';
 
@@ -16,7 +16,7 @@ export const hasInvalidNameCharacters = (name: string): boolean => {
 /** 去掉不可显示字符，并兼容从旧记录复制到新席位的名字。 */
 export const normalizeDisplayName = (value: unknown): string => (
   typeof value === 'string'
-    ? value.replace(nameControls, (_, emoji: string | undefined) => emoji ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ')
+    ? normalizeNameText(value.replace(nameControls, (_, emoji: string | undefined) => emoji ?? ''))
     : ''
 );
 
@@ -34,15 +34,19 @@ export const customSeatName = (value: unknown): string => {
 };
 
 /** 旧 World 在第 24 个 UTF-16 单元截断，可能只发来 emoji 的一部分。 */
-export const cooSeatName = (value: unknown): string => {
-  if (typeof value === 'string' && value.length === MAX_DISPLAY_NAME) {
-    const name = value.replace(/[\uD800-\uDBFF]$/u, '');
-    const tail = nameSegments.segment(name).containing(name.length - 1);
-    if (tail && hasInvalidNameCharacters(tail.segment)
-      && /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u.test(tail.segment)) {
-      return customSeatName(name.slice(0, tail.index));
-    }
-    return customSeatName(name);
+function repairLegacyCooName(value: string): string {
+  if (value.length !== MAX_DISPLAY_NAME) return value;
+  const name = value.replace(/[\uD800-\uDBFF]$/u, '');
+  const tail = nameSegments.segment(name).containing(name.length - 1);
+  if (tail && hasInvalidNameCharacters(tail.segment)
+    && /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u.test(tail.segment)) {
+    return name.slice(0, tail.index);
   }
-  return customSeatName(value);
+  return name;
+}
+
+export const cooSeatName = (value: unknown): string => {
+  if (typeof value !== 'string' || value.length > MAX_DISPLAY_NAME) return customSeatName(value);
+  // 旧 World 发送的名字已经截到上限，规范化可能让它变长。
+  return truncateDisplayName(customSeatName(repairLegacyCooName(value)), MAX_DISPLAY_NAME);
 };
