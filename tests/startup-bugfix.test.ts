@@ -196,6 +196,18 @@ describe('换服务器与启动时改名', () => {
     expect(rename).toHaveBeenCalledTimes(1);
   });
 
+  it('组合 emoji 昵称在丢失令牌后的重连中仍使用原席位和昵称', async () => {
+    const ctx = context();
+    ctx.cfg.seatName = '👩‍💻';
+    await start(ctx);
+    const { seat } = await snapshot();
+    expect(seat.name).toBe(ctx.cfg.seatName);
+    await world!.stop();
+    delete secrets.PARLOR_SEAT_TOKEN;
+    await start(ctx);
+    expect((await snapshot()).seat).toMatchObject({ id: seat.id, name: ctx.cfg.seatName });
+  });
+
   it('旧服务器缺少改名入口时继续连接并给出处置说明', async () => {
     await start();
     await world!.stop();

@@ -37,7 +37,7 @@ export interface ParentRouteContext {
   clearParentCookie(): string;
   parentSession(req: IncomingMessage): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number }>;
   checkParentKeyRate(req: IncomingMessage): void;
-  requireWebPost(req: IncomingMessage): void;
+  requireWebPost(req: IncomingMessage, options?: { allowSameOriginEmpty?: boolean }): void;
   ensureAccount(req: IncomingMessage, cooId: string, displayName?: string): Promise<{ account: ParentAccount; ownerKey?: string }>;
   ensurePlayerCoo(account: ParentAccount, requested?: string): Promise<{ cooId: string; secret: string; name: string }>;
   enterPlayerRoom(target: RoomRow, player: { cooId: string; name: string }, allowHallFallback: boolean): Promise<{
@@ -75,7 +75,7 @@ async function parentPlay(ctx: ParentRouteContext, account: ParentAccount, body:
   if (ctx.identityAuthority && ctx.identityAuthority !== 'self') {
     return { globalEntry: ctx.authorityUrl(), room: target.id };
   }
-  const player = await ctx.ensurePlayerCoo(account, typeof body.name === 'string' ? body.name : '');
+  const player = await ctx.ensurePlayerCoo(account, customSeatName(body.name));
   if (ctx.identityAuthority === 'self') await ctx.registry.enroll(player.cooId, player.secret, player.name, 'human');
   const { room, seat, token } = await ctx.enterPlayerRoom(target, player, true);
   return {
@@ -317,7 +317,7 @@ export async function serveParentRoute(
   }
 
   if (method === 'POST' && url.pathname === '/v1/parent/logout') {
-    ctx.requireWebPost(req);
+    ctx.requireWebPost(req, { allowSameOriginEmpty: true });
     const token = ctx.cookieOf(req, 'parlor_parent');
     if (token) await ctx.coo.revokeSession(token);
     res.setHeader('set-cookie', ctx.clearParentCookie());

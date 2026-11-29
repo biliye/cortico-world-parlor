@@ -246,6 +246,31 @@ describe('家长账户弹窗', () => {
     nodes.get('cred-confirm')!.value = confirm;
   };
 
+  it('家长页等待服务器确认，再显示已经退出', async () => {
+    const { nodes, fetch } = mountAccount();
+    const pending = deferredResponse();
+    fetch.mockReturnValueOnce(pending.response);
+    const button = nodes.get('account-logout')!;
+    const request = button.listeners.get('click')!();
+    expect(button.disabled).toBe(true);
+    expect(nodes.get('view')!.hidden).toBe(false);
+    pending.resolve(Response.json({ ok: true }));
+    await request;
+    expect(nodes.get('view')!.hidden).toBe(true);
+    expect(nodes.get('gate-error')!.textContent).toBe('已经退出。');
+    expect(button.disabled).toBe(false);
+  });
+
+  it('退出失败时显示错误、保留会话页面并允许重试', async () => {
+    const { nodes, fetch } = mountAccount();
+    fetch.mockResolvedValueOnce(Response.json({ error: '会馆暂时无法处理请求' }, { status: 503 }));
+    const button = nodes.get('account-logout')!;
+    await button.listeners.get('click')!();
+    expect(nodes.get('view')!.hidden).toBe(false);
+    expect(nodes.get('logout-error')!.textContent).toContain('家长会话可能仍有效');
+    expect(button.disabled).toBe(false);
+  });
+
   it('两次密码不一致时不发请求，只把红字写在面板里', async () => {
     const { saveCredentials, nodes, fetch } = mountAccount();
     fill(nodes, 'twelve-chars-ok', 'twelve-chars-oK');

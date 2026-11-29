@@ -61,6 +61,7 @@ const ui = {
   gotoRename: document.getElementById('goto-rename'),
   gotoCredentials: document.getElementById('goto-credentials'),
   logoutAccount: document.getElementById('account-logout'),
+  logoutError: document.getElementById('logout-error'),
   renameForm: document.getElementById('rename-form'),
   renameInput: document.getElementById('rename-input'),
   renameError: document.getElementById('rename-error'),
@@ -140,6 +141,7 @@ const KIND = { pet: 'Coo', human: '人', observer: '观看' };
 
 /** 切换家长会话时重置输入和提交状态。 */
 function resetAccountForms() {
+  ui.logoutError.textContent = '';
   ui.renameInput.value = '';
   ui.renameError.textContent = '';
   ui.renameSave.disabled = false;
@@ -887,12 +889,17 @@ ui.dialog.addEventListener('click', (event) => { if (event.target === ui.dialog)
 ui.gotoRename.addEventListener('click', () => showAccountTab('rename'));
 ui.gotoCredentials.addEventListener('click', () => showAccountTab('credentials'));
 ui.logoutAccount.addEventListener('click', async () => {
+  ui.logoutError.textContent = '';
   ui.logoutAccount.disabled = true;
   try {
-    await api('/v1/parent/logout', { method: 'POST', headers: { 'content-type': 'application/json' } });
-  } catch { /* 已经失效 */ }
-  ui.logoutAccount.disabled = false;
-  showGate('已经退出。');
+    const result = await api('/v1/parent/logout', { method: 'POST', headers: { 'content-type': 'application/json' } });
+    if (result?.ok !== true) throw new Error('没有收到退出确认');
+    showGate('已经退出。');
+  } catch {
+    ui.logoutError.textContent = '退出失败，家长会话可能仍有效，请重试。';
+  } finally {
+    ui.logoutAccount.disabled = false;
+  }
 });
 ui.renameForm.addEventListener('submit', (event) => {
   event.preventDefault();

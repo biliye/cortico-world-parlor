@@ -148,6 +148,10 @@ it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红�
     const originalRequest = randomUUID();
     const [first, duplicate] = await Promise.all([draw(child.cookie, originalRequest), draw(child.cookie)]);
     expect(duplicate).toEqual(first);
+    const player = await server.dbHandle.prepare(
+      'SELECT p.display_name FROM accounts a JOIN coos p ON p.id = a.player_coo_id WHERE a.coo_id = ?',
+    ).get('coo-divination-first');
+    expect(player).toMatchObject({ display_name: '阿岚的家长' });
     // Ensure the request used for the midnight replay is the one that won the race.
     const stored = await server.dbHandle.prepare('SELECT request_id FROM divination_draws WHERE id = ?')
       .get<{ request_id: string }>(first.id);

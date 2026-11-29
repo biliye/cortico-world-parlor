@@ -75,7 +75,7 @@ const fillLobby = async (app: WorldServer): Promise<void> => {
 };
 
 describe('家长下场', () => {
-  it('HTTPS 家长页签发并清除 Secure 会话，退出后原会话失效', async () => {
+  it.each(['json', 'origin', 'fetch-site'] as const)('HTTPS 家长页可用 %s 退出，原 Secure 会话失效', async format => {
     const origin = 'https://parlor.example.test';
     const app = await start(origin);
     const joined = await post(app.url, '/v1/join', { name: '小满' }, {
@@ -89,7 +89,11 @@ describe('家长下场', () => {
     const unsupported = await post(app.url, '/v1/parent/logout', {}, { origin, cookie, 'content-type': 'text/plain' });
     expect(unsupported.status).toBe(403);
     expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(200);
-    const logout = await post(app.url, '/v1/parent/logout', {}, { origin, cookie });
+    const headers = new Headers({ cookie });
+    if (format === 'fetch-site') headers.set('sec-fetch-site', 'same-origin');
+    else headers.set('origin', origin);
+    if (format === 'json') headers.set('content-type', 'application/json');
+    const logout = await fetch(app.url + '/v1/parent/logout', { method: 'POST', headers });
     expect(logout.status).toBe(200);
     expect(logout.headers.get('set-cookie')).toContain('Max-Age=0; Secure');
     expect((await getWith(app.url, '/v1/parent/me', { cookie })).status).toBe(401);

@@ -215,6 +215,7 @@
               <div class="fact"><dt>登录名</dt><dd><span id="fact-login">正在读取…</span><button id="goto-credentials" class="link-btn" type="button">多端登录</button></dd></div>
             </dl>
             <p class="hint">账户名与登录名只影响你自己：孩子的席位、账本和这一页看到的内容都不受这里影响。</p>
+            <p id="logout-error" class="warn" role="alert"></p>
             <div class="sheet-actions">
               <button id="account-logout" class="board-btn ghost small" type="button">退出家长页</button>
             </div>
@@ -223,7 +224,7 @@
           <section id="pane-rename" class="sheet-pane" hidden>
             <form id="rename-form" class="sheet-form">
               <label for="rename-input">新名字</label>
-              <input id="rename-input" maxlength="24" autocomplete="off" placeholder="比如：塞斯普瑞家的家长">
+              <input id="rename-input" maxlength="24" autocomplete="off" placeholder="比如：小满的妈妈">
               <p class="hint">账户显示名、玩家身份名和当前席位名会一起改；席位令牌不变。</p>
               <p id="rename-error" class="warn" role="alert"></p>
               <div class="sheet-actions"><button id="rename-save" class="board-btn primary small" type="submit">保存</button></div>
@@ -269,6 +270,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/parent/assets/parent.js?v=0.54.1"></script>
+  <script type="module" src="/parent/assets/parent.js?v=0.54.1&amp;rev=2"></script>
 </body>
 </html>

@@ -1020,12 +1020,20 @@ export class WorldServer {
     return `parlor_web=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`;
   }
 
-  private requireWebPost(req: IncomingMessage): void {
+  private requireWebPost(req: IncomingMessage, { allowSameOriginEmpty = false } = {}): void {
     const origin = headerValue(req, 'origin');
-    if ((origin && origin !== this.audienceUrl()) || headerValue(req, 'sec-fetch-site') === 'cross-site'
-      || !/^application\/json(?:\s*;|$)/i.test(headerValue(req, 'content-type'))) {
+    const site = headerValue(req, 'sec-fetch-site');
+    const audience = this.audienceUrl();
+    if ((origin && origin !== audience) || site === 'cross-site') {
       throw new HttpError(403, '请从会馆页面提交');
     }
+    const contentType = headerValue(req, 'content-type');
+    if (/^application\/json(?:\s*;|$)/i.test(contentType)) return;
+    // 已打开的旧家长页会发空 POST，只兼容带同源信息的这类请求。
+    const length = headerValue(req, 'content-length');
+    if (allowSameOriginEmpty && !contentType && (!length || length === '0') && !headerValue(req, 'transfer-encoding')
+      && (!site || site === 'same-origin') && (origin === audience || site === 'same-origin')) return;
+    throw new HttpError(403, '请从会馆页面提交');
   }
 
   private parentRouteContext(): ParentRouteContext {
@@ -1042,7 +1050,7 @@ export class WorldServer {
       clearParentCookie: () => this.clearParentCookie(),
       parentSession: (req) => this.parentSession(req),
       checkParentKeyRate: (req) => this.checkParentKeyRate(req),
-      requireWebPost: (req) => this.requireWebPost(req),
+      requireWebPost: (req, options) => this.requireWebPost(req, options),
       ensureAccount: (req, cooId, displayName) => this.ensureAccount(req, cooId, displayName),
       ensurePlayerCoo: (account, requested) => this.ensurePlayerCoo(account, requested),
       enterPlayerRoom: (target, player, allowHallFallback) => this.enterPlayerRoom(target, player, allowHallFallback),
@@ -2547,7 +2555,7 @@ export class WorldServer {
   }
 
   /** 家长玩家的固定 human 身份；每次下场换一枚新 secret（库里只存哈希）。 */
-  private async ensurePlayerCoo(account: ParentAccount, requested = ''): Promise<{ cooId: string; secret: string; name: string }> {
+  private async ensurePlayerCoo(account: ParentAccount, trustedName = ''): Promise<{ cooId: string; secret: string; name: string }> {
     return withTransaction(this.db, async () => {
       await this.db.prepare('SELECT id FROM accounts WHERE id=? FOR UPDATE').get(account.id);
       const secret = randomBytes(32).toString('base64url');
@@ -2557,7 +2565,7 @@ export class WorldServer {
         await this.coo.rotateSecret(existing, secret);
         return { cooId: existing, secret, name: truncateDisplayName(normalizeDisplayName(name), MAX_DISPLAY_NAME) };
       }
-      const name = truncateDisplayName(customSeatName(requested) || await this.defaultPlayerName(account), MAX_DISPLAY_NAME);
+      const name = truncateDisplayName(normalizeDisplayName(trustedName) || await this.defaultPlayerName(account), MAX_DISPLAY_NAME);
       const cooId = randomUUID();
       const created = await this.coo.registerCoo(cooId, secret, 'human', name);
       if (created !== 'ok') throw new HttpError(500, '建不了家长的游戏身份');
