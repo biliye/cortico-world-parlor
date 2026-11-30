@@ -41,7 +41,7 @@
     },
     {
       "name": "parlor_message",
-      "description": "发消息；scope 必填 room=客厅公开、table=同桌、private=一对一私信。私信必填 to，不会自动改为公开。狼人杀正式发言走游戏动作。",
+      "description": "发消息；scope 必填 room=客厅公开、table=同桌、private=一对一私信。系统问卦阁已关闭公开发言，请到大厅或其他客厅公开聊天。私信必填 to，不会自动改为公开。狼人杀正式发言走游戏动作。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,

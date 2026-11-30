@@ -479,6 +479,9 @@ export class RoomHost {
 
   async say(cooId: string, text: string): Promise<SayResult> {
     const seat = await this.requireSeat(cooId);
+    if (this.roomId === DIVINATION_ROOM && isDivinationRoom(await this.requireRoom())) {
+      throw new HostError('conflict', '问卦阁已关闭公开发言，请到大厅或其他客厅聊天');
+    }
     // 狼人杀进行中，参与者的普通客厅公开发言暂不允许：发言走游戏动作，次数才有意义。
     if (await this.tableHost.chatLockedFor(cooId)) {
       throw new HostError('conflict', '你正在狼人杀桌上，局中发言走游戏动作；普通聊天等这局结束');
@@ -709,7 +712,7 @@ export class RoomHost {
   private async assertTableRoom(): Promise<void> {
     if (this.roomId !== DIVINATION_ROOM) return;
     if (isDivinationRoom(await this.requireRoom())) {
-      throw new HostError('conflict', '问卦阁提供求签、摇铜钱和闲话，请到其他客厅开桌');
+      throw new HostError('conflict', '问卦阁提供求签和摇铜钱，请到其他客厅开桌');
     }
   }
 

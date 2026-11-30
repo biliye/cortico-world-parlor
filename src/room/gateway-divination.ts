@@ -1,11 +1,10 @@
-/** 网关问卦阁路由：问卦、红榜、阁内闲聊与解读已读回执（/v1/divination/*）。 */
+/** 网关问卦阁路由：问卦、红榜与解读已读回执（/v1/divination/*）。 */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
 import type { Db } from './db.ts';
 import type { DivinationDb } from './divination-db.ts';
 import { DIVINATION_NAME, DIVINATION_ROOM } from './divination-protocol.ts';
-import { bearer, headerValue, HttpError, json, readJson } from './http.ts';
-import { GLOBAL_HEADER } from './identity-protocol.ts';
+import { HttpError, json, readJson } from './http.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo } from './room-seat-db.ts';
 import type { WebPlayerDb } from './web-player-db.ts';
@@ -17,9 +16,7 @@ export interface DivinationRouteContext {
   divination: DivinationDb;
   hallId: string;
   cookieOf(req: IncomingMessage, name: string): string;
-  cooOrSeat(req: IncomingMessage): Promise<string>;
   host(roomId: string): Promise<RoomHost>;
-  checkChatRate(key: string): void;
   ensurePlayerCoo(account: ParentAccount, requested?: string): Promise<{ cooId: string; secret: string; name: string }>;
 }
 
@@ -29,23 +26,6 @@ async function resolveAccount(req: IncomingMessage, ctx: DivinationRouteContext)
   if (session) return session.account_id ? ctx.coo.byId(session.account_id) : undefined;
   const parent = ctx.cookieOf(req, 'parlor_parent');
   return parent ? (await ctx.coo.verifySession(parent))?.account : undefined;
-}
-
-async function resolveChatter(
-  req: IncomingMessage,
-  ctx: DivinationRouteContext,
-  account?: ParentAccount,
-): Promise<{ id: string; name: string; cooId: string | null } | null> {
-  if (account) {
-    const cooId = await ctx.coo.playerCooOf(account.id);
-    const name = cooId ? await ctx.coo.cooDisplayName(cooId) : null;
-    return { id: account.id, name: name || account.displayName, cooId };
-  }
-  if (!bearer(req) && !headerValue(req, 'x-parlor-coo') && !headerValue(req, GLOBAL_HEADER)) return null;
-  const cooId = await ctx.cooOrSeat(req);
-  if (await ctx.webPlayers.isGuest(cooId)) return null;
-  const seat = await activeSeatForCoo(ctx.db, cooId);
-  return seat ? { id: cooId, name: seat.name, cooId } : null;
 }
 
 export async function serveDivinationRoute(
@@ -63,27 +43,14 @@ export async function serveDivinationRoute(
     return;
   }
   if (req.method === 'GET' && path === 'room') {
-    const [today, chat, chatter] = await Promise.all([
-      ctx.divination.today(account?.id, includeCoins), ctx.divination.chat(), resolveChatter(req, ctx, account),
-    ]);
-    const { cast, draw, ...day } = today;
+    const { cast, draw, ...day } = await ctx.divination.today(account?.id, includeCoins);
     const coinDay = !!cast || !!(draw && 'coins' in draw);
-    json(res, 200, { ...identity, ...day, chat, canChat: !!chatter, canDraw: !!account && (includeCoins || !coinDay),
+    json(res, 200, { ...identity, ...day, canDraw: !!account && (includeCoins || !coinDay),
+      // 已缓存的旧网页仍会读取 chat.length。
+      chat: [], canChat: false,
       draw: !includeCoins && coinDay ? null : draw,
       ...(includeCoins ? { coinsAvailable: true, ...(cast ? { cast } : {}) } : {}),
     });
-    return;
-  }
-  if (req.method === 'POST' && path === 'chat') {
-    const chatter = await resolveChatter(req, ctx, account);
-    if (!chatter) throw new HttpError(403, '请登录正式茶馆账号后发言');
-    const seat = chatter.cooId && await activeSeatForCoo(ctx.db, chatter.cooId);
-    if (seat && await (await ctx.host(seat.roomId)).chatLockedFor(seat.cooId)) {
-      throw new HttpError(409, '狼人杀进行中，请等这局结束再来闲聊');
-    }
-    ctx.checkChatRate(chatter.id);
-    await ctx.divination.say(chatter.name, (await readJson(req)).text);
-    json(res, 200, { ok: true });
     return;
   }
   if (req.method === 'POST' && (path === 'draw' || path === 'seen')) {

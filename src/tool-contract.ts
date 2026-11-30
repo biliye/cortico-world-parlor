@@ -453,7 +453,7 @@ const nested = (name: string, group: 'query' | 'room' | 'table' | 'gift', descri
 /** 只有这九个工具会注册给模型。操作参数由 query/help 按需返回。 */
 export const PARLOR_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   nested('parlor_query', 'query', '查询客厅状态、客厅目录/招募（含开放快速匹配的桌）、信箱、账户、历史、说书厅、公告、每日新闻或反馈回复。mail 默认标已读，params.peek=true 只看。help 按需查操作参数；不移动、不发消息。', true),
-  { name: 'parlor_message', tags: ['write'], description: '发消息；scope 必填 room=客厅公开、table=同桌、private=一对一私信。私信必填 to，不会自动改为公开。狼人杀正式发言走游戏动作。',
+  { name: 'parlor_message', tags: ['write'], description: '发消息；scope 必填 room=客厅公开、table=同桌、private=一对一私信。系统问卦阁已关闭公开发言，请到大厅或其他客厅公开聊天。私信必填 to，不会自动改为公开。狼人杀正式发言走游戏动作。',
     parameters: { type: 'object', additionalProperties: false, properties: {
       scope: { type: 'string', enum: ['room', 'table', 'private'] }, text: { type: 'string', maxLength: 400 },
       to: { type: 'string', description: '仅 private 使用：昵称、身份或 #短号。' }, table: { type: 'string', description: '仅 table 使用，默认自己的桌。' },

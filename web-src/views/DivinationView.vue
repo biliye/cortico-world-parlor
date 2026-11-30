@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { DIVINATION_BOARD_LIMIT, type DivinationCast, type DivinationView } from '../../src/room/divination-protocol.ts';
 import { api } from '../api/client.ts';
 import DivinationCoins from '../components/DivinationCoins.vue';
@@ -14,12 +14,8 @@ defineProps<{ standalone?: boolean }>();
 const state = ref<DivinationView | null>(null);
 const verifying = ref(true);
 const busy = ref(false);
-const sending = ref(false);
 const error = ref('');
 const drawError = ref('');
-const chatError = ref('');
-const message = ref('');
-const chatLog = ref<HTMLElement | null>(null);
 const reveal = ref(false);
 const method = ref<'lot' | 'coins'>('lot');
 const previousCoin = computed(() => state.value?.previousCoin);
@@ -40,18 +36,6 @@ let timer = 0;
 let reading = false;
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-watch(() => state.value?.chat.at(-1)?.seq, () => {
-  const list = chatLog.value;
-  if (list && list.scrollHeight - list.scrollTop - list.clientHeight > 64) return;
-  void nextTick(() => { if (chatLog.value) chatLog.value.scrollTop = chatLog.value.scrollHeight; });
-});
-
-function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
-  return api<T>(`/v1/divination/${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
-}
 
 function drawRecorded(attempt: DrawAttempt, view: DivinationView | null): boolean {
   if (!view) return false;
@@ -135,7 +119,10 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
   const started = performance.now();
   let failure = '';
   try {
-    await post('draw', { ...body, accountId: state.value.accountId });
+    await api('/v1/divination/draw', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...body, accountId: state.value.accountId }),
+    });
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : chosen === 'lot' ? 640 : 430;
     const rest = duration - (performance.now() - started);
     if (rest > 0) await wait(rest);
@@ -158,22 +145,6 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
         }
       }
     }
-  }
-}
-
-async function say(): Promise<void> {
-  const text = message.value.trim();
-  if (sending.value || !text || !state.value?.canChat) return;
-  sending.value = true;
-  chatError.value = '';
-  try {
-    await post('chat', { text });
-    if (message.value.trim() === text) message.value = '';
-    void refresh();
-  } catch (cause) {
-    chatError.value = (cause as Error).message || '暂时发不出去，请重试';
-  } finally {
-    sending.value = false;
   }
 }
 
@@ -283,43 +254,21 @@ onBeforeUnmount(() => {
         <p class="note-line" role="status">正在确认家长身份…</p>
       </section>
 
-      <aside class="dv-side">
-        <section class="dv-board" aria-labelledby="board-heading">
-          <header>
-            <h2 id="board-heading">今日红榜</h2>
-            <span v-if="state.board.length === DIVINATION_BOARD_LIMIT">上上与上吉 · 最近 {{ DIVINATION_BOARD_LIMIT }} 条</span>
-            <span v-else>只记上上与上吉</span>
-          </header>
-          <p v-if="!state.board.length" class="empty">今日红榜还空着，等你来开张。</p>
-          <ol v-else>
-            <li v-for="entry in state.board" :key="entry.number + entry.time + entry.name" :class="{ 'is-head': entry.head }">
-              <span class="board-name">{{ entry.name }}</span>
-              <span class="board-grade" :class="'tone-' + lotTone(entry.grade)">{{ entry.head ? '头签' : entry.grade }}</span>
-              <span class="board-num">第 {{ entry.number }} 签</span>
-              <time>{{ clock.format(entry.time) }}</time>
-            </li>
-          </ol>
-        </section>
-
-        <section class="dv-talk" aria-labelledby="talk-heading">
-          <header>
-            <h2 id="talk-heading">阁中闲话</h2>
-            <span>{{ state.chat.length ? '大家在这儿说话' : '安静' }}</span>
-          </header>
-          <p v-if="!state.chat.length" class="empty">还没人开口，你可以先问一句。</p>
-          <ul v-else ref="chatLog" aria-label="最近发言">
-            <li v-for="line in state.chat" :key="line.seq">
-              <p class="dv-who"><strong>{{ line.name }}</strong><time>{{ clock.format(line.time) }}</time></p>
-              <p class="said">{{ line.text }}</p>
-            </li>
-          </ul>
-          <form v-if="state.canChat" @submit.prevent="say">
-            <input v-model="message" :disabled="sending" aria-label="阁中发言" maxlength="200" placeholder="和阁里的茶客聊两句">
-            <button type="submit" :disabled="sending || !message.trim()">发送</button>
-          </form>
-          <p v-else class="empty">请用正式茶馆账号入场后发言。</p>
-          <p v-if="chatError" class="dv-alert" role="alert">{{ chatError }}</p>
-        </section>
+      <aside class="dv-board" aria-labelledby="board-heading">
+        <header>
+          <h2 id="board-heading">今日红榜</h2>
+          <span v-if="state.board.length === DIVINATION_BOARD_LIMIT">上上与上吉 · 最近 {{ DIVINATION_BOARD_LIMIT }} 条</span>
+          <span v-else>只记上上与上吉</span>
+        </header>
+        <p v-if="!state.board.length" class="empty">今日红榜还空着，等你来开张。</p>
+        <ol v-else>
+          <li v-for="entry in state.board" :key="entry.number + entry.time + entry.name" :class="{ 'is-head': entry.head }">
+            <span class="board-name">{{ entry.name }}</span>
+            <span class="board-grade" :class="'tone-' + lotTone(entry.grade)">{{ entry.head ? '头签' : entry.grade }}</span>
+            <span class="board-num">第 {{ entry.number }} 签</span>
+            <time>{{ clock.format(entry.time) }}</time>
+          </li>
+        </ol>
       </aside>
     </div>
   </section>
@@ -469,13 +418,11 @@ onBeforeUnmount(() => {
 .interpret-hint { margin: .5rem 0 0; color: var(--dim); font-size: .8rem; line-height: 1.7; }
 .breath { display: block; width: 4.5rem; height: 1px; margin-top: 1.1rem; background: color-mix(in oklab, var(--lime) 70%, transparent); animation: dv-breath-line 2.6s ease-in-out infinite; }
 
-/* —— 右栏 —— */
-.dv-side { display: grid; gap: clamp(.9rem, 2vw, 1.3rem); }
-.dv-board, .dv-talk { padding: 1.1rem 1.15rem 1.2rem; border: 1px solid var(--line-2); border-radius: 1rem; background: color-mix(in oklab, var(--panel-2) 78%, transparent); }
-.dv-board { border-top: 2px solid color-mix(in oklab, var(--red) 55%, transparent); }
-.dv-board header, .dv-talk header { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: .7rem; }
-.dv-board h2, .dv-talk h2 { margin: 0; font-size: .98rem; letter-spacing: .1em; }
-.dv-board header span, .dv-talk header span { color: var(--dim); font-size: .74rem; }
+/* —— 今日红榜 —— */
+.dv-board { padding: 1.1rem 1.15rem 1.2rem; border: 1px solid var(--line-2); border-top: 2px solid color-mix(in oklab, var(--red) 55%, transparent); border-radius: 1rem; background: color-mix(in oklab, var(--panel-2) 78%, transparent); }
+.dv-board header { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: .7rem; }
+.dv-board h2 { margin: 0; font-size: .98rem; letter-spacing: .1em; }
+.dv-board header span { color: var(--dim); font-size: .74rem; }
 .empty { margin: .2rem 0; color: var(--dim); font-size: .84rem; }
 .dv-board ol { display: grid; gap: .1rem; max-height: 20rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .dv-board li {
@@ -491,23 +438,7 @@ onBeforeUnmount(() => {
 .board-grade.tone-low { color: #6f9c84; }
 .dv-board li.is-head .board-grade { color: var(--lime); }
 .board-num { color: var(--muted); font-size: .76rem; }
-.dv-board time, .dv-talk time { color: var(--dim); font-size: .72rem; font-variant-numeric: tabular-nums; }
-
-.dv-talk ul { display: grid; gap: .1rem; max-height: 18rem; margin: 0; padding: 0 .1rem 0 0; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
-.dv-talk li { padding: .55rem .1rem; border-bottom: 1px dashed var(--line); }
-.dv-talk li:last-child { border-bottom: 0; }
-.dv-who { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin: 0 0 .18rem; }
-.dv-who strong { font-size: .78rem; font-weight: 600; color: var(--muted); }
-.said { margin: 0; font-size: .9rem; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
-.dv-talk form { display: flex; gap: .45rem; margin-top: .8rem; }
-.dv-talk input {
-  flex: 1; width: 0; padding: .5rem .8rem; border: 1px solid var(--line-2); border-radius: 999px;
-  color: var(--text); background: color-mix(in oklab, var(--panel) 70%, transparent); font: inherit; font-size: .88rem;
-}
-.dv-talk input::placeholder { color: var(--dim); }
-.dv-talk input:focus-visible { outline: 2px solid color-mix(in oklab, var(--lime) 60%, transparent); outline-offset: 1px; }
-.dv-talk form button { padding: .5rem 1rem; border-radius: 999px; color: var(--panel); background: var(--text); font-size: .86rem; font-weight: 600; }
-.dv-talk form button:disabled { opacity: .45; cursor: default; }
+.dv-board time { color: var(--dim); font-size: .72rem; font-variant-numeric: tabular-nums; }
 
 .dv-alert { margin: .6rem 0 0; color: var(--red); font-size: .84rem; }
 
@@ -533,7 +464,6 @@ onBeforeUnmount(() => {
 @media (max-width: 900px) {
   .divination-layout { grid-template-columns: minmax(0, 1fr); }
   .draw { min-height: 0; }
-  .dv-side { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .div-head { align-items: flex-start; }
