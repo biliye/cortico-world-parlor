@@ -31,8 +31,9 @@ const poem = computed(() => (lotDraw.value?.lot.poem ?? '').split('\n').map(line
 const dayFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' });
 const dayLabel = computed(() => state.value?.day ? dayFormat.format(new Date(state.value.day + 'T00:00:00+08:00')) : '');
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' });
+type DrawAttempt = { day: string; method: 'lot' | 'coins'; cast?: DivinationCast };
 let requestId: { method: 'lot' | 'coins'; day: string; id: string } | undefined;
-let failedToss: DivinationCast | undefined;
+let failedDraw: DrawAttempt | undefined;
 let generation = 0;
 let drawGeneration = 0;
 let timer = 0;
@@ -52,16 +53,23 @@ function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
   });
 }
 
-function tossRecorded(attempt: DivinationCast, view: DivinationView | null): boolean {
-  return view?.draw?.id === attempt.id || view?.previousCoin?.id === attempt.id
-    || (view?.cast?.id === attempt.id && view.cast.tosses.length > attempt.tosses.length);
+function drawRecorded(attempt: DrawAttempt, view: DivinationView | null): boolean {
+  if (!view) return false;
+  const cast = attempt.cast;
+  if (cast) {
+    return view.draw?.id === cast.id || view.previousCoin?.id === cast.id
+      || (view.cast?.id === cast.id && view.cast.tosses.length > cast.tosses.length);
+  }
+  if (view.day !== attempt.day) return false;
+  if (attempt.method === 'lot') return !!view.draw && 'lot' in view.draw;
+  return !!view.cast || (!!view.draw && 'coins' in view.draw);
 }
 
 function clearDrawAction(): void {
   drawGeneration++;
   busy.value = false;
   requestId = undefined;
-  failedToss = undefined;
+  failedDraw = undefined;
   reveal.value = false;
   method.value = 'lot';
   drawError.value = '';
@@ -77,8 +85,8 @@ async function refresh(force = false): Promise<void> {
     const switched = state.value && (result.accountId !== state.value.accountId || result.canDraw !== state.value.canDraw);
     if (switched) clearDrawAction();
     if (switched || force || verifying.value || !busy.value) state.value = result;
-    if (failedToss && tossRecorded(failedToss, result)) {
-      failedToss = undefined;
+    if (failedDraw && drawRecorded(failedDraw, result)) {
+      failedDraw = undefined;
       drawError.value = '';
     }
     if (result.accountId !== undefined) divinationAccountId.value = result.accountId;
@@ -113,6 +121,7 @@ watch(divinationAccountId, next => {
 async function shake(chosen: 'lot' | 'coins'): Promise<void> {
   if (verifying.value || busy.value || !state.value?.canDraw || draw.value || (chosen === 'lot' && cast.value)) return;
   const currentCast = cast.value;
+  const attempt: DrawAttempt = { day: state.value.day, method: chosen, cast: currentCast };
   if (!currentCast && (requestId?.method !== chosen || requestId.day !== state.value.day)) {
     requestId = { method: chosen, day: state.value.day, id: newRequestId() };
   }
@@ -121,7 +130,7 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
     : { method: chosen, requestId: requestId?.id, ...(chosen === 'coins' ? { step: 1 } : {}) };
   const run = ++drawGeneration;
   busy.value = true;
-  failedToss = undefined;
+  failedDraw = undefined;
   drawError.value = '';
   const started = performance.now();
   let failure = '';
@@ -140,9 +149,9 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
       await refresh(true);
       if (run === drawGeneration) {
         busy.value = false;
-        const recovered = currentCast && tossRecorded(currentCast, state.value);
+        const recovered = drawRecorded(attempt, state.value);
         if (failure && !recovered) {
-          failedToss = currentCast;
+          failedDraw = attempt;
           drawError.value = failure;
         } else if (!recovered && currentCast && currentCast.day !== state.value?.day) {
           drawError.value = '上一卦已过北京时间零点，今天可以重新问卦。';
