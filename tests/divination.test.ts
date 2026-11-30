@@ -155,25 +155,32 @@ it('现有客厅占用问卦阁编号时保留原房间权限与开桌能力', a
   } finally { await server.close(); }
 });
 
-it('关闭阁中闲话时更新既有问卦阁简介并保留历史消息', async () => {
+it.each([
+  {
+    scenario: '替换旧默认简介',
+    topic: '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。',
+    expected: '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看今日红榜。',
+  },
+  { scenario: '保留自定义简介', topic: '茶余求签，看今日红榜。', expected: '茶余求签，看今日红榜。' },
+])('关闭阁中闲话时$scenario，并保留历史消息', async ({ topic, expected }) => {
   const options = await pgServerStorage(':memory:');
   const now = Date.parse('2026-11-30T10:00:00Z');
   const previous = await WorldServer.create(options);
+  let historySeq: number;
   try {
-    await previous.dbHandle.prepare('UPDATE rooms SET topic = ? WHERE id = ?')
-      .run('家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。', DIVINATION_ROOM);
-    await new EventDb(previous.dbHandle).append(DIVINATION_ROOM, {
+    await previous.dbHandle.prepare('UPDATE rooms SET topic = ? WHERE id = ?').run(topic, DIVINATION_ROOM);
+    const event = await new EventDb(previous.dbHandle).append(DIVINATION_ROOM, {
       type: 'parlor.say', ts: now, from: 'system', scope: { kind: 'room' },
       text: '以前的闲话', data: { name: '老茶客' },
     });
+    historySeq = event.seq;
   } finally { await previous.close(); }
 
   const server = await WorldServer.create(options);
   try {
-    expect((await getRoom(server.dbHandle, DIVINATION_ROOM))?.topic)
-      .toBe('家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看今日红榜。');
-    expect(await server.dbHandle.prepare("SELECT text FROM events WHERE room_id = ? AND type = 'parlor.say'")
-      .get(DIVINATION_ROOM)).toEqual({ text: '以前的闲话' });
+    expect((await getRoom(server.dbHandle, DIVINATION_ROOM))?.topic).toBe(expected);
+    expect(await server.dbHandle.prepare("SELECT text FROM events WHERE room_id = ? AND seq = ? AND type = 'parlor.say'")
+      .get(DIVINATION_ROOM, historySeq)).toEqual({ text: '以前的闲话' });
     await server.listen();
     const response = await fetch(server.url + '/v1/divination/room?coins=1');
     expect(response.status).toBe(200);

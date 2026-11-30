@@ -66,6 +66,7 @@ export interface DivinationBoardEntry {
   time: number;
 }
 
+/** 当前网页使用的字段。房间接口的 chat 和 canChat 仅供缓存的旧网页兼容。 */
 export interface DivinationView extends DivinationDay {
   coinsAvailable?: boolean;
   accountId?: string | null;
