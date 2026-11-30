@@ -111,6 +111,8 @@ interface NightRecord {
 interface WorkingNight {
   day: number;
   wolfChats: Array<{ seatNo: number; text: string }>;
+  /** 每个狼席位最近一次成功发言的时间，随牌桌事务保存。 */
+  wolfChatLastAt: Map<number, number>;
   /** Absolute time for one teammate-chat notification per Coo; null means sent. */
   wolfChatReminders: Map<number, number | null>;
   killVotes: Map<number, number | null>;
@@ -128,6 +130,7 @@ export interface Durations {
   revealMs: number;
   nightMs: number;
   wolfChatMs: number;
+  wolfChatGapMs: number;
   humanSpeechMs: number;
   cooSpeechMs: number;
   readMs: number;
@@ -140,6 +143,7 @@ export const DEFAULT_DURATIONS: Durations = {
   revealMs: 15_000,
   nightMs: 60_000,
   wolfChatMs: 30_000,
+  wolfChatGapMs: 1_000,
   humanSpeechMs: 180_000,
   cooSpeechMs: 60_000,
   readMs: 20_000,
@@ -152,6 +156,7 @@ const scaledDurations = (base: number): Durations => ({
   revealMs: base,
   nightMs: base,
   wolfChatMs: Math.max(1, Math.floor(base / 2)),
+  wolfChatGapMs: Math.max(1, Math.round(base * DEFAULT_DURATIONS.wolfChatGapMs / DEFAULT_DURATIONS.nightMs)),
   humanSpeechMs: base * 3,
   cooSpeechMs: base,
   readMs: Math.max(1, Math.round(base / 3)),
@@ -441,8 +446,12 @@ export class WerewolfTable implements TableEngine {
           } catch (error) {
             throw new WerewolfError('bad_action', (error as Error).message);
           }
-          night.wolfChats.push({ seatNo: seat.seatNo, text });
           if (chatUntil !== undefined) {
+            const lastAt = night.wolfChatLastAt.get(seat.seatNo);
+            if (lastAt !== undefined && now - lastAt < this.durations.wolfChatGapMs) {
+              throw new WerewolfError('rate_limited', '狼聊发得太快了，请间隔一秒再发');
+            }
+            night.wolfChatLastAt.set(seat.seatNo, now);
             const due = now + Math.min(5_000, Math.max(1, Math.floor(this.durations.wolfChatMs / 6)));
             if (due < chatUntil) {
               for (const mate of this.aliveSeats()) {
@@ -452,6 +461,7 @@ export class WerewolfTable implements TableEngine {
               }
             }
           }
+          night.wolfChats.push({ seatNo: seat.seatNo, text });
         } else {
           const target = this.parseTarget(action.target);
           if (target !== undefined && !this.seatByNo(target)?.alive) {
@@ -918,6 +928,7 @@ export class WerewolfTable implements TableEngine {
     this.night = {
       day,
       wolfChats: [],
+      wolfChatLastAt: new Map(),
       wolfChatReminders: new Map(),
       killVotes: new Map(),
       inspect: null,
@@ -1209,9 +1220,12 @@ export class WerewolfTable implements TableEngine {
   offlineReminder(seatId: string): { windowId: string; pending: boolean } | undefined {
     const seat = this.seatOf(seatId);
     if (!seat || this.status !== 'playing') return undefined;
+    const move = this.pendingMoveFor(seat);
+    // Legacy nights share a window with the required knife vote.
+    const optionalChat = move === 'wolf_chat' && this.phase.wolfChatUntil !== undefined;
     return {
       windowId: this.windowIdFor(seat),
-      pending: this.phase.kind === 'reveal' || this.pendingMoveFor(seat) !== null,
+      pending: this.phase.kind === 'reveal' || (move !== null && !optionalChat),
     };
   }
 
@@ -1527,7 +1541,7 @@ export class WerewolfTable implements TableEngine {
             const windowId = this.windowIdFor(seat);
             if (phase.wolfChatUntil !== undefined) {
               if (!phase.wolfVoteWindowId) {
-                lines.push(`狼队私聊（${clock(phase.wolfChatUntil)}）：可选、不限条数、每条最多 150 字。聊天结束后再交刀票。parlor_game_action {action:"wolf_chat",params:{windowId:"${windowId}", text:"…"}}`);
+                lines.push(`狼队私聊（${clock(phase.wolfChatUntil)}）：可选、不限条数，每条最多 150 字，同一席位间隔至少一秒。聊天结束后再交刀票。parlor_game_action {action:"wolf_chat",params:{windowId:"${windowId}", text:"…"}}`);
               } else {
                 lines.push(`狼聊已结束，刀口将在 ${clock(phase.deadline)} 锁定。`);
               }
@@ -1677,6 +1691,7 @@ export class WerewolfTable implements TableEngine {
           ...this.night,
           // 旧版本恢复存档时仍用此字段判断是否已发过狼聊。
           wolfChatDone: [...new Set(this.night.wolfChats.map((entry) => entry.seatNo))],
+          wolfChatLastAt: [...this.night.wolfChatLastAt.entries()],
           wolfChatReminders: [...this.night.wolfChatReminders.entries()],
           killVotes: [...this.night.killVotes.entries()],
           inspect: this.night.inspect ? { ...this.night.inspect } : null,
@@ -1792,6 +1807,7 @@ export class WerewolfTable implements TableEngine {
         wolfChats: ((raw.night as Record<string, unknown>).wolfChats as Array<Record<string, unknown>> ?? []).map((entry) => ({
           seatNo: Number(entry.seatNo), text: String(entry.text ?? ''),
         })),
+        wolfChatLastAt: new Map((raw.night as { wolfChatLastAt?: Array<[number, number]> }).wolfChatLastAt ?? []),
         wolfChatReminders: new Map((raw.night as { wolfChatReminders?: Array<[number, number | null]> }).wolfChatReminders ?? []),
         killVotes: new Map(((((raw.night as Record<string, unknown>).killVotes) as Array<[unknown, unknown]>) ?? [])
           .map(([voter, target]) => [Number(voter), target === null || target === undefined ? null : Number(target)] as [number, number | null])),

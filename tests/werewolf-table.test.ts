@@ -470,9 +470,20 @@ describe('狼人杀引擎', () => {
     const seerWindow = view(rig, seer).windowId;
     const guardWindow = view(rig, guard).windowId;
     expect(view(rig, guard).deadline - chat.deadline).toBe(T / 2);
+    expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: chat.windowId, pending: false });
     expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/聊天结束后/);
-    for (let index = 0; index < 12; index++) {
+    expect(act(rig, wolf, { move: 'wolf_chat', text: '夜聊 0' }).views).toEqual([]);
+    const restored = makeRig(11, 1, false, 12);
+    restored.table.restoreState(JSON.parse(JSON.stringify(rig.table.exportState())));
+    rig.table = restored.table;
+    expect(() => act(rig, wolf, { move: 'wolf_chat', text: '同一时间重发' })).toThrow(/间隔一秒/);
+    rig.clock.now = rig.table.nextWakeAt()!;
+    const peers = wolves.filter(id => id !== wolf && view(rig, id).kind === 'pet');
+    expect(rig.table.tick(rig.clock.now)?.views).toEqual(peers);
+    expect(rig.table.tick(rig.clock.now)).toBeNull();
+    for (let index = 1; index < 12; index++) {
       expect(act(rig, wolf, { move: 'wolf_chat', text: `夜聊 ${index}` }).views).toEqual([]);
+      rig.clock.now += 1; // The shortened test window uses a one-millisecond gap.
     }
     expect(view(rig, mate).wolfChat).toHaveLength(8);
     expect(view(rig, mate).wolfChatBefore).toBe('wolfChats:3');
@@ -480,20 +491,16 @@ describe('狼人杀引擎', () => {
     expect(rig.table.tableLog(logQuery, { seatId: mate, onTable: true })).toMatchObject({
       wolfChats: [{ text: '夜聊 2' }, { text: '夜聊 3' }], nextCursor: 'wolfChats:1',
     });
+    expect(rig.table.tableLog({ wolfChat: true, day: 2 }, { seatId: mate, onTable: true })).toMatchObject({
+      wolfChats: [], hasMore: false,
+    });
     expect(() => rig.table.tableLog(logQuery, { seatId: seer, onTable: true })).toThrow(/存活狼人/);
-    const restored = makeRig(11, 1, false, 12);
-    restored.table.restoreState(JSON.parse(JSON.stringify(rig.table.exportState())));
-    rig.table = restored.table;
-    rig.clock.now = rig.table.nextWakeAt()!;
-    const peers = wolves.filter(id => id !== wolf && view(rig, id).kind === 'pet');
-    expect(rig.table.tick(rig.clock.now)?.views).toEqual(peers);
-    expect(rig.table.tick(rig.clock.now)).toBeNull();
-    act(rig, wolf, { move: 'wolf_chat', text: '再商量一次' });
     expect(rig.table.nextWakeAt()).toBe(chat.deadline);
     expect(() => rig.table.act(wolf, { move: 'wolf_chat', windowId: chat.windowId, text: '超时' }, chat.deadline)).toThrow(/已结束/);
     openWolfVote(rig, wolf);
     const voteWindow = view(rig, wolf).windowId;
     expect(voteWindow).not.toBe(chat.windowId);
+    expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: voteWindow, pending: true });
     expect(view(rig, wolf)).toMatchObject({ myMove: 'wolf_kill', deadline: chat.deadline + T / 2 });
     expect(() => rig.table.act(wolf, { move: 'wolf_chat', windowId: voteWindow, text: '超时' }, rig.clock.now)).toThrow(/已结束/);
     expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/窗口已经结束/);

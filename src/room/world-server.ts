@@ -180,6 +180,7 @@ const statusOf = (error: unknown): number => {
   // 账户表满 = 服务端容量问题，回 503（可等房主扩容后再试），不要报成 500「服务端出错」。
   if (error instanceof AccountLimitError) return 503;
   if (error instanceof HostError) {
+    if (error.code === 'rate_limited') return 429;
     if (error.code === 'not_found') return 404;
     if (error.code === 'gone') return 410;
     if (error.code === 'forbidden') return 403;

@@ -957,7 +957,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div v-else-if="canWolfChat" class="wf-composer">
-              <p v-if="priv?.wolfNightAction === 'chat'" class="wf-composer-hint">狼队私聊不限条数，每条最多 150 字。聊天结束后交刀票。</p>
+              <p v-if="priv?.wolfNightAction === 'chat'" class="wf-composer-hint">狼队私聊不限条数，每条最多 150 字，发送间隔至少一秒。聊天结束后交刀票。</p>
               <p v-else class="wf-composer-hint">
                 狼队私聊可选。刀口锁定前还可发 {{ wolfChatRemaining }} 条，每条最多 150 字，不发也会到点锁刀。
               </p>

@@ -240,7 +240,7 @@
           },
           "wolfChat": {
             "type": "boolean",
-            "description": "history：只查狼聊。夜间限存活狼人，终局限参赛者且需要 review: true。按 day 查某一夜，沿用 log.nextCursor 向前翻页。"
+            "description": "history：只查狼聊。局中仅存活狼人可查当前夜，day 省略或填当前夜。终局参赛者可加 review: true，按 day 查某一夜。沿用 log.nextCursor 向前翻页。"
           }
         }
       },

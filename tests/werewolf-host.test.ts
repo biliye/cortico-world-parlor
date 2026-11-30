@@ -485,17 +485,17 @@ describe('狼人杀 · 宿主层', () => {
       const window = views[wolfIndex].windowId;
       const wolfKey = `${tableId}/${window}/${seatIds[wolfIndex]}`;
       const seerKey = `${tableId}/${window}/${seatIds[seerIndex]}`;
-      expect(await readAt(wolfKey)).toBeNull();
+      expect(await readAt(wolfKey)).toBeUndefined();
       expect(await readAt(seerKey)).toBeNull();
       expect((await action(fixture, COOS[wolfIndex], { move: 'wolf_chat', text: '先讨论' })).error).toBeUndefined();
-      expect(await readAt(wolfKey)).toBeNull(); // 狼聊窗口还开着。
+      expect(await readAt(wolfKey)).toBeUndefined();
       for (let i = 0; i < 2; i++) {
         expect((await action(fixture, COOS[wolfIndex], { move: 'wolf_kill' }, 'same-knife')).error).toBeUndefined();
       }
-      expect(await readAt(wolfKey)).not.toBeNull();
+      expect(await readAt(wolfKey)).toBeUndefined();
       const knifeWindow = (await privOf(fixture, COOS[wolfIndex])).windowId;
       expect(knifeWindow).not.toBe(window);
-      expect(await readAt(`${tableId}/${knifeWindow}/${seatIds[wolfIndex]}`)).not.toBeNull();
+      expect(await readAt(`${tableId}/${knifeWindow}/${seatIds[wolfIndex]}`)).toEqual(expect.any(Number));
       expect(await readAt(seerKey)).toBeNull();
 
       await fixture.db.prepare(`INSERT INTO mail (id, ts, coo_id, room_id, kind, from_name, text, key)

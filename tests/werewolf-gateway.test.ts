@@ -311,6 +311,7 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
 
     // 狼交暗号与刀票；正向对照：暗号真的进了狼自己的私视图。
     const wolfPriv = await privOf(wolfTokens[0]);
+    const chatOpenedAt = clock.now;
     expect(wolfPriv!.myMove).toBe('wolf_chat');
     const client = new ParlorClient(app.url);
     const wolfActions = async () => {
@@ -332,10 +333,14 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
       type: 'game_action', table: tableId, action: 'wolf_chat',
       params: { windowId: wolfPriv!.windowId, text: secondCode }, requestId: 'b1-chat-2',
     };
+    const rapid = await act(app, wolfTokens[0], secondBody);
+    expect(rapid.status).toBe(429);
+    clock.now += 1_000;
     const second = await act(app, wolfTokens[0], secondBody);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect((await act(app, wolfTokens[0], secondBody)).body).toEqual(second.body);
     for (let index = 0; index < 10; index++) {
+      clock.now += 1_000;
       const extra = await act(app, wolfTokens[0], {
         ...secondBody, requestId: `b1-extra-${index}`,
         params: { windowId: wolfPriv!.windowId, text: '嗷'.repeat(150) },
@@ -349,7 +354,6 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
     expect((older.body.log as { wolfChats: Array<{ text: string }> }).wolfChats.map(entry => entry.text)).toEqual([CODE, secondCode]);
 
     const mate = wolfTokens.find(token => token !== playerToken && token !== wolfTokens[0])!;
-    clock.now += 5_000;
     const reminders = async () => {
       const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', mate);
       return (history.body.events as Array<{ type: string; data?: { decision?: boolean; table?: { wolfChat?: unknown[]; myMove?: string } } }>)
@@ -357,7 +361,7 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
           && event.data?.table?.myMove === 'wolf_chat' && event.data.table.wolfChat?.length);
     };
     await until(async () => (await reminders()).length === 1);
-    clock.now += 25_000;
+    clock.now = chatOpenedAt + 30_000;
     await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
     expect(await wolfActions()).toEqual(['wolf_kill']);
     expect(await reminders()).toHaveLength(1);

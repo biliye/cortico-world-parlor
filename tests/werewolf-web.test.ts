@@ -7,7 +7,7 @@
  * /play/assets/assets/werewolf/roles/*.jpg（双层 assets/，与 coo-chip.png 同形）；
  * 少写一层 assets 的 /play/assets/werewolf/... 会落在 src/web/werewolf/ 上，404。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -132,4 +132,44 @@ it('狼队网页先显示私聊输入，换窗后保留聊天并显示刀票，�
   expect(vote).toContain('等同伴商量');
   expect(vote).not.toContain('>交狼聊</button>');
   expect(await render(villager)).not.toContain('等同伴商量');
+});
+
+it('狼聊网页向前翻页时保留已显示的消息，并按原顺序合并', async () => {
+  const entries = Array.from({ length: 10 }, (_, index) => ({ index, seatNo: 1, name: '小鲸', text: `消息 ${index}` }));
+  const fetcher = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[1]] } }))
+    .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[0]] } }));
+  const game = gameComponent('WerewolfGame.vue');
+  const props = {
+    view: {
+      table: { tableId: 't-wolf', status: 'playing', phase: 'night', day: 2 },
+      priv: { role: 'wolf', alive: true, wolfChat: entries.slice(2) },
+      me: { id: 's1', name: '小鲸' }, seats: [], names: new Map(), classes: new Map(), online: [], recent: [],
+    },
+    ctx: { toast: vi.fn(), serverNow: () => 0 },
+  };
+  const { state, stop } = game.logic(props);
+  try {
+    expect(await game.html(props)).toContain('查看更早的狼聊');
+    expect(state.wolfChatBefore.value).toBe(1);
+    await state.loadWolfChat();
+    expect(state.wolfChat.value).toEqual(entries.slice(1));
+    expect(state.wolfChatBefore.value).toBe(0);
+    await state.loadWolfChat();
+    expect(state.wolfChat.value).toEqual(entries);
+    expect(state.wolfChatBefore.value).toBeNull();
+    expect(fetcher.mock.calls.map(([request]) => {
+      const { searchParams, pathname } = new URL(String(request), 'http://parlor.test');
+      return {
+        pathname, table: searchParams.get('table'), day: searchParams.get('day'),
+        chat: searchParams.get('wolfChat'), cursor: searchParams.get('cursor'),
+      };
+    })).toEqual([
+      { pathname: '/v1/table-log', table: 't-wolf', day: '2', chat: '1', cursor: 'wolfChats:1' },
+      { pathname: '/v1/table-log', table: 't-wolf', day: '2', chat: '1', cursor: 'wolfChats:0' },
+    ]);
+  } finally {
+    stop();
+    fetcher.mockRestore();
+  }
 });

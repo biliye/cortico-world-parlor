@@ -159,10 +159,11 @@ const statusLabel = (status: TableStatus): string => ({
   open: '还没开局', bidding: '叫地主中', playing: '进行中', ended: '已经结束',
 } as Record<TableStatus, string>)[status] ?? status;
 
-/** 引擎错误 → 网关错误码；与旧服务器一致（403/409/400）。 */
+/** 引擎错误 → 网关错误码。 */
 const asHostError = (error: unknown): never => {
   if (error instanceof HostError) throw error;
   if (error instanceof TableError) {
+    if (error.code === 'rate_limited') throw new HostError('rate_limited', error.message);
     const code = error.code === 'not_seated' || error.code === 'not_host' || error.code === 'not_turn'
       ? 'forbidden'
       : error.code === 'full' || error.code === 'seated' || error.code === 'expired' ? 'conflict'
