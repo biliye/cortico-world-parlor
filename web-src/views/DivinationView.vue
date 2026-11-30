@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { DIVINATION_BOARD_LIMIT, type DivinationView } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_BOARD_LIMIT, type DivinationCast, type DivinationView } from '../../src/room/divination-protocol.ts';
 import { api } from '../api/client.ts';
 import DivinationCoins from '../components/DivinationCoins.vue';
 import Icon from '../components/Icon.vue';
@@ -12,6 +12,7 @@ import { lotTone } from '../lib/divination.ts';
 defineProps<{ standalone?: boolean }>();
 
 const state = ref<DivinationView | null>(null);
+const verifying = ref(true);
 const busy = ref(false);
 const sending = ref(false);
 const error = ref('');
@@ -31,6 +32,7 @@ const dayFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeri
 const dayLabel = computed(() => state.value?.day ? dayFormat.format(new Date(state.value.day + 'T00:00:00+08:00')) : '');
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' });
 let requestId: { method: 'lot' | 'coins'; day: string; id: string } | undefined;
+let failedToss: DivinationCast | undefined;
 let generation = 0;
 let drawGeneration = 0;
 let timer = 0;
@@ -50,10 +52,16 @@ function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
   });
 }
 
+function tossRecorded(attempt: DivinationCast, view: DivinationView | null): boolean {
+  return view?.draw?.id === attempt.id || view?.previousCoin?.id === attempt.id
+    || (view?.cast?.id === attempt.id && view.cast.tosses.length > attempt.tosses.length);
+}
+
 function clearDrawAction(): void {
   drawGeneration++;
   busy.value = false;
   requestId = undefined;
+  failedToss = undefined;
   reveal.value = false;
   method.value = 'lot';
   drawError.value = '';
@@ -68,8 +76,13 @@ async function refresh(force = false): Promise<void> {
     if (run !== generation) return;
     const switched = state.value && (result.accountId !== state.value.accountId || result.canDraw !== state.value.canDraw);
     if (switched) clearDrawAction();
-    if (switched || force || !busy.value) state.value = result;
+    if (switched || force || verifying.value || !busy.value) state.value = result;
+    if (failedToss && tossRecorded(failedToss, result)) {
+      failedToss = undefined;
+      drawError.value = '';
+    }
     if (result.accountId !== undefined) divinationAccountId.value = result.accountId;
+    verifying.value = false;
     error.value = '';
   } catch (cause) {
     if (run === generation) error.value = (cause as Error).message || '暂时读不到问卦阁';
@@ -78,7 +91,15 @@ async function refresh(force = false): Promise<void> {
   }
 }
 
-const refreshForeground = () => { void refresh(true); };
+function refreshForeground(): void {
+  verifying.value = true;
+  if (document.hidden) {
+    generation++;
+    reading = false;
+    return;
+  }
+  void refresh(true);
+}
 watch(() => seat.value?.cooId, refreshForeground);
 watch(divinationAccountId, next => {
   if (state.value?.accountId === next) return;
@@ -90,7 +111,7 @@ watch(divinationAccountId, next => {
 }, { flush: 'sync' });
 
 async function shake(chosen: 'lot' | 'coins'): Promise<void> {
-  if (busy.value || !state.value?.canDraw || draw.value || (chosen === 'lot' && cast.value)) return;
+  if (verifying.value || busy.value || !state.value?.canDraw || draw.value || (chosen === 'lot' && cast.value)) return;
   const currentCast = cast.value;
   if (!currentCast && (requestId?.method !== chosen || requestId.day !== state.value.day)) {
     requestId = { method: chosen, day: state.value.day, id: newRequestId() };
@@ -100,6 +121,7 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
     : { method: chosen, requestId: requestId?.id, ...(chosen === 'coins' ? { step: 1 } : {}) };
   const run = ++drawGeneration;
   busy.value = true;
+  failedToss = undefined;
   drawError.value = '';
   const started = performance.now();
   let failure = '';
@@ -118,9 +140,11 @@ async function shake(chosen: 'lot' | 'coins'): Promise<void> {
       await refresh(true);
       if (run === drawGeneration) {
         busy.value = false;
-        const recovered = currentCast && previousCoin.value?.id === currentCast.id;
-        if (failure && !recovered) drawError.value = failure;
-        else if (!recovered && currentCast && currentCast.day !== state.value?.day) {
+        const recovered = currentCast && tossRecorded(currentCast, state.value);
+        if (failure && !recovered) {
+          failedToss = currentCast;
+          drawError.value = failure;
+        } else if (!recovered && currentCast && currentCast.day !== state.value?.day) {
           drawError.value = '上一卦已过北京时间零点，今天可以重新问卦。';
         }
       }
@@ -178,7 +202,7 @@ onBeforeUnmount(() => {
     <p v-else-if="!state" class="note-line loading" role="status">正在推开阁门…</p>
 
     <div v-if="state" class="divination-layout">
-      <section class="draw" aria-labelledby="draw-heading">
+      <section v-if="!verifying" class="draw" aria-labelledby="draw-heading">
         <h2 id="draw-heading" class="section-label">{{ state.coinsAvailable ? '今日问卦' : '我的今日签' }}</h2>
 
         <div v-if="state.coinsAvailable && state.canDraw && !draw && !cast" class="draw-methods" role="group" aria-label="选择问卦方式">
@@ -245,6 +269,9 @@ onBeforeUnmount(() => {
           <DivinationCoins :tosses="previousCoin.coins.tosses" :result="previousCoin.coins" />
           <p v-if="previousCoin.interpretation" class="interpret-text">{{ previousCoin.interpretation }}</p>
         </details>
+      </section>
+      <section v-else class="draw" aria-busy="true">
+        <p class="note-line" role="status">正在确认家长身份…</p>
       </section>
 
       <aside class="dv-side">
