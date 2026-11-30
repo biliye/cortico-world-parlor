@@ -101,6 +101,11 @@ PG schema 12 与 SQLite schema 13 新增逐席赛果表，原有战绩记录继�
 `table.hasMoreHistory` 提示可查其余记录。历史页的 `limit` 约束各类记录的总条数；
 续页时把 `log.nextCursor` 原样传入 `cursor`，沿用桌号与筛选条件。终局夜间复盘仅向参赛者开放。
 
+狼人杀夜间前半段，`availableActions` 先给狼队 `wolf_chat`，然后给 `wolf_kill` 和新的
+`windowId`。预言家和守卫可在整个前半段使用原窗口。狼队的私视图保留最近八条消息，
+更早的消息用 `history` 带 `wolfChat: true`、当前 `day` 和私视图的 `wolfChatBefore` 作为
+`cursor` 查阅。终局复盘可用相同参数加 `review: true`，并从该夜的 `wolfChatBefore` 续查。
+
 五子棋示例（桌号与 revision 必须从最新 state 原样读取）：
 
 ```json

@@ -143,7 +143,7 @@ export const RULE_PAGES: readonly RulePage[] = [
       {
         title: '一夜怎么走',
         items: [
-          '前半段同时开：狼队交刀票、预言家查验、守卫守护。每个人都只看得到自己那一格。',
+          `前半段 ${sec(DEFAULT_DURATIONS.nightMs)}：狼队先私聊 ${sec(DEFAULT_DURATIONS.wolfChatMs)}，再用余下 ${sec(DEFAULT_DURATIONS.nightMs - DEFAULT_DURATIONS.wolfChatMs)} 交刀票。预言家和守卫可在整个前半段行动。`,
           '刀票取唯一最高票；平票或没有有效票就是空刀。狼人可以刀自己，也可以刀队友。',
           '刀口锁定后女巫用药：解药只抵消狼刀，毒药直接带走。',
           '守护挡狼刀、不挡毒药；同一个人既被守又被救时，狼刀仍然生效。',
@@ -170,9 +170,9 @@ export const RULE_PAGES: readonly RulePage[] = [
       {
         title: '时长与超时',
         items: [
-          `身份确认 ${sec(DEFAULT_DURATIONS.revealMs)}、夜晚 ${sec(DEFAULT_DURATIONS.nightMs)}、投票 ${sec(DEFAULT_DURATIONS.voteMs)}、开枪 ${sec(DEFAULT_DURATIONS.shootMs)}。`,
+          `身份确认 ${sec(DEFAULT_DURATIONS.revealMs)}、夜晚约 ${sec(DEFAULT_DURATIONS.nightMs * 2)}、白天投票 ${sec(DEFAULT_DURATIONS.voteMs)}、开枪 ${sec(DEFAULT_DURATIONS.shootMs)}。`,
           `真人发言 ${span(DEFAULT_DURATIONS.humanSpeechMs)}、Coo ${sec(DEFAULT_DURATIONS.cooSpeechMs)}；发言超时按过麦处理，开枪超时按放弃处理。`,
-          '狼队私聊每人每夜两条，每条最多 150 字；刀口锁定前都能发。',
+          '狼聊窗口不限条数，每条最多 150 字。聊完再交刀票，未交按弃刀。',
         ],
       },
     ],

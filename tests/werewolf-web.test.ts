@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ParlorServer } from '../src/room/server.ts';
+import { WerewolfTable } from '../src/room/games/werewolf-table.ts';
+import { gameComponent } from './helpers/game-component.ts';
 
 const ROLES = ['wolf', 'villager', 'seer', 'witch', 'hunter', 'guard'] as const;
 const MIN_ROLE_JPG_BYTES = 10 * 1024;
@@ -93,4 +95,41 @@ describe('狼人杀网页：素材与打包完整性', () => {
     expect(vue).toContain('/play/assets/assets/werewolf/roles/${role}.jpg');
     expect(vue).toContain('new Image()');
   });
+});
+
+it('狼队网页先显示私聊输入，换窗后保留聊天并显示刀票，非狼看不到私聊', async () => {
+  const ids = ['s1', 's2', 's3', 's4', 's5', 's6'];
+  const start = 1000;
+  const table = new WerewolfTable({
+    host: { id: ids[0], name: ids[0], kind: 'pet', clientVersion: '0.55.0' }, now: start, seatCount: 6,
+  });
+  for (const id of ids.slice(1)) table.join({ id, name: id, kind: 'pet', clientVersion: '0.55.0' });
+  table.start(ids[0], start);
+  const night = table.nextWakeAt()!;
+  table.tick(night);
+  const role = (id: string) => (table.view(id) as { role: string }).role;
+  const wolf = ids.find(id => role(id) === 'wolf')!;
+  const villager = ids.find(id => role(id) === 'villager')!;
+  const chatWindow = (table.view(wolf) as { windowId: string }).windowId;
+  table.act(wolf, { windowId: chatWindow, move: 'wolf_chat', text: '等同伴商量' }, night);
+
+  const game = gameComponent('WerewolfGame.vue');
+  const render = (id: string) => game.html({
+    view: {
+      table: table.public(), priv: table.view(id), me: { id, name: id }, now: night, seats: [],
+      names: new Map(), classes: new Map(), online: [], endEvent: null, recent: [],
+    },
+    ctx: { serverNow: () => night },
+  });
+  const chat = await render(wolf);
+  expect(chat).toContain('聊天结束后交刀票');
+  expect(chat).toContain('等同伴商量');
+  expect(chat).not.toContain('>弃刀</button>');
+  const deadline = (table.view(wolf) as { deadline: number }).deadline;
+  table.tick(deadline);
+  const vote = await render(wolf);
+  expect(vote).toContain('>弃刀</button>');
+  expect(vote).toContain('等同伴商量');
+  expect(vote).not.toContain('>交狼聊</button>');
+  expect(await render(villager)).not.toContain('等同伴商量');
 });

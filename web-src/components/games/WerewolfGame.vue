@@ -3,6 +3,7 @@
  * 狼人杀桌面：房间信息、牌桌和房间聊天各有一栏，按服务器给出的窗口显示操作。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { api } from '../../api/client.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
 import { initialOf } from '../../lib/text.ts';
 import Icon from '../Icon.vue';
@@ -34,6 +35,7 @@ interface WSpeech {
 interface WDeath { seatNo?: number; day?: number; phase?: string }
 interface WVoteEntry { seatNo?: number; target?: number | null; timeout?: boolean }
 interface WVoteRound { day?: number; variant?: string; entries?: WVoteEntry[]; exiled?: number; tie?: number[] }
+interface WWolfChat { seatNo: number; name: string; text: string; index?: number }
 interface WTable {
   capacity?: number; status?: string; phase?: string; phaseLabel?: string; day?: number; seats?: WSeat[]; turn?: string;
   deadline?: number; speeches?: WSpeech[]; votes?: WVoteRound[]; deaths?: WDeath[];
@@ -47,8 +49,9 @@ interface WPriv {
   previousGuard?: number | null;
   knownKill?: number | null; inspections?: Array<{ day: number; target: number; result: string }>;
   speechKind?: string; killVotes?: Array<{ seatNo: number; target: number | null }>;
-  wolfChat?: Array<{ seatNo: number; name: string; text: string }>;
+  wolfChat?: WWolfChat[];
   wolfChatRemaining?: number;
+  wolfNightAction?: 'chat' | 'vote';
   lockedKill?: number | null;
 }
 
@@ -68,7 +71,9 @@ const mySeatNo = computed(() => (table.value.seats ?? [])
   .find((seat) => seat.id === props.view.me.id)?.seatNo ?? 0);
 const myMove = computed(() => (priv.value?.canAct ? priv.value.myMove ?? null : null));
 const wolfChatRemaining = computed(() => priv.value?.wolfChatRemaining ?? (myMove.value === 'wolf_chat' ? 1 : 0));
-const wolfKillWindow = computed(() => priv.value?.wolfChatRemaining !== undefined || myMove.value === 'wolf_kill');
+const canWolfChat = computed(() => priv.value?.wolfNightAction === 'chat' || wolfChatRemaining.value > 0);
+const wolfKillWindow = computed(() => priv.value?.wolfNightAction === 'vote'
+  || priv.value?.wolfChatRemaining !== undefined || myMove.value === 'wolf_kill');
 const canWolfKill = computed(() => wolfKillWindow.value && !priv.value?.submitted?.includes('wolf_kill'));
 const seats = computed<WSeat[]>(() => table.value.seats ?? []);
 const aliveCount = computed(() => seats.value.filter((seat) => seat.alive !== false).length);
@@ -168,7 +173,7 @@ const pickedNo = computed(() => {
 });
 const infoOpen = ref(false);
 const roomChatOpen = ref(false);
-const chatMove = computed(() => myMove.value === 'speak' || wolfChatRemaining.value > 0);
+const chatMove = computed(() => myMove.value === 'speak' || canWolfChat.value);
 watch(chatMove, (active) => {
   if (active) roomChatOpen.value = true;
 }, { immediate: true });
@@ -220,7 +225,7 @@ function saveDraft(scope: string, text: string): void {
     else localStorage.removeItem(draftKey(scope));
   } catch { /* 存不进去就只留在输入框里 */ }
 }
-const draftScope = computed(() => (wolfChatRemaining.value > 0 ? 'wolf' : 'speech'));
+const draftScope = computed(() => (canWolfChat.value ? 'wolf' : 'speech'));
 const draftMax = computed(() => (draftScope.value === 'wolf' ? 150 : 300));
 const draftCount = computed(() => Array.from(draftText[draftScope.value] || '').length);
 const speechKindLabel = computed(() => {
@@ -335,6 +340,8 @@ const phaseText = computed(() => {
   let text = table.value.phaseLabel || '等待';
   if (move === 'speak') text = '轮到你发言';
   else if (move === 'vote') text = '轮到你投票';
+  else if (priv.value?.wolfNightAction === 'chat') text = '狼队私聊';
+  else if (priv.value?.wolfNightAction === 'vote') text = '狼队投刀';
   else if (move === 'wolf_chat' || move === 'wolf_kill') text = '狼人时间';
   else if (move === 'inspect') text = '预言家时间';
   else if (move === 'guard') text = '守卫时间';
@@ -395,7 +402,50 @@ function speechName(entry: WSpeech): string {
   return seat?.name ?? '';
 }
 const seerInspections = computed(() => (priv.value?.role === 'seer' ? (priv.value.inspections ?? []) : []));
-const wolfChat = computed(() => (priv.value?.role === 'wolf' && priv.value.alive !== false ? (priv.value.wolfChat ?? []) : []));
+const wolfChatScope = computed(() => isNight.value && priv.value?.role === 'wolf' && priv.value.alive !== false
+  ? JSON.stringify([props.view.me.id, tableIdValue(), table.value.day]) : '');
+const latestWolfChat = computed(() => wolfChatScope.value ? priv.value?.wolfChat ?? [] : []);
+const wolfChatByIndex = reactive(new Map<number, WWolfChat>());
+const loadingWolfChat = ref(false);
+watch(wolfChatScope, () => { wolfChatByIndex.clear(); loadingWolfChat.value = false; }, { flush: 'sync' });
+watch([wolfChatScope, latestWolfChat], () => {
+  for (const entry of latestWolfChat.value) {
+    if (entry.index !== undefined) wolfChatByIndex.set(entry.index, entry);
+  }
+}, { immediate: true });
+const wolfChat = computed(() => wolfChatByIndex.size
+  ? [...wolfChatByIndex.entries()].sort(([left], [right]) => left - right).map(([, entry]) => entry)
+  : latestWolfChat.value);
+const wolfChatBefore = computed(() => {
+  const end = latestWolfChat.value.at(-1)?.index ?? 0;
+  for (let index = end - 1; index >= 0; index--) {
+    if (!wolfChatByIndex.has(index)) return index;
+  }
+  return null;
+});
+
+async function loadWolfChat(): Promise<void> {
+  const index = wolfChatBefore.value;
+  const scope = wolfChatScope.value;
+  if (!scope || loadingWolfChat.value || index === null) return;
+  loadingWolfChat.value = true;
+  try {
+    const query = new URLSearchParams({
+      table: tableIdValue(), wolfChat: '1', day: String(table.value.day),
+      cursor: `wolfChats:${index}`, limit: '16',
+    });
+    const { log } = await api<{ log: { wolfChats: WWolfChat[] } }>('/v1/table-log?' + query);
+    if (scope === wolfChatScope.value) {
+      for (const entry of log.wolfChats) {
+        if (entry.index !== undefined) wolfChatByIndex.set(entry.index, entry);
+      }
+    }
+  } catch (error) {
+    if (scope === wolfChatScope.value) props.ctx.toast(error instanceof Error ? error.message : '读取狼聊失败');
+  } finally {
+    if (scope === wolfChatScope.value) loadingWolfChat.value = false;
+  }
+}
 const wolfVotes = computed(() => (priv.value?.role === 'wolf' && priv.value.alive !== false ? (priv.value.killVotes ?? []) : []));
 const lockedKill = computed(() => (priv.value?.role === 'wolf' && priv.value.alive !== false ? priv.value.lockedKill : undefined));
 
@@ -797,7 +847,7 @@ onBeforeUnmount(() => {
           </header>
           <button class="btn ghost small wf-mobile-toggle" type="button"
             :aria-expanded="roomChatOpen" aria-controls="wf-room-chat" @click="roomChatOpen = !roomChatOpen">
-            {{ roomChatOpen ? '收起房间聊天' : wolfChatRemaining > 0 ? '房间聊天 · 狼队私聊' : chatMove ? '房间聊天 · 轮到你发言' : '房间聊天' }}
+            {{ roomChatOpen ? '收起房间聊天' : canWolfChat ? '房间聊天 · 狼队私聊' : chatMove ? '房间聊天 · 轮到你发言' : '房间聊天' }}
           </button>
           <div id="wf-room-chat" class="wf-room-chat">
             <section v-if="nowHint || (lastSpeech && tab !== 'today')" class="wf-panel wf-now">
@@ -813,10 +863,13 @@ onBeforeUnmount(() => {
             <section v-if="wolfChat.length || wolfVotes.length || lockedKill != null" class="wf-panel wf-wolf-info">
               <h3 class="wf-panel-title">狼队信息（仅狼人可见）</h3>
               <div class="wf-tabbody">
+                <button v-if="wolfChatBefore !== null" class="btn ghost" type="button" :disabled="loadingWolfChat" @click="loadWolfChat">
+                  {{ loadingWolfChat ? '正在读取…' : '查看更早的狼聊' }}
+                </button>
                 <p v-if="wolfVotes.length" class="wf-role-mates">
                   已交刀票：{{ wolfVotes.map((entry) => `${entry.seatNo}号→${entry.target === null ? '弃' : `${entry.target}号`}`).join('，') }}
                 </p>
-                <p v-for="(chat, index) in wolfChat" :key="'wolf-chat-' + index" class="wf-role-mates">
+                <p v-for="(chat, index) in wolfChat" :key="'wolf-chat-' + (chat.index ?? index)" class="wf-role-mates">
                   {{ chat.seatNo }}号 {{ chat.name }}：「{{ chat.text }}」
                 </p>
                 <p v-if="lockedKill != null" class="wf-role-mates">今夜锁定刀口：{{ seatLabel(lockedKill) }}</p>
@@ -903,8 +956,9 @@ onBeforeUnmount(() => {
                 <button class="btn primary" type="button" @click="sendSpeech">提交并结束发言</button>
               </div>
             </div>
-            <div v-else-if="wolfChatRemaining > 0" class="wf-composer">
-              <p class="wf-composer-hint">
+            <div v-else-if="canWolfChat" class="wf-composer">
+              <p v-if="priv?.wolfNightAction === 'chat'" class="wf-composer-hint">狼队私聊不限条数，每条最多 150 字。聊天结束后交刀票。</p>
+              <p v-else class="wf-composer-hint">
                 狼队私聊可选。刀口锁定前还可发 {{ wolfChatRemaining }} 条，每条最多 150 字，不发也会到点锁刀。
               </p>
               <div class="wf-draft">

@@ -317,19 +317,17 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
       const state = await client.games(wolfTokens[0], { op: 'state', table: tableId }, 'lobby');
       return (state.availableActions as Array<{ action: string }>).map((entry) => entry.action);
     };
-    expect(await wolfActions()).toEqual(['wolf_chat', 'wolf_kill']);
+    expect(await wolfActions()).toEqual(['wolf_chat']);
     const chat = await act(app, wolfTokens[0], {
       type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_chat', text: CODE, requestId: 'b1-chat',
     });
     expect(chat.status, JSON.stringify(chat.body)).toBe(200);
-    expect(await wolfActions()).toEqual(['wolf_chat', 'wolf_kill']);
-    const kill = await act(app, wolfTokens[0], {
-      type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_kill', target: killTarget, requestId: 'b1-kill',
-    });
-    expect(kill.status, JSON.stringify(kill.body)).toBe(200);
-    expect((await privOf(wolfTokens[0]))?.canAct).toBe(false);
     expect(await wolfActions()).toEqual(['wolf_chat']);
-    const secondCode = '交票之后再对一次暗号';
+    const tooEarly = await act(app, wolfTokens[0], {
+      type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_kill', target: killTarget, requestId: 'b1-early',
+    });
+    expect(tooEarly.status).toBeGreaterThanOrEqual(400);
+    const secondCode = '再对一次暗号';
     const secondBody = {
       type: 'game_action', table: tableId, action: 'wolf_chat',
       params: { windowId: wolfPriv!.windowId, text: secondCode }, requestId: 'b1-chat-2',
@@ -337,14 +335,50 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
     const second = await act(app, wolfTokens[0], secondBody);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect((await act(app, wolfTokens[0], secondBody)).body).toEqual(second.body);
+    for (let index = 0; index < 10; index++) {
+      const extra = await act(app, wolfTokens[0], {
+        ...secondBody, requestId: `b1-extra-${index}`,
+        params: { windowId: wolfPriv!.windowId, text: '嗷'.repeat(150) },
+      });
+      expect(extra.status, JSON.stringify(extra.body)).toBe(200);
+    }
+    expect((await privOf(wolfTokens[1]))!.wolfChat?.map(entry => entry.text)).toEqual(Array(8).fill('嗷'.repeat(150)));
+    const wolfLogPath = `/v1/rooms/lobby/table-log?table=${tableId}&day=1&wolfChat=1&limit=2`;
+    const older = await get(app.url, wolfLogPath + '&cursor=wolfChats%3A1', wolfTokens[1]);
+    expect(older.status).toBe(200);
+    expect((older.body.log as { wolfChats: Array<{ text: string }> }).wolfChats.map(entry => entry.text)).toEqual([CODE, secondCode]);
+
+    const mate = wolfTokens.find(token => token !== playerToken && token !== wolfTokens[0])!;
+    clock.now += 5_000;
+    const reminders = async () => {
+      const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', mate);
+      return (history.body.events as Array<{ type: string; data?: { decision?: boolean; table?: { wolfChat?: unknown[]; myMove?: string } } }>)
+        .filter(event => event.type === 'parlor.table.turn' && event.data?.decision !== false
+          && event.data?.table?.myMove === 'wolf_chat' && event.data.table.wolfChat?.length);
+    };
+    await until(async () => (await reminders()).length === 1);
+    clock.now += 25_000;
+    await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
+    expect(await wolfActions()).toEqual(['wolf_kill']);
+    expect(await reminders()).toHaveLength(1);
+    const voteWindow = (await privOf(wolfTokens[0]))!.windowId;
+    expect(voteWindow).not.toBe(wolfPriv!.windowId);
+    const staleChat = await act(app, wolfTokens[0], { ...secondBody, requestId: 'b1-expired-chat' });
+    expect(staleChat.status).toBe(409);
+    const kill = await act(app, wolfTokens[0], {
+      type: 'werewolf_action', windowId: voteWindow, move: 'wolf_kill', target: killTarget, requestId: 'b1-kill',
+    });
+    expect(kill.status, JSON.stringify(kill.body)).toBe(200);
+    expect((await privOf(wolfTokens[0]))?.canAct).toBe(false);
     expect(await wolfActions()).toEqual([]);
-    expect((await privOf(wolfTokens[1]))!.wolfChat?.map((entry) => entry.text)).toEqual([CODE, secondCode]);
 
     // 非狼读者：优先村民。断言口径：暗号绝不出现；狼专属字段（狼聊/刀票/队友/锁定刀口）绝不出现；
     // role 字段只允许读者自己的身份——服务端把每个席位自己的身份写进它自己的唤醒事件，这是设计内行为。
     const reader = tokens.find((token) => roleOfToken.get(token) === 'villager')
       ?? tokens.find((token) => roleOfToken.get(token) !== 'wolf')!;
     const readerRole = roleOfToken.get(reader)!;
+    expect((await get(app.url, wolfLogPath, reader)).status).toBeGreaterThanOrEqual(400);
+    expect((await get(app.url, wolfLogPath, watcherToken)).status).toBeGreaterThanOrEqual(400);
     const assertNoSecret = (blob: string, label: string) => {
       expect(blob, `${label}：读到了狼聊暗号`).not.toContain(CODE);
       expect(blob, `${label}：读到了补发的狼聊`).not.toContain(secondCode);

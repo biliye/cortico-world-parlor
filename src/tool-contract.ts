@@ -50,6 +50,7 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
         seq: { type: 'integer', minimum: 1, maximum: 2147483647, description: 'replayStep：该桌步骤的 seq，须有 hasSnapshot=true。' },
         cursor: { type: 'string', minLength: 1, maxLength: 64, description: 'history：续查时原样传回 log.nextCursor，沿用桌号和筛选条件。' },
         review: { type: 'boolean', description: 'history：请求狼人杀复盘；仅终局后的参赛者可见夜间记录与完整死因。' },
+        wolfChat: { type: 'boolean', description: 'history：只查狼聊。夜间限存活狼人，终局限参赛者且需要 review: true。按 day 查某一夜，沿用 log.nextCursor 向前翻页。' },
       },
     },
   },

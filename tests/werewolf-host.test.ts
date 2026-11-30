@@ -140,6 +140,7 @@ interface Priv {
   teammates?: Array<{ seatNo: number }>;
   potions?: { antidote: number; poison: number };
   wolfChat?: Array<{ seatNo: number; name: string; text: string }>;
+  wolfNightAction?: 'chat' | 'vote';
   inspections?: Array<{ day: number; target: number; result: string }>;
   freshResult?: boolean;
 }
@@ -158,6 +159,11 @@ const action = async (
   requestId?: string,
 ): Promise<{ receipt: { revision?: number; seq?: number; tableId?: string }; error?: string }> => {
   try {
+    const own = await privOf(fixture, cooId);
+    if (body.move === 'wolf_kill' && own.wolfNightAction === 'chat') {
+      fixture.clock.now = own.deadline!;
+      await fixture.host.tickClock();
+    }
     const receipt = await fixture.host.tableAction(cooId, {
       type: 'werewolf_action',
       windowId: (await privOf(fixture, cooId)).windowId,
@@ -235,7 +241,9 @@ const pump = async (fixture: Fixture, onEvent?: (type: string, text: string) => 
       if (onEvent) onEvent(view.myMove ?? '', '');
     }
     // 没人可动时推时钟走过当前窗口（发言阅读期 / 投票 / 夜间）；步长盖过最长的单一窗口。
-    fixture.clock.now += 65_000;
+    const wakeAt = (await fixture.host.tablePublic() as { phase?: string } | null)?.phase === 'night'
+      ? await fixture.host.nextWakeAt() : undefined;
+    fixture.clock.now = wakeAt && wakeAt > fixture.clock.now ? wakeAt : fixture.clock.now + 65_000;
     await fixture.host.tickClock();
   }
   throw new Error('泵没有收敛');
@@ -299,11 +307,6 @@ describe('狼人杀 · 宿主层', () => {
         break;
       }
     }
-    // 三只狼各自交弃刀（窗口制：互不顶）。
-    for (const wolf of wolves) {
-      const result = await action(fixture, wolf, { move: 'wolf_kill' });
-      expect(result.error).toBeUndefined();
-    }
     // 同 requestId 重放：返回原回执，不报错、不重复。
     const first = await action(fixture, wolves[0], { move: 'wolf_chat', text: '稳住' }, 'same-request');
     const replay = await action(fixture, wolves[0], { move: 'wolf_chat', text: '稳住' }, 'same-request');
@@ -312,6 +315,11 @@ describe('狼人杀 · 宿主层', () => {
     // 同 requestId 不同参数：冲突。
     const conflict = await action(fixture, wolves[0], { move: 'wolf_chat', text: '改口' }, 'same-request');
     expect(conflict.error).toContain('不同的动作');
+    // 三只狼各自交弃刀（窗口制：互不顶）。
+    for (const wolf of wolves) {
+      const result = await action(fixture, wolf, { move: 'wolf_kill' });
+      expect(result.error).toBeUndefined();
+    }
     // 301 字发言被拒后，同一窗口还能正常交（快进两段夜，落在第一位发言者的窗口里）。
     fixture.clock.now += 120_000;
     await fixture.host.tickClock();
@@ -480,11 +488,14 @@ describe('狼人杀 · 宿主层', () => {
       expect(await readAt(wolfKey)).toBeNull();
       expect(await readAt(seerKey)).toBeNull();
       expect((await action(fixture, COOS[wolfIndex], { move: 'wolf_chat', text: '先讨论' })).error).toBeUndefined();
-      expect(await readAt(wolfKey)).toBeNull(); // 可选狼聊之后仍欠刀票。
+      expect(await readAt(wolfKey)).toBeNull(); // 狼聊窗口还开着。
       for (let i = 0; i < 2; i++) {
         expect((await action(fixture, COOS[wolfIndex], { move: 'wolf_kill' }, 'same-knife')).error).toBeUndefined();
       }
       expect(await readAt(wolfKey)).not.toBeNull();
+      const knifeWindow = (await privOf(fixture, COOS[wolfIndex])).windowId;
+      expect(knifeWindow).not.toBe(window);
+      expect(await readAt(`${tableId}/${knifeWindow}/${seatIds[wolfIndex]}`)).not.toBeNull();
       expect(await readAt(seerKey)).toBeNull();
 
       await fixture.db.prepare(`INSERT INTO mail (id, ts, coo_id, room_id, kind, from_name, text, key)
@@ -813,7 +824,7 @@ describe('狼人杀 · 宿主层', () => {
     for (const cooId of COOS) {
       if ((await privOf(fixture, cooId)).role === 'wolf') wolves.push(cooId);
     }
-    // 交一半动作就停机：夜里还剩 40 秒（远大于 10 秒的最短重连时间，平移量可精确算）。
+    // 交一半动作就停机：刀票窗口还剩 30 秒，平移量可精确算。
     expect((await action(fixture, wolves[0], { move: 'wolf_kill', target: await nonWolfSeatNo(fixture, wolves) })).error).toBeUndefined();
     const deadline1 = (await privOf(fixture, wolves[0])).deadline ?? 0;
     const stopAt = fixture.clock.now;

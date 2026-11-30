@@ -197,7 +197,7 @@ const werewolf: GameDefinition = {
     '六、九或十二席狼人杀，服务端分配身份。本人桌面只显示获准知道的身份、查验与队内消息。',
     '夜晚按角色操作，白天按顺序发言、投票放逐。操作只能使用当前窗口。',
     '狼人每夜可交一张刀票，可投任意存活玩家（含自己和狼队友）。自刀按普通狼刀结算，女巫与守卫照常作用，胜负按结算后存活阵营判定。',
-    '刀口锁定前，每名存活狼人可发两条狼队私聊。发言与狼聊走游戏动作，目标用桌内座号。各角色的技能、可用药与当前行动以本人桌面为准。',
+    '存活狼人先私聊，窗口内不限条数，再交一张刀票。发言与狼聊走游戏动作，目标用桌内座号。各角色的技能、可用药与当前行动以本人桌面为准。',
   ],
   create: (ctx) => new WerewolfTable({
     host: ctx.host,
@@ -229,7 +229,7 @@ const werewolf: GameDefinition = {
     return view.myMove === 'speak' ? ['speak', 'pass_speech'] : [view.myMove];
   },
   action: {
-    description: '提交狼人杀本人桌面列出的当前窗口动作。狼队私聊可选，每人每夜最多两条，其他动作槽各提交一次。',
+    description: '提交狼人杀本人桌面列出的当前窗口动作。狼队先私聊，再交刀票。私聊窗口内不限条数，其他动作槽各提交一次。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -239,7 +239,7 @@ const werewolf: GameDefinition = {
           type: 'string',
           enum: ['speak', 'pass_speech', 'vote', 'wolf_chat', 'wolf_kill', 'inspect', 'guard', 'witch', 'shoot'],
         },
-        text: { type: 'string', description: 'For speak (≤300 chars, one message) or wolf_chat (≤150 chars per message, two per wolf per night).' },
+        text: { type: 'string', description: 'For speak (≤300 chars, one message) or wolf_chat (≤150 chars per message during the wolf chat window).' },
         target: { type: 'integer', description: 'Seat number within the current table capacity. Omit to skip. wolf_kill can target any living player, including wolves and the voter. guard can target themselves.' },
         choice: { type: 'string', enum: ['none', 'save', 'poison'], description: 'Only for witch: use nothing, save the kill victim, or poison.' },
       },

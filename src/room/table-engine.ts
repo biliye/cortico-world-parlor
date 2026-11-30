@@ -137,6 +137,7 @@ export interface TableLogQuery {
   seatNo?: number;
   limit?: number;
   review?: boolean;
+  wolfChat?: boolean;
   cursor?: string;
 }
 

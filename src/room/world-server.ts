@@ -118,7 +118,10 @@ function boundedGameJson(res: ServerResponse, body: unknown, tooLarge = '游戏�
 }
 
 function gameLogQuery(params: URLSearchParams): TableLogQuery {
-  const query: TableLogQuery = { review: ['true', '1'].includes(params.get('review') ?? '') };
+  const query: TableLogQuery = {
+    review: ['true', '1'].includes(params.get('review') ?? ''),
+    wolfChat: ['true', '1'].includes(params.get('wolfChat') ?? ''),
+  };
   for (const key of ['day', 'seatNo', 'limit'] as const) {
     if (!params.has(key)) continue;
     const value = Number(params.get(key));
