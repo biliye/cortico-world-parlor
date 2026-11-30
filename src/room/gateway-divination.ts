@@ -1,4 +1,4 @@
-/** 网关问卦阁路由：抽签、红榜、阁内闲聊与解签已读回执（/v1/divination/*）。 */
+/** 网关问卦阁路由：问卦、红榜、阁内闲聊与解读已读回执（/v1/divination/*）。 */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
 import type { Db } from './db.ts';
@@ -53,18 +53,25 @@ export async function serveDivinationRoute(
   res: ServerResponse,
   path: string,
   ctx: DivinationRouteContext,
+  includeCoins: boolean,
 ): Promise<void> {
   res.setHeader('cache-control', 'no-store');
   const account = await resolveAccount(req, ctx);
+  const identity = includeCoins ? { accountId: account?.id ?? null } : {};
   if (req.method === 'GET' && path === 'unread') {
-    json(res, 200, { canReceive: !!account, draw: account ? await ctx.divination.unread(account.id) : null });
+    json(res, 200, { ...identity, canReceive: !!account, draw: account ? await ctx.divination.unread(account.id, includeCoins) : null });
     return;
   }
   if (req.method === 'GET' && path === 'room') {
     const [today, chat, chatter] = await Promise.all([
-      ctx.divination.today(account?.id), ctx.divination.chat(), resolveChatter(req, ctx, account),
+      ctx.divination.today(account?.id, includeCoins), ctx.divination.chat(), resolveChatter(req, ctx, account),
     ]);
-    json(res, 200, { ...today, chat, canDraw: !!account, canChat: !!chatter });
+    const { cast, draw, ...day } = today;
+    const coinDay = !!cast || !!(draw && 'coins' in draw);
+    json(res, 200, { ...identity, ...day, chat, canChat: !!chatter, canDraw: !!account && (includeCoins || !coinDay),
+      draw: !includeCoins && coinDay ? null : draw,
+      ...(includeCoins ? { coinsAvailable: true, ...(cast ? { cast } : {}) } : {}),
+    });
     return;
   }
   if (req.method === 'POST' && path === 'chat') {
@@ -82,18 +89,24 @@ export async function serveDivinationRoute(
   if (req.method === 'POST' && (path === 'draw' || path === 'seen')) {
     if (!account) throw new HttpError(401, '请先用家长身份进入茶馆');
     const body = await readJson(req);
+    if (body.accountId !== undefined && body.accountId !== account.id) {
+      throw new HttpError(409, '家长账号已切换，请重试');
+    }
     if (path === 'seen') {
       await ctx.divination.seen(account.id, body.id);
       json(res, 200, { ok: true });
       return;
     }
-    const { draw, letter, day } = await ctx.divination.draw(account, body.requestId, ctx.hallId, async () => {
+    const { view, letter } = await ctx.divination.draw(account, body, ctx.hallId, async () => {
       const existing = await ctx.coo.playerCooOf(account.id);
       const name = account.displayName || '家长';
       if (existing) return { id: existing, name: await ctx.coo.cooDisplayName(existing) || name };
       const player = await ctx.ensurePlayerCoo(account, name);
       return { id: player.cooId, name: player.name };
     });
+    if (body.method === undefined && (view.cast || (view.draw && 'coins' in view.draw))) {
+      throw new HttpError(409, '今天已经选择摇铜钱，请刷新页面查看');
+    }
     if (letter) {
       try {
         const target = await activeSeatForCoo(ctx.db, account.cooId);
@@ -101,9 +114,9 @@ export async function serveDivinationRoute(
           await (await ctx.host(target.roomId)).whisperNotice('system-owner', DIVINATION_NAME, target,
             letter.text, { seq: letter.seq, ts: letter.ts, room: DIVINATION_ROOM, action: letter.action });
         }
-      } catch { /* 在线提醒失败时，签和信已在同一事务提交。 */ }
+      } catch { /* 在线提醒失败时，卦签和来信已在同一事务提交。 */ }
     }
-    json(res, 200, { draw, day });
+    json(res, 200, view);
     return;
   }
   throw new HttpError(404, '没有这个问卦阁接口');

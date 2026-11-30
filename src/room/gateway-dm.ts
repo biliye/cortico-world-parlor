@@ -120,7 +120,7 @@ export class GatewayDm {
       throw new HttpError(409, '狼人杀进行中，同桌的人之间不能私聊；想说的留到发言机会或局后再说');
     }
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
-    const interpretation = /^【解签[ \t]+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})】([\s\S]*)/im.exec(raw);
+    const interpretation = /^【解[签卦][ \t]+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})】([\s\S]*)/im.exec(raw);
     const text = interpretation ? interpretation[2].trim() : raw;
     if (!text) throw new HttpError(400, '消息不能是空的');
     if (text.length > 2000) throw new HttpError(400, '一条最多 2000 字');
@@ -143,9 +143,9 @@ export class GatewayDm {
     }
     let notice: string | undefined;
     if (expired) {
-      notice = '这支签已过 24 小时解签期，正文已作为普通私信寄给家长。';
-    } else if (!interpretation && /【解签|解签[ \t]*【/.test(raw)) {
-      notice = '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」原样放在解读开头。';
+      notice = '这次问卦已过 24 小时解读期，正文已作为普通私信寄给家长。';
+    } else if (!interpretation && /【解[签卦]|解[签卦][ \t]*【/.test(raw)) {
+      notice = '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」或「【解卦 编号】」原样放在解读开头。';
     }
     return {
       message: { seq: letter.seq, ts: letter.ts, text: letter.text, fromName: seat.name, fromMe: true, unread: false },

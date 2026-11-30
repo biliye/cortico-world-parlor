@@ -1,88 +1,130 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DivinationDraw } from '../../src/room/divination-protocol.ts';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { DivinationDraw, DivinationUnread } from '../../src/room/divination-protocol.ts';
 import { timeoutSignal } from '../api/client.ts';
 import { lotTone } from '../lib/divination.ts';
+import { divinationAccountId } from '../stores/divination.ts';
 import { seat } from '../stores/session.ts';
 
 const dialog = ref<HTMLDialogElement | null>(null);
 const draw = ref<DivinationDraw | null>(null);
+const verifying = ref(true);
+const visibleDraw = computed(() => verifying.value ? null : draw.value);
+const lotDraw = computed(() => visibleDraw.value && 'lot' in visibleDraw.value ? visibleDraw.value : null);
+const coinDraw = computed(() => visibleDraw.value && 'coins' in visibleDraw.value ? visibleDraw.value.coins : null);
 const saving = ref(false);
 const error = ref('');
-let active = true;
 let reading = false;
 let canReceive = true;
+let accountId: string | null | undefined;
+let readGeneration = 0;
+let saveGeneration = 0;
 let timer = 0;
 
-async function refresh(): Promise<void> {
-  if (document.hidden || reading || saving.value) return;
+async function refresh(force = false): Promise<void> {
+  if (document.hidden || (reading && !force)) return;
+  const run = ++readGeneration;
   reading = true;
   try {
-    const response = await fetch('/v1/divination/unread', { signal: timeoutSignal() });
+    const response = await fetch('/v1/divination/unread?coins=1', { signal: timeoutSignal() });
     if (!response.ok) return;
-    const status = await response.json() as { canReceive: boolean; draw: DivinationDraw | null };
-    if (!active) return;
+    const status = await response.json() as DivinationUnread;
+    if (run !== readGeneration) return;
+    const switched = status.accountId !== accountId || status.canReceive !== canReceive;
+    accountId = status.accountId;
     canReceive = status.canReceive;
-    if (!saving.value && (!draw.value || !status.draw)) draw.value = status.draw;
+    if (switched) {
+      saveGeneration++;
+      saving.value = false;
+      error.value = '';
+    }
+    if (switched || (!saving.value && (!draw.value || !status.draw))) draw.value = status.draw;
+    if (status.accountId !== undefined) divinationAccountId.value = status.accountId;
+    verifying.value = false;
   } catch {
     // Recheck on the next poll or when the tab becomes visible again.
   } finally {
-    reading = false;
+    if (run === readGeneration) reading = false;
   }
 }
 
-watch(draw, current => {
+watch(visibleDraw, current => {
   if (current && !dialog.value?.open) dialog.value?.showModal();
   if (!current) dialog.value?.close();
 }, { flush: 'post' });
 
 async function acknowledge(): Promise<void> {
-  const id = draw.value?.id;
+  const id = visibleDraw.value?.id;
   if (!id || saving.value) return;
+  const run = ++saveGeneration;
   saving.value = true;
   error.value = '';
   try {
     const response = await fetch('/v1/divination/seen', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }), signal: timeoutSignal(),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, accountId }), signal: timeoutSignal(),
     });
-    if (!response.ok && response.status !== 401) throw new Error('暂时没能标记已读，请重试。');
+    if (run !== saveGeneration) return;
+    if (!response.ok && response.status !== 401 && response.status !== 409) throw new Error('暂时没能标记已读，请重试。');
     draw.value = null;
+    void refresh(true);
   } catch {
-    error.value = '暂时没能标记已读，请重试。';
+    if (run === saveGeneration) error.value = '暂时没能标记已读，请重试。';
   } finally {
-    saving.value = false;
+    if (run === saveGeneration) saving.value = false;
   }
 }
 
+function refreshForeground(): void {
+  verifying.value = true;
+  if (document.hidden) {
+    readGeneration++;
+    reading = false;
+    return;
+  }
+  void refresh(true);
+}
+watch(divinationAccountId, next => {
+  if (accountId === next) return;
+  accountId = next;
+  readGeneration++;
+  saveGeneration++;
+  reading = false;
+  saving.value = false;
+  canReceive = next !== null;
+  error.value = '';
+  draw.value = null;
+  refreshForeground();
+}, { flush: 'sync' });
 onMounted(() => {
   void refresh();
-  timer = window.setInterval(() => { if (canReceive) void refresh(); }, 8_000);
-  document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('focus', refresh);
+  timer = window.setInterval(() => { if (canReceive || verifying.value) void refresh(); }, 8_000);
+  document.addEventListener('visibilitychange', refreshForeground);
+  window.addEventListener('focus', refreshForeground);
 });
-watch(() => seat.value?.cooId, refresh);
+watch(() => seat.value?.cooId, refreshForeground);
 onBeforeUnmount(() => {
-  active = false;
+  readGeneration++;
+  saveGeneration++;
   window.clearInterval(timer);
-  document.removeEventListener('visibilitychange', refresh);
-  window.removeEventListener('focus', refresh);
+  document.removeEventListener('visibilitychange', refreshForeground);
+  window.removeEventListener('focus', refreshForeground);
 });
 </script>
 
 <template>
   <dialog ref="dialog" class="divination-notice" aria-labelledby="divination-notice-title" @cancel.prevent="acknowledge">
-    <template v-if="draw">
-      <p class="dv-eyebrow"><i aria-hidden="true" />你家 Coo 解了这一签</p>
+    <template v-if="visibleDraw">
+      <p class="dv-eyebrow"><i aria-hidden="true" />{{ coinDraw ? '你家 Coo 解了这一卦' : '你家 Coo 解了这一签' }}</p>
       <header class="notice-head">
-        <h2 id="divination-notice-title">第 {{ draw.lot.number }} 签</h2>
-        <span class="dv-seal" :class="'tone-' + lotTone(draw.lot.grade)">{{ draw.lot.grade }}</span>
+        <h2 id="divination-notice-title">{{ coinDraw?.primary.name ?? `第 ${lotDraw?.lot.number} 签` }}</h2>
+        <span v-if="lotDraw" class="dv-seal" :class="'tone-' + lotTone(lotDraw.lot.grade)">{{ lotDraw.lot.grade }}</span>
       </header>
-      <p class="lot-ref">{{ draw.day }}<template v-if="draw.head"> · 今日头签</template></p>
-      <p class="dv-poem">{{ draw.lot.poem }}</p>
-      <p class="dv-advice">宜 · {{ draw.lot.advice }}<span>{{ draw.lot.note }}</span></p>
+      <p class="lot-ref">{{ visibleDraw.day }}<template v-if="lotDraw?.head"> · 今日头签</template><template v-if="coinDraw?.changed"> · 变卦 {{ coinDraw.changed.name }}</template></p>
+      <p class="dv-poem">{{ coinDraw?.primary.judgment ?? lotDraw?.lot.poem }}</p>
+      <p v-if="lotDraw" class="dv-advice">宜 · {{ lotDraw.lot.advice }}<span>{{ lotDraw.lot.note }}</span></p>
       <section class="say">
         <p class="say-label">自家 Coo 的解</p>
-        <p class="say-text">{{ draw.interpretation }}</p>
+        <p class="say-text">{{ visibleDraw.interpretation }}</p>
       </section>
       <p v-if="error" class="dv-alert" role="alert">{{ error }}</p>
       <footer>

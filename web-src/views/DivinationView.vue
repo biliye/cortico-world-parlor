@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { DIVINATION_BOARD_LIMIT, type DivinationDraw, type DivinationView } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_BOARD_LIMIT, type DivinationCast, type DivinationView } from '../../src/room/divination-protocol.ts';
 import { api } from '../api/client.ts';
+import DivinationCoins from '../components/DivinationCoins.vue';
 import Icon from '../components/Icon.vue';
+import { divinationAccountId } from '../stores/divination.ts';
 import { newRequestId } from '../stores/parlor.ts';
+import { seat } from '../stores/session.ts';
 import { lotTone } from '../lib/divination.ts';
 
 defineProps<{ standalone?: boolean }>();
 
 const state = ref<DivinationView | null>(null);
+const verifying = ref(true);
 const busy = ref(false);
 const sending = ref(false);
 const error = ref('');
@@ -17,13 +21,21 @@ const chatError = ref('');
 const message = ref('');
 const chatLog = ref<HTMLElement | null>(null);
 const reveal = ref(false);
+const method = ref<'lot' | 'coins'>('lot');
+const previousCoin = computed(() => state.value?.previousCoin);
 const draw = computed(() => state.value?.draw);
-const poem = computed(() => (draw.value?.lot.poem ?? '').split('\n').map(line => line.trim()).filter(Boolean));
+const lotDraw = computed(() => draw.value && 'lot' in draw.value ? draw.value : null);
+const coinDraw = computed(() => draw.value && 'coins' in draw.value ? draw.value.coins : null);
+const cast = computed(() => state.value?.cast);
+const poem = computed(() => (lotDraw.value?.lot.poem ?? '').split('\n').map(line => line.trim()).filter(Boolean));
 const dayFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' });
 const dayLabel = computed(() => state.value?.day ? dayFormat.format(new Date(state.value.day + 'T00:00:00+08:00')) : '');
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' });
-let requestId = '';
+type DrawAttempt = { day: string; method: 'lot' | 'coins'; cast?: DivinationCast };
+let requestId: { method: 'lot' | 'coins'; day: string; id: string } | undefined;
+let failedDraw: DrawAttempt | undefined;
 let generation = 0;
+let drawGeneration = 0;
 let timer = 0;
 let reading = false;
 
@@ -41,45 +53,111 @@ function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
   });
 }
 
-async function refresh(): Promise<void> {
-  if (document.hidden || reading) return;
+function drawRecorded(attempt: DrawAttempt, view: DivinationView | null): boolean {
+  if (!view) return false;
+  const cast = attempt.cast;
+  if (cast) {
+    return view.draw?.id === cast.id || view.previousCoin?.id === cast.id
+      || (view.cast?.id === cast.id && view.cast.tosses.length > cast.tosses.length);
+  }
+  if (view.day !== attempt.day) return false;
+  if (attempt.method === 'lot') return !!view.draw && 'lot' in view.draw;
+  return !!view.cast || (!!view.draw && 'coins' in view.draw);
+}
+
+function clearDrawAction(): void {
+  drawGeneration++;
+  busy.value = false;
+  requestId = undefined;
+  failedDraw = undefined;
+  reveal.value = false;
+  method.value = 'lot';
+  drawError.value = '';
+}
+
+async function refresh(force = false): Promise<void> {
+  if (document.hidden || (reading && !force)) return;
   reading = true;
   const run = ++generation;
   try {
-    const result = await api<DivinationView>('/v1/divination/room');
+    const result = await api<DivinationView>('/v1/divination/room?coins=1');
     if (run !== generation) return;
-    state.value = result;
+    const switched = state.value && (result.accountId !== state.value.accountId || result.canDraw !== state.value.canDraw);
+    if (switched) clearDrawAction();
+    if (switched || force || verifying.value || !busy.value) state.value = result;
+    if (failedDraw && drawRecorded(failedDraw, result)) {
+      failedDraw = undefined;
+      drawError.value = '';
+    }
+    if (result.accountId !== undefined) divinationAccountId.value = result.accountId;
+    verifying.value = false;
     error.value = '';
   } catch (cause) {
     if (run === generation) error.value = (cause as Error).message || '暂时读不到问卦阁';
   } finally {
-    reading = false;
+    if (run === generation) reading = false;
   }
 }
 
-async function shake(): Promise<void> {
-  if (busy.value || !state.value?.canDraw || draw.value) return;
-  requestId ||= newRequestId();
+function refreshForeground(): void {
+  verifying.value = true;
+  if (document.hidden) {
+    generation++;
+    reading = false;
+    return;
+  }
+  void refresh(true);
+}
+watch(() => seat.value?.cooId, refreshForeground);
+watch(divinationAccountId, next => {
+  if (state.value?.accountId === next) return;
+  generation++;
+  reading = false;
+  clearDrawAction();
+  state.value = null;
+  refreshForeground();
+}, { flush: 'sync' });
+
+async function shake(chosen: 'lot' | 'coins'): Promise<void> {
+  if (verifying.value || busy.value || !state.value?.canDraw || draw.value || (chosen === 'lot' && cast.value)) return;
+  const currentCast = cast.value;
+  const attempt: DrawAttempt = { day: state.value.day, method: chosen, cast: currentCast };
+  if (!currentCast && (requestId?.method !== chosen || requestId.day !== state.value.day)) {
+    requestId = { method: chosen, day: state.value.day, id: newRequestId() };
+  }
+  const body = currentCast
+    ? { method: chosen, step: currentCast.tosses.length + 1, castId: currentCast.id }
+    : { method: chosen, requestId: requestId?.id, ...(chosen === 'coins' ? { step: 1 } : {}) };
+  const run = ++drawGeneration;
   busy.value = true;
+  failedDraw = undefined;
   drawError.value = '';
   const started = performance.now();
+  let failure = '';
   try {
-    const result = await post<{ draw: DivinationDraw; day: string }>('draw', { requestId });
-    requestId = '';
-    // 签筒至少要摇完一遍才把签递出来，别让网络快慢决定仪式长短。
-    const rest = 640 - (performance.now() - started);
+    await post('draw', { ...body, accountId: state.value.accountId });
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : chosen === 'lot' ? 640 : 430;
+    const rest = duration - (performance.now() - started);
     if (rest > 0) await wait(rest);
-    // 作废抽签提交前发出的轮询，避免迟到的空结果盖掉刚抽到的签。
-    generation++;
-    if (state.value && result.draw.day === result.day) {
-      state.value = { ...state.value, day: result.day, draw: result.draw };
-      reveal.value = true;
-    }
-    void refresh();
   } catch (cause) {
-    drawError.value = (cause as Error).message || '暂时没能取到签，请重试';
+    failure = (cause as Error).message || '暂时没能完成，请重试';
   } finally {
-    busy.value = false;
+    if (run === drawGeneration) {
+      if (!failure && !currentCast) requestId = undefined;
+      reveal.value = !failure;
+      // 用当前 Cookie 重新读取。提交时使用旧账号的响应不能直接写回页面。
+      await refresh(true);
+      if (run === drawGeneration) {
+        busy.value = false;
+        const recovered = drawRecorded(attempt, state.value);
+        if (failure && !recovered) {
+          failedDraw = attempt;
+          drawError.value = failure;
+        } else if (!recovered && currentCast && currentCast.day !== state.value?.day) {
+          drawError.value = '上一卦已过北京时间零点，今天可以重新问卦。';
+        }
+      }
+    }
   }
 }
 
@@ -102,12 +180,15 @@ async function say(): Promise<void> {
 onMounted(() => {
   void refresh();
   timer = window.setInterval(() => { void refresh(); }, 5_000);
-  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('visibilitychange', refreshForeground);
+  window.addEventListener('focus', refreshForeground);
 });
 onBeforeUnmount(() => {
   generation++;
+  drawGeneration++;
   window.clearInterval(timer);
-  document.removeEventListener('visibilitychange', refresh);
+  document.removeEventListener('visibilitychange', refreshForeground);
+  window.removeEventListener('focus', refreshForeground);
 });
 </script>
 
@@ -117,36 +198,42 @@ onBeforeUnmount(() => {
 
     <header class="div-head">
       <div>
-        <p class="dv-eyebrow"><i aria-hidden="true" /><template v-if="dayLabel">{{ dayLabel }} · </template>每日一签</p>
+        <p class="dv-eyebrow"><i aria-hidden="true" /><template v-if="dayLabel">{{ dayLabel }} · </template>{{ state?.coinsAvailable ? '每日一次' : '每日一签' }}</p>
         <h1 id="divination-heading">问卦阁</h1>
-        <p class="lede">家长抽签，自家 Coo 解签。茶余一乐，别当真。</p>
+        <p class="lede">{{ state?.coinsAvailable ? '求签、摇铜钱，每天任选一种。解读由自家 Coo 私信送达。' : '家长抽签，自家 Coo 解签。茶余一乐，别当真。' }}</p>
       </div>
     </header>
 
     <p v-if="error" class="note-line" role="status">
       {{ error }}
-      <button type="button" @click="refresh">重试</button>
+      <button type="button" @click="refresh()">重试</button>
     </p>
     <p v-else-if="!state" class="note-line loading" role="status">正在推开阁门…</p>
 
     <div v-if="state" class="divination-layout">
-      <section class="draw" aria-labelledby="draw-heading">
-        <h2 id="draw-heading" class="section-label">我的今日签</h2>
+      <section v-if="!verifying" class="draw" aria-labelledby="draw-heading">
+        <h2 id="draw-heading" class="section-label">{{ state.coinsAvailable ? '今日问卦' : '我的今日签' }}</h2>
 
-        <div v-if="draw" class="lot-wrap" aria-live="polite">
-          <div class="lot-column">
-            <span v-if="draw.head" class="head-tag">今日头签</span>
-            <article :key="draw.id" class="dv-lot" :class="[{ reveal }, draw.head ? 'is-head' : '']">
+        <div v-if="state.coinsAvailable && state.canDraw && !draw && !cast" class="draw-methods" role="group" aria-label="选择问卦方式">
+          <button type="button" :aria-pressed="method === 'lot'" :disabled="busy" @click="method = 'lot'; drawError = ''">求签</button>
+          <button type="button" :aria-pressed="method === 'coins'" :disabled="busy" @click="method = 'coins'; drawError = ''">摇铜钱</button>
+        </div>
+
+        <div v-if="draw" class="lot-wrap" :class="{ 'coin-wrap': coinDraw }" aria-live="polite">
+          <DivinationCoins v-if="coinDraw" :tosses="coinDraw.tosses" :result="coinDraw" />
+          <div v-else-if="lotDraw" class="lot-column">
+            <span v-if="lotDraw.head" class="head-tag">今日头签</span>
+            <article :key="lotDraw.id" class="dv-lot" :class="[{ reveal }, lotDraw.head ? 'is-head' : '']">
               <header class="lot-head">
-                <span class="lot-no">第 {{ draw.lot.number }} 签</span>
-                <span class="dv-seal" :class="'tone-' + lotTone(draw.lot.grade)" :aria-label="'签等：' + draw.lot.grade">{{ draw.lot.grade }}</span>
+                <span class="lot-no">第 {{ lotDraw.lot.number }} 签</span>
+                <span class="dv-seal" :class="'tone-' + lotTone(lotDraw.lot.grade)" :aria-label="'签等：' + lotDraw.lot.grade">{{ lotDraw.lot.grade }}</span>
               </header>
               <div class="dv-poem" :aria-label="poem.join('，')">
                 <span v-for="(line, index) in poem" :key="index" class="poem-line" :style="{ '--i': index }">{{ line }}</span>
               </div>
               <footer class="lot-foot">
-                <span class="dv-advice">宜 · {{ draw.lot.advice }}</span>
-                <span class="lot-note">{{ draw.lot.note }}</span>
+                <span class="dv-advice">宜 · {{ lotDraw.lot.advice }}</span>
+                <span class="lot-note">{{ lotDraw.lot.note }}</span>
               </footer>
             </article>
           </div>
@@ -160,12 +247,15 @@ onBeforeUnmount(() => {
               <p class="interpret-text">{{ draw.interpretation }}</p>
             </template>
             <template v-else>
-              <p class="interpret-text waiting-text">签已收好，等孩子解这一签。</p>
-              <p class="interpret-hint">抽签后 24 小时内收到的解读会弹窗提醒。超过时限，回信会作为普通私信送达。</p>
+              <p class="interpret-text waiting-text">{{ coinDraw ? '卦已收好，等孩子解这一卦。' : '签已收好，等孩子解这一签。' }}</p>
+              <p class="interpret-hint">{{ coinDraw ? '成卦' : '抽签' }}后 24 小时内收到的解读会弹窗提醒。超过时限，回信会作为普通私信送达。</p>
               <span class="breath" aria-hidden="true" />
             </template>
           </div>
         </div>
+
+        <DivinationCoins v-else-if="state.coinsAvailable && state.canDraw && (cast || method === 'coins')"
+          :tosses="cast?.tosses ?? []" :busy="busy" @toss="shake('coins')" />
 
         <div v-else class="draw-prompt">
           <div class="tube" :class="{ shaking: busy, dim: !state.canDraw }" aria-hidden="true">
@@ -176,13 +266,21 @@ onBeforeUnmount(() => {
             <span class="tube-band" />
             <span class="tube-label" aria-hidden="true">问卦</span>
           </div>
-          <button v-if="state.canDraw" class="shake-btn" :disabled="busy" type="button" @click="shake">
+          <button v-if="state.canDraw" class="shake-btn" :disabled="busy" type="button" @click="shake('lot')">
             {{ busy ? '正在摇签…' : '摇一签' }}
           </button>
-          <p v-if="state.canDraw" class="hint">一天一签，明日再来。</p>
-          <p v-else class="hint">求签是家长的事。你先坐，榜和闲话都开着。</p>
-          <p v-if="drawError" class="dv-alert" role="alert">{{ drawError }}</p>
+          <p v-if="state.canDraw" class="hint">{{ state.coinsAvailable ? '抽签或摇铜钱，今天只能选一次。' : '一天一签，明日再来。' }}</p>
+          <p v-else class="hint">用家长身份入场后可以问卦。</p>
         </div>
+        <p v-if="drawError" class="dv-alert draw-alert" role="alert">{{ drawError }}</p>
+        <details v-if="previousCoin && state.canDraw" :key="previousCoin.id" class="previous-coin">
+          <summary>查看上次铜钱卦 · {{ previousCoin.day }}</summary>
+          <DivinationCoins :tosses="previousCoin.coins.tosses" :result="previousCoin.coins" />
+          <p v-if="previousCoin.interpretation" class="interpret-text">{{ previousCoin.interpretation }}</p>
+        </details>
+      </section>
+      <section v-else class="draw" aria-busy="true">
+        <p class="note-line" role="status">正在确认家长身份…</p>
       </section>
 
       <aside class="dv-side">
@@ -254,6 +352,13 @@ onBeforeUnmount(() => {
 .draw { position: relative; min-height: 30rem; padding: clamp(1.1rem, 2.6vw, 1.7rem) clamp(1.1rem, 2.6vw, 1.9rem) clamp(1.4rem, 3vw, 2rem); border-radius: 1.2rem; background: color-mix(in oklab, var(--panel) 70%, transparent); }
 .draw::before { content: ''; position: absolute; inset: 4% 18% auto; height: 58%; border-radius: 50%; background: radial-gradient(circle at 50% 38%, color-mix(in oklab, var(--lime) 9%, transparent), transparent 78%); pointer-events: none; }
 .section-label { position: relative; margin: 0 0 1.1rem; color: var(--muted); font-size: .78rem; font-weight: 500; letter-spacing: .18em; }
+.draw-methods { position: relative; display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
+.draw-methods button { min-height: 2.5rem; padding: .35rem .85rem; border: 1px solid var(--line-2); border-radius: .65rem; color: var(--muted); }
+.draw-methods button[aria-pressed='true'] { border-color: var(--text); color: var(--text); background: var(--panel-2); }
+.draw-alert { position: relative; }
+.previous-coin { position: relative; margin-top: 1rem; border-top: 1px solid var(--line-2); }
+.previous-coin summary { padding: .65rem 0; color: var(--muted); font-size: .85rem; cursor: pointer; }
+.previous-coin .interpret-text { margin-top: .6rem; }
 
 /* —— 签筒 —— */
 .draw-prompt { position: relative; display: grid; justify-items: center; align-content: center; gap: .8rem; min-height: 24rem; text-align: center; }
@@ -309,6 +414,7 @@ onBeforeUnmount(() => {
 
 /* —— 签纸 —— */
 .lot-wrap { position: relative; display: flex; flex-wrap: wrap; gap: clamp(1.2rem, 3vw, 2.2rem); align-items: flex-start; justify-content: center; }
+.lot-wrap.coin-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .lot-column { position: relative; }
 .head-tag {
   position: absolute; top: -.75rem; left: -1.1rem; z-index: 2; padding: .16rem .6rem;
