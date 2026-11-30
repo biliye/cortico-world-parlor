@@ -21,6 +21,7 @@ type DrawRow = {
 type DrawAction = { kind: 'lot' | 'start'; requestId: string } | { kind: 'toss'; id: string; step: number };
 
 const REPLY_TIME_MS = 24 * 60 * 60_000;
+const REQUEST_ID = /^[0-9a-f-]{36}$/i;
 const DRAW_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function dayView(day: string, row?: DrawRow): DivinationDay {
@@ -42,6 +43,12 @@ function validateId(id: unknown): string {
   return id.toLowerCase();
 }
 
+function validateRequestId(id: unknown): string {
+  if (typeof id !== 'string' || !REQUEST_ID.test(id)) throw new HttpError(400, '问卦请求编号无效');
+  // 请求号按客户端原样存储，旧版记录可能包含大写字母。
+  return id;
+}
+
 function tossCoins(): string {
   return `${2 + randomInt(2)}${2 + randomInt(2)}${2 + randomInt(2)}`;
 }
@@ -56,9 +63,9 @@ export class DivinationDb {
   async draw(account: ParentAccount, body: Record<string, unknown>, hall: string, getPlayer: () => Promise<{ id: string; name: string }>) {
     let action: DrawAction;
     if (body.method === undefined || body.method === 'lot') {
-      action = { kind: 'lot', requestId: validateId(body.requestId) };
+      action = { kind: 'lot', requestId: validateRequestId(body.requestId) };
     } else if (body.method === 'coins' && body.step === 1) {
-      action = { kind: 'start', requestId: validateId(body.requestId) };
+      action = { kind: 'start', requestId: validateRequestId(body.requestId) };
     } else if (body.method === 'coins' && typeof body.step === 'number'
       && Number.isInteger(body.step) && body.step >= 2 && body.step <= DIVINATION_TOSS_LIMIT) {
       action = { kind: 'toss', id: validateId(body.castId), step: body.step };
@@ -70,25 +77,28 @@ export class DivinationDb {
       if (!active) throw new HttpError(403, '家长账户已停用');
       const now = this.now();
       const day = divinationDay(now);
-      const retry = action.kind === 'toss' ? undefined
-        : await this.db.prepare('SELECT * FROM divination_draws WHERE account_id = ? AND request_id = ?')
-          .get<DrawRow>(account.id, action.requestId);
-      const existing = retry ?? await this.findToday(account.id, day.key);
       if (action.kind === 'toss') {
-        if (!existing || existing.id !== action.id || existing.coin_rolls === null) {
-          return { view: dayView(day.key, existing) };
+        const cast = await this.db.prepare('SELECT * FROM divination_draws WHERE account_id = ? AND id = ? AND coin_rolls IS NOT NULL')
+          .get<DrawRow>(account.id, action.id);
+        if (!cast || cast.coin_rolls === null) return { view: dayView(day.key, await this.findToday(account.id, day.key)) };
+        const next = cast.coin_rolls.length / 3 + 1;
+        // 已提交的摇次允许跨日重传，只有今日的卦才能继续新增一摇。
+        if (action.step < next) return { view: dayView(day.key, cast) };
+        if (cast.day_key !== day.key) {
+          return { view: dayView(day.key, await this.findToday(account.id, day.key)) };
         }
-        const next = existing.coin_rolls.length / 3 + 1;
         if (action.step > next) throw new HttpError(409, '请按顺序摇铜钱');
-        if (action.step < next) return { view: dayView(day.key, existing) };
-        existing.coin_rolls += tossCoins();
+        cast.coin_rolls += tossCoins();
         const complete = action.step === DIVINATION_TOSS_LIMIT;
         await this.db.prepare(`UPDATE divination_draws SET coin_rolls = ?, drawn_at = CASE WHEN ? THEN ? ELSE drawn_at END
-          WHERE id = ?`).run(existing.coin_rolls, complete, now, existing.id);
-        const view = dayView(day.key, existing);
-        const letter = view.draw && 'coins' in view.draw ? await this.sendRequest(account, existing, view.draw, now) : undefined;
+          WHERE id = ?`).run(cast.coin_rolls, complete, now, cast.id);
+        const view = dayView(day.key, cast);
+        const letter = view.draw && 'coins' in view.draw ? await this.sendRequest(account, cast, view.draw, now) : undefined;
         return { view, letter };
       }
+      const retry = await this.db.prepare('SELECT * FROM divination_draws WHERE account_id = ? AND request_id = ?')
+        .get<DrawRow>(account.id, action.requestId);
+      const existing = retry ?? await this.findToday(account.id, day.key);
       if (existing) return { view: dayView(day.key, existing) };
 
       const player = await getPlayer();

@@ -709,7 +709,7 @@ export class RoomHost {
   private async assertTableRoom(): Promise<void> {
     if (this.roomId !== DIVINATION_ROOM) return;
     if (isDivinationRoom(await this.requireRoom())) {
-      throw new HostError('conflict', '问卦阁只提供抽签和闲话，请到其他客厅开桌');
+      throw new HostError('conflict', '问卦阁提供求签、摇铜钱和闲话，请到其他客厅开桌');
     }
   }
 

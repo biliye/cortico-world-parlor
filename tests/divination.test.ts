@@ -10,6 +10,7 @@ import { DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_REQUEST, D
   type CoinToss, type DivinationDay, type DivinationDraw, type DivinationLotDraw, type DivinationView,
 } from '../src/room/divination-protocol.ts';
 import { MailDb } from '../src/room/mail-db.ts';
+import { createRoom, getRoom } from '../src/room/room-seat-db.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { pgServerStorage } from './helpers/pg.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
@@ -44,25 +45,30 @@ it('从 PG schema 20 升级时增设签表并保留既有家长绑定', async ()
   } finally { await closeTestDb(db); }
 });
 
-it('从 PG schema 23 升级时保留旧签、解读和已用的当天额度', async () => {
+it('从 PG schema 23 升级时保留旧签、大写请求号、解读和已用额度', async () => {
   const db = await openTestDb();
   try {
-    const now = Date.parse('2026-11-21T10:00:00Z');
+    let now = Date.parse('2026-11-21T15:59:59Z');
     const accounts = new CooAccountDb(db);
     const child = 'coo-existing-lot';
     const id = randomUUID();
+    const requestId = 'A24305E1-1000-4000-8000-ABCDEF012345';
     await accounts.registerCoo(child, 'divination-existing-lot-secret', 'pet', '老茶客');
     const { account } = await accounts.ensureAccount(child);
     await db.exec(`ALTER TABLE divination_draws DROP COLUMN coin_rolls;
       ALTER TABLE divination_draws ALTER COLUMN lot_number SET NOT NULL;
       ALTER TABLE divination_draws ALTER COLUMN lot_grade SET NOT NULL;
       UPDATE meta SET value = '23' WHERE key = 'schema_version';`);
+    await db.exec("INSERT INTO coos(id, kind, display_name, created_at) VALUES ('system-owner', 'system', '系统', 0) ON CONFLICT DO NOTHING;");
+    await createRoom(db, { id: DIVINATION_ROOM, name: '问卦阁', ownerCooId: 'system-owner', visibility: 'public',
+      topic: '家长抽签，自家 Coo 解签。这里可以看今日红榜、聊聊签。' }, now);
     await db.prepare(`INSERT INTO divination_draws
       (id, account_id, coo_id, player_coo_id, day_key, request_id, display_name, lot_number, lot_grade,
         is_head, drawn_at, interpretation, interpreted_at)
       VALUES (?, ?, ?, ?, ?, ?, '老茶客的家长', 6, '上吉', 0, ?, '旧解读', ?)`)
-      .run(id, account.id, child, child, divinationDay(now).key, randomUUID(), now, now);
+      .run(id, account.id, child, child, divinationDay(now).key, requestId, now, now);
     await migrate(db);
+    expect((await getRoom(db, DIVINATION_ROOM))?.topic).toContain('求签或摇铜钱');
     const divination = new DivinationDb(db, () => now, () => {});
     const existing = await divination.today(account.id);
     expect(existing.draw).toMatchObject({ id, lot: { number: 6 }, interpretation: '旧解读' });
@@ -70,6 +76,10 @@ it('从 PG schema 23 升级时保留旧签、解读和已用的当天额度', as
     const getPlayer = vi.fn();
     const attempt = await divination.draw(account, { method: 'coins', step: 1, requestId: randomUUID() }, 'hall', getPlayer);
     expect(attempt.view.draw).toEqual(existing.draw);
+    now += 1_000;
+    const replay = await divination.draw(account, { requestId }, 'hall', getPlayer);
+    expect(replay).toEqual({ view: { day: '2026-11-22', draw: existing.draw } });
+    expect((await divination.today(account.id)).draw).toBeNull();
     expect(getPlayer).not.toHaveBeenCalled();
   } finally { await closeTestDb(db); }
 });
@@ -295,7 +305,7 @@ it('六爻按初爻至上爻查卦，全部 4096 种阴阳动静组合均有卦�
 });
 
 it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封可私密回信的邮件', async () => {
-  let now = Date.parse('2026-11-29T10:00:00Z');
+  let now = Date.parse('2026-11-29T15:59:20Z');
   const server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'coins-invite', now: () => now });
   try {
     await server.listen();
@@ -356,7 +366,7 @@ it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封�
     expect(await mailbox()).toHaveLength(0);
     await server.dbHandle.exec('DROP TRIGGER fail_coin_letter ON mail; DROP FUNCTION fail_coin_letter();');
     coinBits.push(1, 1, 1);
-    now += 30_000;
+    now = Date.parse('2026-11-29T15:59:59Z');
     const [final, repeatedFinal] = await Promise.all([draw(coinRequest(6, castId)), draw(coinRequest(6, castId))]);
     expect(final).not.toHaveProperty('cast');
     expect(final.draw).toMatchObject({ id: castId, coins: {
@@ -393,10 +403,18 @@ it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封�
     await request('/v1/divination/seen', parent.cookie, { id: castId });
     expect(await unread(parent.cookie)).toMatchObject({ draw: null });
 
+    const unfinished = await draw(coinRequest(), other.cookie);
     now = Date.parse('2026-11-29T16:00:00Z');
-    expect(await draw(coinRequest(6, castId))).toEqual({ day: '2026-11-30', draw: null });
+    expect(await draw(coinRequest(2, unfinished.cast!.id), other.cookie)).toEqual({ day: '2026-11-30', draw: null });
+    expect(await draw(coinRequest(6, castId), other.cookie)).toEqual({ day: '2026-11-30', draw: null });
+    const recovered = { day: '2026-11-30', draw: { ...final.draw, interpretation } };
+    expect(await draw(coinRequest(6, castId))).toEqual(recovered);
+    expect(await room(parent.cookie)).toMatchObject({ day: '2026-11-30', draw: null });
+    expect(await mailbox()).toHaveLength(1);
     const [chosenLot, chosenCoins] = await Promise.all([draw(lotRequest()), draw(coinRequest())]);
     expect(chosenLot).toEqual(chosenCoins);
+    expect(await draw(coinRequest(6, castId))).toEqual(recovered);
+    expect(await room(parent.cookie)).toMatchObject(chosenLot);
     const account = await server.dbHandle.prepare('SELECT id FROM accounts WHERE coo_id = ?').get<{ id: string }>('coo-coins-family');
     expect(await server.dbHandle.prepare('SELECT COUNT(*) AS n FROM divination_draws WHERE account_id = ? AND day_key = ?')
       .get(account!.id, '2026-11-30')).toEqual({ n: 1 });

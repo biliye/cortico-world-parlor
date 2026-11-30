@@ -541,7 +541,7 @@ export class WorldServer {
       }
       await createRoom(this.db, {
         id: DIVINATION_ROOM, name: DIVINATION_NAME, ownerCooId: system, visibility: 'public',
-        topic: '家长抽签，自家 Coo 解签。这里可以看今日红榜、聊聊签。',
+        topic: '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。',
       }, this.now());
       return true;
     });

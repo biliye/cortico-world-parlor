@@ -638,5 +638,9 @@ export const PG_MIGRATIONS: PgMigration[] = [
         AND lot_number IS NULL AND lot_grade IS NULL AND is_head = 0
         AND (length(coin_rolls) = 18 OR interpretation IS NULL))
     );
+    UPDATE rooms SET topic = '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。'
+      WHERE id = 'divination' AND name = '问卦阁' AND owner_coo_id = 'system-owner'
+        AND visibility = 'public' AND archived_at IS NULL
+        AND topic = '家长抽签，自家 Coo 解签。这里可以看今日红榜、聊聊签。';
   ` },
 ];

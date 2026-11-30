@@ -37,7 +37,7 @@ const latest = computed(() => lines.value.find(line => !line.empty));
 
     <section class="coin-chart" aria-label="铜钱卦象">
       <header>
-        <h3>{{ result ? '今日铜钱卦' : '起卦' }}</h3>
+        <h3>{{ result ? '铜钱卦' : '起卦' }}</h3>
         <span v-if="!result" class="toss-count" aria-label="已摇次数">{{ tosses.length }} / {{ DIVINATION_TOSS_LIMIT }}</span>
         <span v-else-if="!result.changed" class="toss-count">六爻皆静</span>
       </header>
