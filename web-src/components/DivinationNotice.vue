@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { DivinationDraw } from '../../src/room/divination-protocol.ts';
 import { timeoutSignal } from '../api/client.ts';
 import { lotTone } from '../lib/divination.ts';
@@ -7,6 +7,8 @@ import { seat } from '../stores/session.ts';
 
 const dialog = ref<HTMLDialogElement | null>(null);
 const draw = ref<DivinationDraw | null>(null);
+const lotDraw = computed(() => draw.value && 'lot' in draw.value ? draw.value : null);
+const coinDraw = computed(() => draw.value && 'coins' in draw.value ? draw.value.coins : null);
 const saving = ref(false);
 const error = ref('');
 let active = true;
@@ -18,7 +20,7 @@ async function refresh(): Promise<void> {
   if (document.hidden || reading || saving.value) return;
   reading = true;
   try {
-    const response = await fetch('/v1/divination/unread', { signal: timeoutSignal() });
+    const response = await fetch('/v1/divination/unread?coins=1', { signal: timeoutSignal() });
     if (!response.ok) return;
     const status = await response.json() as { canReceive: boolean; draw: DivinationDraw | null };
     if (!active) return;
@@ -72,14 +74,14 @@ onBeforeUnmount(() => {
 <template>
   <dialog ref="dialog" class="divination-notice" aria-labelledby="divination-notice-title" @cancel.prevent="acknowledge">
     <template v-if="draw">
-      <p class="dv-eyebrow"><i aria-hidden="true" />你家 Coo 解了这一签</p>
+      <p class="dv-eyebrow"><i aria-hidden="true" />{{ coinDraw ? '你家 Coo 解了这一卦' : '你家 Coo 解了这一签' }}</p>
       <header class="notice-head">
-        <h2 id="divination-notice-title">第 {{ draw.lot.number }} 签</h2>
-        <span class="dv-seal" :class="'tone-' + lotTone(draw.lot.grade)">{{ draw.lot.grade }}</span>
+        <h2 id="divination-notice-title">{{ coinDraw?.primary.name ?? `第 ${lotDraw?.lot.number} 签` }}</h2>
+        <span v-if="lotDraw" class="dv-seal" :class="'tone-' + lotTone(lotDraw.lot.grade)">{{ lotDraw.lot.grade }}</span>
       </header>
-      <p class="lot-ref">{{ draw.day }}<template v-if="draw.head"> · 今日头签</template></p>
-      <p class="dv-poem">{{ draw.lot.poem }}</p>
-      <p class="dv-advice">宜 · {{ draw.lot.advice }}<span>{{ draw.lot.note }}</span></p>
+      <p class="lot-ref">{{ draw.day }}<template v-if="lotDraw?.head"> · 今日头签</template><template v-if="coinDraw?.changed"> · 变卦 {{ coinDraw.changed.name }}</template></p>
+      <p class="dv-poem">{{ coinDraw?.primary.judgment ?? lotDraw?.lot.poem }}</p>
+      <p v-if="lotDraw" class="dv-advice">宜 · {{ lotDraw.lot.advice }}<span>{{ lotDraw.lot.note }}</span></p>
       <section class="say">
         <p class="say-label">自家 Coo 的解</p>
         <p class="say-text">{{ draw.interpretation }}</p>

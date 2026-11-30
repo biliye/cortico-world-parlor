@@ -1166,7 +1166,7 @@ export class WorldServer {
         host: (roomId) => this.host(roomId),
         checkChatRate: (key) => this.checkWebRate(this.divinationChatRates, key),
         ensurePlayerCoo: (account, requested) => this.ensurePlayerCoo(account, requested),
-      });
+      }, url.searchParams.get('coins') === '1');
       return;
     }
 

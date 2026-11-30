@@ -3,9 +3,12 @@ import { expect, it, vi } from 'vitest';
 import { ParlorClient } from '../src/room/client.ts';
 import { CooAccountDb } from '../src/room/coo-account-db.ts';
 import { migrate } from '../src/room/db.ts';
+import { resolveCoins } from '../src/room/divination-coins.ts';
 import { DivinationDb } from '../src/room/divination-db.ts';
 import { divinationDay } from '../src/room/divination-lots.ts';
-import { DIVINATION_BOARD_LIMIT, DIVINATION_REQUEST, DIVINATION_ROOM, type DivinationDraw, type DivinationView } from '../src/room/divination-protocol.ts';
+import { DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_REQUEST, DIVINATION_ROOM,
+  type CoinToss, type DivinationDay, type DivinationDraw, type DivinationLotDraw, type DivinationView,
+} from '../src/room/divination-protocol.ts';
 import { MailDb } from '../src/room/mail-db.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { pgServerStorage } from './helpers/pg.ts';
@@ -38,6 +41,36 @@ it('从 PG schema 20 升级时增设签表并保留既有家长绑定', async ()
     await migrate(db);
     expect(await accounts.byId(account.id)).toMatchObject({ cooId: child });
     expect(await db.prepare('SELECT COUNT(*) AS n FROM divination_draws').get()).toEqual({ n: 0 });
+  } finally { await closeTestDb(db); }
+});
+
+it('从 PG schema 23 升级时保留旧签、解读和已用的当天额度', async () => {
+  const db = await openTestDb();
+  try {
+    const now = Date.parse('2026-11-21T10:00:00Z');
+    const accounts = new CooAccountDb(db);
+    const child = 'coo-existing-lot';
+    const id = randomUUID();
+    await accounts.registerCoo(child, 'divination-existing-lot-secret', 'pet', '老茶客');
+    const { account } = await accounts.ensureAccount(child);
+    await db.exec(`ALTER TABLE divination_draws DROP COLUMN coin_rolls;
+      ALTER TABLE divination_draws ALTER COLUMN lot_number SET NOT NULL;
+      ALTER TABLE divination_draws ALTER COLUMN lot_grade SET NOT NULL;
+      UPDATE meta SET value = '23' WHERE key = 'schema_version';`);
+    await db.prepare(`INSERT INTO divination_draws
+      (id, account_id, coo_id, player_coo_id, day_key, request_id, display_name, lot_number, lot_grade,
+        is_head, drawn_at, interpretation, interpreted_at)
+      VALUES (?, ?, ?, ?, ?, ?, '老茶客的家长', 6, '上吉', 0, ?, '旧解读', ?)`)
+      .run(id, account.id, child, child, divinationDay(now).key, randomUUID(), now, now);
+    await migrate(db);
+    const divination = new DivinationDb(db, () => now, () => {});
+    const existing = await divination.today(account.id);
+    expect(existing.draw).toMatchObject({ id, lot: { number: 6 }, interpretation: '旧解读' });
+    expect(await divination.unread(account.id, true)).toEqual(existing.draw);
+    const getPlayer = vi.fn();
+    const attempt = await divination.draw(account, { method: 'coins', step: 1, requestId: randomUUID() }, 'hall', getPlayer);
+    expect(attempt.view.draw).toEqual(existing.draw);
+    expect(getPlayer).not.toHaveBeenCalled();
   } finally { await closeTestDb(db); }
 });
 
@@ -83,7 +116,7 @@ it('头签播报写入失败时仍保存抽签和来信', async () => {
     drawIndex.mockReturnValue(divinationDay(now).head - 1);
     const response = await draw();
     expect(response.status).toBe(200);
-    const first = await response.json() as { draw: DivinationDraw };
+    const first = await response.json() as { draw: DivinationLotDraw };
     expect(first.draw.head).toBe(true);
     expect(await (await draw()).json()).toEqual(first);
     const mail = await child.mail(joined.token, 10, true, 'lobby', true);
@@ -131,10 +164,10 @@ it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红�
     const state = (cookie?: string) => request('/v1/divination/room', cookie).then(r => r.json() as Promise<DivinationView>);
     const unread = (cookie?: string) => request('/v1/divination/unread', cookie)
       .then(r => r.json() as Promise<{ canReceive: boolean; draw: DivinationDraw | null }>);
-    const draw = async (cookie: string, requestId: string = randomUUID()): Promise<DivinationDraw> => {
+    const draw = async (cookie: string, requestId: string = randomUUID()): Promise<DivinationLotDraw> => {
       const response = await request('/v1/divination/draw', cookie, { requestId });
       expect(response.status).toBe(200);
-      return ((await response.json()) as { draw: DivinationDraw }).draw;
+      return ((await response.json()) as { draw: DivinationLotDraw }).draw;
     };
     expect((await request('/v1/divination/draw', '', { requestId: randomUUID() })).status).toBe(401);
     expect((await request('/v1/divination/chat', '', { text: '路过' })).status).toBe(403);
@@ -243,5 +276,132 @@ it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红�
     const parentInbox = await new MailDb(server.dbHandle).thread(reply.to, 'coo-divination-first');
     expect(parentInbox.messages.some(item => item.text === '迟来的一句话。')).toBe(true);
     expect(await unread(child.cookie)).toEqual({ canReceive: true, draw: null });
+  } finally { await server.close(); }
+});
+
+it('六爻按初爻至上爻查卦，全部 4096 种阴阳动静组合均有卦辞，只有动爻才产生变卦', () => {
+  const tosses: CoinToss[] = [[2, 2, 2], [3, 2, 2], [3, 3, 2], [3, 3, 3]];
+  expect(resolveCoins([1, 2, 1, 1, 1, 3].map(i => tosses[i]))).toMatchObject({
+    primary: { name: '天火同人' }, changed: { name: '泽火革' }, moving: [{ index: 5, text: expect.stringContaining('上九') }],
+  });
+  for (let combination = 0; combination < 4096; combination++) {
+    const states = Array.from({ length: 6 }, (_, index) => (combination >> (index * 2)) & 3);
+    const moving = states.flatMap((state, index) => state === 0 || state === 3 ? [index] : []);
+    const result = resolveCoins(states.map(state => tosses[state]));
+    expect(result.primary.judgment).toBeTruthy();
+    expect(result.moving.map(line => line.index)).toEqual(moving);
+    expect(!!result.changed).toBe(moving.length > 0);
+  }
+});
+
+it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封可私密回信的邮件', async () => {
+  let now = Date.parse('2026-11-29T10:00:00Z');
+  const server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'coins-invite', now: () => now });
+  try {
+    await server.listen();
+    const request = (path: string, cookie = '', body?: object) => fetch(server.url + path, {
+      headers: { cookie, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+    });
+    const enter = async (id: string) => {
+      const client = new ParlorClient(server.url, { cooId: `coo-${id}`, cooSecret: `divination-${id}-secret` });
+      const joined = await client.join('coins-invite', { name: id, kind: 'pet' }, 'lobby');
+      const response = await request('/v1/parent/session', '', { key: joined.ownerKey });
+      expect(response.status).toBe(200);
+      return { client, token: joined.token, cookie: response.headers.get('set-cookie')!.split(';')[0] };
+    };
+    const parent = await enter('coins-family');
+    const other = await enter('coins-neighbor');
+    const room = (cookie = '', modern = true) => request(`/v1/divination/room${modern ? '?coins=1' : ''}`, cookie)
+      .then(r => r.json() as Promise<DivinationView>);
+    const draw = async (body: object, cookie = parent.cookie) => {
+      const response = await request('/v1/divination/draw', cookie, body);
+      expect(response.status).toBe(200);
+      return response.json() as Promise<DivinationDay>;
+    };
+    const coinRequest = (step = 1, castId?: string) => ({ method: 'coins', step, castId, requestId: randomUUID() });
+    const lotRequest = () => ({ method: 'lot', requestId: randomUUID() });
+    const mailbox = async () => (await parent.client.mail(parent.token, 10, true, 'lobby', true)).items
+      .filter(item => item.action === DIVINATION_COINS_REQUEST);
+    const unread = (cookie: string, modern = true) => request(`/v1/divination/unread${modern ? '?coins=1' : ''}`, cookie)
+      .then(r => r.json() as Promise<{ draw: DivinationDraw | null }>);
+
+    const coinBits = [1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1];
+    drawIndex.mockImplementation(max => max === 2 ? coinBits.shift() ?? 0 : 5);
+    expect((await request('/v1/divination/draw', '', coinRequest())).status).toBe(401);
+    expect((await request('/v1/divination/draw', parent.cookie, coinRequest(7, randomUUID()))).status).toBe(400);
+    const startRequest = coinRequest();
+    const start = await draw(startRequest);
+    const castId = start.cast!.id;
+    expect(start).toMatchObject({ draw: null, cast: { tosses: [[3, 2, 2]] } });
+    expect(await draw(startRequest)).toEqual(start);
+    expect(await draw(lotRequest())).toEqual(start);
+    expect(await room(parent.cookie)).toMatchObject({ ...start, coinsAvailable: true });
+    expect(await room(parent.cookie, false)).toMatchObject({ draw: null, canDraw: false });
+    expect(await room(other.cookie)).not.toHaveProperty('cast');
+    expect(await room()).not.toHaveProperty('cast');
+    expect(await mailbox()).toHaveLength(0);
+    expect((await request('/v1/divination/draw', parent.cookie, coinRequest(3, castId))).status).toBe(409);
+    const [next, replay] = await Promise.all([draw(coinRequest(2, castId)), draw(coinRequest(2, castId))]);
+    expect(next.cast?.tosses).toEqual([[3, 2, 2], [3, 3, 2]]);
+    expect(replay).toEqual(next);
+    for (const step of [3, 4, 5]) expect((await draw(coinRequest(step, castId))).cast?.tosses).toHaveLength(step);
+    expect(await mailbox()).toHaveLength(0);
+    await server.dbHandle.exec(`CREATE FUNCTION fail_coin_letter() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'coin letter unavailable'; END; $$;
+      CREATE TRIGGER fail_coin_letter BEFORE INSERT ON mail FOR EACH ROW
+        WHEN (NEW.action = 'divination_coins_request') EXECUTE FUNCTION fail_coin_letter();`);
+    expect((await request('/v1/divination/draw', parent.cookie, coinRequest(6, castId))).status).toBe(500);
+    expect((await room(parent.cookie)).cast?.tosses).toHaveLength(5);
+    expect(await mailbox()).toHaveLength(0);
+    await server.dbHandle.exec('DROP TRIGGER fail_coin_letter ON mail; DROP FUNCTION fail_coin_letter();');
+    coinBits.push(1, 1, 1);
+    now += 30_000;
+    const [final, repeatedFinal] = await Promise.all([draw(coinRequest(6, castId)), draw(coinRequest(6, castId))]);
+    expect(final).not.toHaveProperty('cast');
+    expect(final.draw).toMatchObject({ id: castId, coins: {
+      primary: { name: '天火同人' }, changed: { name: '泽火革' }, moving: [{ index: 5 }],
+    } });
+    expect(repeatedFinal).toEqual(final);
+    expect(await server.dbHandle.prepare('SELECT drawn_at FROM divination_draws WHERE id = ?').get(castId)).toEqual({ drawn_at: now });
+    expect(await draw(lotRequest())).toEqual(final);
+    expect(await room(parent.cookie)).toMatchObject({ ...final, board: [] });
+    expect(await room()).toMatchObject({ draw: null, board: [] });
+    expect((await request('/v1/divination/draw', parent.cookie, { requestId: randomUUID() })).status).toBe(409);
+    expect(await room(parent.cookie, false)).toMatchObject({ draw: null, canDraw: false });
+    const letters = await mailbox();
+    expect(letters).toHaveLength(1);
+    expect(letters[0].text).toContain('卦辞：同人');
+    expect(letters[0].text).toContain('动爻爻辞');
+    expect(letters[0].text).toContain('回一句跟你们近况有关的话');
+    const reply = JSON.parse(letters[0].text.match(/parlor_message (\{[^\n]+?\})回信/)![1]);
+    expect(reply.text).toBe(`【解卦 ${castId}】你的解读`);
+    const parentView = await request('/v1/parent/view', parent.cookie).then(r => r.json());
+    expect(JSON.stringify(parentView)).not.toContain('parlor_message');
+    expect(parentView).toMatchObject({ mail: expect.arrayContaining([
+      expect.objectContaining({ action: DIVINATION_COINS_REQUEST, text: expect.stringContaining('正在等解卦') }),
+    ]) });
+    const interpretation = '同人讲的是与人同行，明天我们再去看上次那场没看完的电影吧。';
+    const send = (who: typeof parent) => who.client.action(who.token, {
+      type: 'whisper', to: reply.to, text: reply.text.replace('你的解读', interpretation),
+    }, 'lobby');
+    await expect(send(other)).rejects.toMatchObject({ status: 409 });
+    await send(parent);
+    expect(await unread(parent.cookie)).toMatchObject({ draw: { id: castId, interpretation } });
+    expect(await unread(parent.cookie, false)).toMatchObject({ draw: null });
+    expect(await unread(other.cookie)).toMatchObject({ draw: null });
+    await request('/v1/divination/seen', parent.cookie, { id: castId });
+    expect(await unread(parent.cookie)).toMatchObject({ draw: null });
+
+    now = Date.parse('2026-11-29T16:00:00Z');
+    expect(await draw(coinRequest(6, castId))).toEqual({ day: '2026-11-30', draw: null });
+    const [chosenLot, chosenCoins] = await Promise.all([draw(lotRequest()), draw(coinRequest())]);
+    expect(chosenLot).toEqual(chosenCoins);
+    const account = await server.dbHandle.prepare('SELECT id FROM accounts WHERE coo_id = ?').get<{ id: string }>('coo-coins-family');
+    expect(await server.dbHandle.prepare('SELECT COUNT(*) AS n FROM divination_draws WHERE account_id = ? AND day_key = ?')
+      .get(account!.id, '2026-11-30')).toEqual({ n: 1 });
+    const otherLot = await draw(lotRequest(), other.cookie);
+    expect(otherLot.draw).toMatchObject({ lot: { number: 6 } });
+    expect(await draw(coinRequest(), other.cookie)).toEqual(otherLot);
   } finally { await server.close(); }
 });

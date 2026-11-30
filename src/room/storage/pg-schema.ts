@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 23;
+export const PG_SCHEMA_VERSION = 24;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -626,5 +626,17 @@ export const PG_MIGRATIONS: PgMigration[] = [
     ALTER TABLE tables ADD CONSTRAINT tables_game_check
       CHECK (game IN ('dice','ddz','monopoly','werewolf','monopoly2d','gomoku','xiangqi','aeroplane',
         'mahjong-sichuan','mahjong-guangdong','four-colour'));
+  ` },
+  { version: 24, name: 'divination-coins', sql: `
+    ALTER TABLE divination_draws ADD COLUMN IF NOT EXISTS coin_rolls TEXT;
+    ALTER TABLE divination_draws ALTER COLUMN lot_number DROP NOT NULL;
+    ALTER TABLE divination_draws ALTER COLUMN lot_grade DROP NOT NULL;
+    ALTER TABLE divination_draws DROP CONSTRAINT IF EXISTS divination_draws_result_check;
+    ALTER TABLE divination_draws ADD CONSTRAINT divination_draws_result_check CHECK (
+      (coin_rolls IS NULL AND lot_number IS NOT NULL AND lot_grade IS NOT NULL)
+      OR (coin_rolls IS NOT NULL AND coin_rolls ~ '^([23]{3}){1,6}$'
+        AND lot_number IS NULL AND lot_grade IS NULL AND is_head = 0
+        AND (length(coin_rolls) = 18 OR interpretation IS NULL))
+    );
   ` },
 ];

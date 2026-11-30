@@ -5,7 +5,7 @@ import { serverClock } from './clock.ts';
 import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
 import type { Db } from './db.ts';
 import { customSeatName, MAX_DISPLAY_NAME } from './display-name.ts';
-import { DIVINATION_REQUEST } from './divination-protocol.ts';
+import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from './divination-protocol.ts';
 import { GAME_LABELS, gameLabelOf } from './game-labels.ts';
 import { payloadVersion } from './gateway-support.ts';
 import type { IdentityRegistry } from './global-identity.ts';
@@ -119,9 +119,14 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
   const now = ctx.now();
   const seat = await activeSeatForCoo(ctx.db, cooId);
   const mail = new MailDb(ctx.db, { now: ctx.now });
-  const divinationText = '问卦阁已把你的签寄给孩子，正在等解签。';
-  const recentMail = async () => (await mail.parentRecent(cooId, limit)).map(item =>
-    item.action === DIVINATION_REQUEST ? { ...item, text: divinationText } : item);
+  const divinationText = (action: string | undefined) => {
+    if (action === DIVINATION_REQUEST) return '问卦阁已把你的签寄给孩子，正在等解签。';
+    if (action === DIVINATION_COINS_REQUEST) return '问卦阁已把你的卦寄给孩子，正在等解卦。';
+  };
+  const recentMail = async () => (await mail.parentRecent(cooId, limit)).map(item => {
+    const text = divinationText(item.action);
+    return text ? { ...item, text } : item;
+  });
   if (!seat) {
     return {
       seat: null,
@@ -138,7 +143,8 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
   const snapshot = await host.snapshot(cooId, { since, limit, parentMessagesOnly: compact });
   const events = snapshot.events.map(event => {
     const notice = event.data?.mail as { action?: string } | undefined;
-    return notice?.action === DIVINATION_REQUEST ? { ...event, text: divinationText } : event;
+    const text = divinationText(notice?.action);
+    return text ? { ...event, text } : event;
   });
   // 家长防偷看：桌上还有「真人」席位时，藏起孩子的暗牌与私牌事件。同桌的 Coo 不算真人。
   const liveTableId = snapshot.table && snapshot.table.status !== 'ended'
