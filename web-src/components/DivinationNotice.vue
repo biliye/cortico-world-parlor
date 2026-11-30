@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DivinationDraw } from '../../src/room/divination-protocol.ts';
+import type { DivinationDraw, DivinationUnread } from '../../src/room/divination-protocol.ts';
 import { timeoutSignal } from '../api/client.ts';
 import { lotTone } from '../lib/divination.ts';
+import { divinationAccountId } from '../stores/divination.ts';
 import { seat } from '../stores/session.ts';
 
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -11,25 +12,36 @@ const lotDraw = computed(() => draw.value && 'lot' in draw.value ? draw.value : 
 const coinDraw = computed(() => draw.value && 'coins' in draw.value ? draw.value.coins : null);
 const saving = ref(false);
 const error = ref('');
-let active = true;
 let reading = false;
 let canReceive = true;
+let accountId: string | null | undefined;
+let readGeneration = 0;
+let saveGeneration = 0;
 let timer = 0;
 
-async function refresh(): Promise<void> {
-  if (document.hidden || reading || saving.value) return;
+async function refresh(force = false): Promise<void> {
+  if (document.hidden || (reading && !force)) return;
+  const run = ++readGeneration;
   reading = true;
   try {
     const response = await fetch('/v1/divination/unread?coins=1', { signal: timeoutSignal() });
     if (!response.ok) return;
-    const status = await response.json() as { canReceive: boolean; draw: DivinationDraw | null };
-    if (!active) return;
+    const status = await response.json() as DivinationUnread;
+    if (run !== readGeneration) return;
+    const switched = status.accountId !== accountId || status.canReceive !== canReceive;
+    accountId = status.accountId;
     canReceive = status.canReceive;
-    if (!saving.value && (!draw.value || !status.draw)) draw.value = status.draw;
+    if (switched) {
+      saveGeneration++;
+      saving.value = false;
+      error.value = '';
+    }
+    if (switched || (!saving.value && (!draw.value || !status.draw))) draw.value = status.draw;
+    if (status.accountId !== undefined) divinationAccountId.value = status.accountId;
   } catch {
     // Recheck on the next poll or when the tab becomes visible again.
   } finally {
-    reading = false;
+    if (run === readGeneration) reading = false;
   }
 }
 
@@ -41,33 +53,50 @@ watch(draw, current => {
 async function acknowledge(): Promise<void> {
   const id = draw.value?.id;
   if (!id || saving.value) return;
+  const run = ++saveGeneration;
   saving.value = true;
   error.value = '';
   try {
     const response = await fetch('/v1/divination/seen', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }), signal: timeoutSignal(),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, accountId }), signal: timeoutSignal(),
     });
-    if (!response.ok && response.status !== 401) throw new Error('暂时没能标记已读，请重试。');
+    if (run !== saveGeneration) return;
+    if (!response.ok && response.status !== 401 && response.status !== 409) throw new Error('暂时没能标记已读，请重试。');
     draw.value = null;
+    void refresh(true);
   } catch {
-    error.value = '暂时没能标记已读，请重试。';
+    if (run === saveGeneration) error.value = '暂时没能标记已读，请重试。';
   } finally {
-    saving.value = false;
+    if (run === saveGeneration) saving.value = false;
   }
 }
 
+const refreshForeground = () => { void refresh(true); };
+watch(divinationAccountId, next => {
+  if (accountId === next) return;
+  accountId = next;
+  readGeneration++;
+  saveGeneration++;
+  reading = false;
+  saving.value = false;
+  canReceive = next !== null;
+  error.value = '';
+  draw.value = null;
+  refreshForeground();
+}, { flush: 'sync' });
 onMounted(() => {
   void refresh();
   timer = window.setInterval(() => { if (canReceive) void refresh(); }, 8_000);
-  document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refreshForeground);
+  window.addEventListener('focus', refreshForeground);
 });
-watch(() => seat.value?.cooId, refresh);
+watch(() => seat.value?.cooId, refreshForeground);
 onBeforeUnmount(() => {
-  active = false;
+  readGeneration++;
+  saveGeneration++;
   window.clearInterval(timer);
-  document.removeEventListener('visibilitychange', refresh);
-  window.removeEventListener('focus', refresh);
+  document.removeEventListener('visibilitychange', refreshForeground);
+  window.removeEventListener('focus', refreshForeground);
 });
 </script>
 

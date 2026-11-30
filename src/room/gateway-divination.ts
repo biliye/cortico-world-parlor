@@ -57,17 +57,18 @@ export async function serveDivinationRoute(
 ): Promise<void> {
   res.setHeader('cache-control', 'no-store');
   const account = await resolveAccount(req, ctx);
+  const identity = includeCoins ? { accountId: account?.id ?? null } : {};
   if (req.method === 'GET' && path === 'unread') {
-    json(res, 200, { canReceive: !!account, draw: account ? await ctx.divination.unread(account.id, includeCoins) : null });
+    json(res, 200, { ...identity, canReceive: !!account, draw: account ? await ctx.divination.unread(account.id, includeCoins) : null });
     return;
   }
   if (req.method === 'GET' && path === 'room') {
     const [today, chat, chatter] = await Promise.all([
-      ctx.divination.today(account?.id), ctx.divination.chat(), resolveChatter(req, ctx, account),
+      ctx.divination.today(account?.id, includeCoins), ctx.divination.chat(), resolveChatter(req, ctx, account),
     ]);
     const { cast, draw, ...day } = today;
     const coinDay = !!cast || !!(draw && 'coins' in draw);
-    json(res, 200, { ...day, chat, canChat: !!chatter, canDraw: !!account && (includeCoins || !coinDay),
+    json(res, 200, { ...identity, ...day, chat, canChat: !!chatter, canDraw: !!account && (includeCoins || !coinDay),
       draw: !includeCoins && coinDay ? null : draw,
       ...(includeCoins ? { coinsAvailable: true, ...(cast ? { cast } : {}) } : {}),
     });
@@ -88,6 +89,9 @@ export async function serveDivinationRoute(
   if (req.method === 'POST' && (path === 'draw' || path === 'seen')) {
     if (!account) throw new HttpError(401, '请先用家长身份进入茶馆');
     const body = await readJson(req);
+    if (body.accountId !== undefined && body.accountId !== account.id) {
+      throw new HttpError(409, '家长账号已切换，请重试');
+    }
     if (path === 'seen') {
       await ctx.divination.seen(account.id, body.id);
       json(res, 200, { ok: true });

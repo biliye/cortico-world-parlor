@@ -6,7 +6,7 @@ import { DIVINATION_LOTS, divinationDay } from './divination-lots.ts';
 import {
   DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_NAME, DIVINATION_REQUEST, DIVINATION_ROOM,
   DIVINATION_TOSS_LIMIT, type DivinationBoardEntry, type DivinationChatMessage, type DivinationDay,
-  type DivinationDraw, type LotGrade,
+  type DivinationCoinDraw, type DivinationDraw, type LotGrade,
 } from './divination-protocol.ts';
 import { EventDb } from './event-db.ts';
 import { HttpError } from './http.ts';
@@ -153,16 +153,23 @@ export class DivinationDb {
     return this.db.prepare('SELECT * FROM divination_draws WHERE account_id = ? AND day_key = ?').get<DrawRow>(account, day);
   }
 
-  async today(account?: string): Promise<DivinationDay & { board: DivinationBoardEntry[] }> {
+  async today(account?: string, includeCoins = false): Promise<DivinationDay & {
+    board: DivinationBoardEntry[]; previousCoin?: DivinationCoinDraw;
+  }> {
     const day = divinationDay(this.now());
-    const [row, board] = await Promise.all([
+    const [row, board, previous] = await Promise.all([
       account ? this.findToday(account, day.key) : undefined,
       this.db.prepare(`SELECT display_name, lot_number, lot_grade, is_head, drawn_at FROM divination_draws
         WHERE day_key = ? AND lot_grade IN ('上上','上吉') ORDER BY drawn_at DESC, id DESC LIMIT ?`)
         .all<{ display_name: string; lot_number: number; lot_grade: LotGrade; is_head: number; drawn_at: number }>(day.key, DIVINATION_BOARD_LIMIT),
+      account && includeCoins ? this.db.prepare(`SELECT * FROM divination_draws
+        WHERE account_id = ? AND day_key < ? AND length(coin_rolls) = ? ORDER BY day_key DESC LIMIT 1`)
+        .get<DrawRow>(account, day.key, DIVINATION_TOSS_LIMIT * 3) : undefined,
     ]);
+    const previousDraw = dayView(day.key, previous).draw;
     return {
       ...dayView(day.key, row),
+      ...(previousDraw && 'coins' in previousDraw ? { previousCoin: previousDraw } : {}),
       board: board.map(entry => ({
         name: entry.display_name, number: entry.lot_number, grade: entry.lot_grade,
         head: entry.is_head === 1, time: entry.drawn_at,

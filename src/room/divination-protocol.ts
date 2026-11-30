@@ -75,8 +75,16 @@ export interface DivinationChatMessage {
 
 export interface DivinationView extends DivinationDay {
   coinsAvailable?: boolean;
+  accountId?: string | null;
+  previousCoin?: DivinationCoinDraw;
   canDraw: boolean;
   canChat: boolean;
   board: DivinationBoardEntry[];
   chat: DivinationChatMessage[];
+}
+
+export interface DivinationUnread {
+  accountId?: string | null;
+  canReceive: boolean;
+  draw: DivinationDraw | null;
 }

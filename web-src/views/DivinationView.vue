@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { DIVINATION_BOARD_LIMIT, DIVINATION_TOSS_LIMIT, type DivinationCast, type DivinationCoinDraw,
-  type DivinationDay, type DivinationView } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_BOARD_LIMIT, type DivinationView } from '../../src/room/divination-protocol.ts';
 import { api } from '../api/client.ts';
 import DivinationCoins from '../components/DivinationCoins.vue';
 import Icon from '../components/Icon.vue';
+import { divinationAccountId } from '../stores/divination.ts';
 import { newRequestId } from '../stores/parlor.ts';
+import { seat } from '../stores/session.ts';
 import { lotTone } from '../lib/divination.ts';
 
 defineProps<{ standalone?: boolean }>();
@@ -20,8 +21,7 @@ const message = ref('');
 const chatLog = ref<HTMLElement | null>(null);
 const reveal = ref(false);
 const method = ref<'lot' | 'coins'>('lot');
-const pendingFinal = ref<DivinationCast>();
-const previousCoin = ref<DivinationCoinDraw>();
+const previousCoin = computed(() => state.value?.previousCoin);
 const draw = computed(() => state.value?.draw);
 const lotDraw = computed(() => draw.value && 'lot' in draw.value ? draw.value : null);
 const coinDraw = computed(() => draw.value && 'coins' in draw.value ? draw.value.coins : null);
@@ -32,6 +32,7 @@ const dayLabel = computed(() => state.value?.day ? dayFormat.format(new Date(sta
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' });
 let requestId: { method: 'lot' | 'coins'; day: string; id: string } | undefined;
 let generation = 0;
+let drawGeneration = 0;
 let timer = 0;
 let reading = false;
 
@@ -49,69 +50,81 @@ function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
   });
 }
 
-async function refresh(): Promise<void> {
-  if (document.hidden || reading || busy.value) return;
+function clearDrawAction(): void {
+  drawGeneration++;
+  busy.value = false;
+  requestId = undefined;
+  reveal.value = false;
+  method.value = 'lot';
+  drawError.value = '';
+}
+
+async function refresh(force = false): Promise<void> {
+  if (document.hidden || (reading && !force)) return;
   reading = true;
   const run = ++generation;
   try {
     const result = await api<DivinationView>('/v1/divination/room?coins=1');
     if (run !== generation) return;
-    state.value = result;
-    if (!result.canDraw) {
-      pendingFinal.value = undefined;
-      previousCoin.value = undefined;
-    } else if (pendingFinal.value && result.draw?.id === pendingFinal.value.id) {
-      pendingFinal.value = undefined;
-      drawError.value = '';
-    }
+    const switched = state.value && (result.accountId !== state.value.accountId || result.canDraw !== state.value.canDraw);
+    if (switched) clearDrawAction();
+    if (switched || force || !busy.value) state.value = result;
+    if (result.accountId !== undefined) divinationAccountId.value = result.accountId;
     error.value = '';
   } catch (cause) {
     if (run === generation) error.value = (cause as Error).message || '暂时读不到问卦阁';
   } finally {
-    reading = false;
+    if (run === generation) reading = false;
   }
 }
 
-async function shake(chosen: 'lot' | 'coins', retry?: DivinationCast): Promise<void> {
-  if (busy.value || !state.value?.canDraw || (!retry && draw.value) || (chosen === 'lot' && cast.value)) return;
-  const currentCast = retry ?? cast.value;
+const refreshForeground = () => { void refresh(true); };
+watch(() => seat.value?.cooId, refreshForeground);
+watch(divinationAccountId, next => {
+  if (state.value?.accountId === next) return;
+  generation++;
+  reading = false;
+  clearDrawAction();
+  state.value = null;
+  refreshForeground();
+}, { flush: 'sync' });
+
+async function shake(chosen: 'lot' | 'coins'): Promise<void> {
+  if (busy.value || !state.value?.canDraw || draw.value || (chosen === 'lot' && cast.value)) return;
+  const currentCast = cast.value;
   if (!currentCast && (requestId?.method !== chosen || requestId.day !== state.value.day)) {
     requestId = { method: chosen, day: state.value.day, id: newRequestId() };
   }
   const body = currentCast
     ? { method: chosen, step: currentCast.tosses.length + 1, castId: currentCast.id }
     : { method: chosen, requestId: requestId?.id, ...(chosen === 'coins' ? { step: 1 } : {}) };
-  generation++;
+  const run = ++drawGeneration;
   busy.value = true;
   drawError.value = '';
   const started = performance.now();
+  let failure = '';
   try {
-    const result = await post<DivinationDay>('draw', body);
-    if (!currentCast) requestId = undefined;
-    if (pendingFinal.value?.id === currentCast?.id) pendingFinal.value = undefined;
+    await post('draw', { ...body, accountId: state.value.accountId });
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : chosen === 'lot' ? 640 : 430;
     const rest = duration - (performance.now() - started);
     if (rest > 0) await wait(rest);
-    if (state.value) {
-      const returnedDay = (result.draw ?? result.cast)?.day;
-      if (!returnedDay || returnedDay === result.day) {
-        state.value = { ...state.value, ...result, cast: result.cast };
-      } else if (state.value.day !== result.day) {
-        state.value = { ...state.value, day: result.day, draw: null, cast: undefined };
-      }
-      reveal.value = !!state.value.draw;
-      if (result.draw && 'coins' in result.draw && result.draw.day !== result.day) {
-        previousCoin.value = result.draw;
-      } else if (currentCast && currentCast.day !== result.day) {
-        drawError.value = '上一卦已过北京时间零点，今天可以重新问卦。';
+  } catch (cause) {
+    failure = (cause as Error).message || '暂时没能完成，请重试';
+  } finally {
+    if (run === drawGeneration) {
+      if (!failure && !currentCast) requestId = undefined;
+      reveal.value = !failure;
+      // 用当前 Cookie 重新读取。提交时使用旧账号的响应不能直接写回页面。
+      await refresh(true);
+      if (run === drawGeneration) {
+        busy.value = false;
+        const recovered = currentCast && previousCoin.value?.id === currentCast.id;
+        if (failure && !recovered) drawError.value = failure;
+        else if (!recovered && currentCast && currentCast.day !== state.value?.day) {
+          drawError.value = '上一卦已过北京时间零点，今天可以重新问卦。';
+        }
       }
     }
-  } catch (cause) {
-    if (currentCast?.tosses.length === DIVINATION_TOSS_LIMIT - 1) pendingFinal.value = currentCast;
-    drawError.value = (cause as Error).message || '暂时没能完成，请重试';
-  } finally {
-    busy.value = false;
-    void refresh();
   }
 }
 
@@ -134,12 +147,15 @@ async function say(): Promise<void> {
 onMounted(() => {
   void refresh();
   timer = window.setInterval(() => { void refresh(); }, 5_000);
-  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('visibilitychange', refreshForeground);
+  window.addEventListener('focus', refreshForeground);
 });
 onBeforeUnmount(() => {
   generation++;
+  drawGeneration++;
   window.clearInterval(timer);
-  document.removeEventListener('visibilitychange', refresh);
+  document.removeEventListener('visibilitychange', refreshForeground);
+  window.removeEventListener('focus', refreshForeground);
 });
 </script>
 
@@ -157,7 +173,7 @@ onBeforeUnmount(() => {
 
     <p v-if="error" class="note-line" role="status">
       {{ error }}
-      <button type="button" @click="refresh">重试</button>
+      <button type="button" @click="refresh()">重试</button>
     </p>
     <p v-else-if="!state" class="note-line loading" role="status">正在推开阁门…</p>
 
@@ -224,15 +240,11 @@ onBeforeUnmount(() => {
           <p v-else class="hint">用家长身份入场后可以问卦。</p>
         </div>
         <p v-if="drawError" class="dv-alert draw-alert" role="alert">{{ drawError }}</p>
-        <div v-if="pendingFinal && state.canDraw && pendingFinal.day !== state.day" class="previous-coin">
-          <p>上一卦的最后一摇还没收到回执。</p>
-          <button type="button" :disabled="busy" @click="shake('coins', pendingFinal)">重试上一卦</button>
-        </div>
-        <section v-if="previousCoin && state.canDraw" class="previous-coin" aria-label="上次问卦" aria-live="polite">
-          <h3>上次问卦 · {{ previousCoin.day }}</h3>
+        <details v-if="previousCoin && state.canDraw" :key="previousCoin.id" class="previous-coin">
+          <summary>查看上次铜钱卦 · {{ previousCoin.day }}</summary>
           <DivinationCoins :tosses="previousCoin.coins.tosses" :result="previousCoin.coins" />
           <p v-if="previousCoin.interpretation" class="interpret-text">{{ previousCoin.interpretation }}</p>
-        </section>
+        </details>
       </section>
 
       <aside class="dv-side">
@@ -308,10 +320,9 @@ onBeforeUnmount(() => {
 .draw-methods button { min-height: 2.5rem; padding: .35rem .85rem; border: 1px solid var(--line-2); border-radius: .65rem; color: var(--muted); }
 .draw-methods button[aria-pressed='true'] { border-color: var(--text); color: var(--text); background: var(--panel-2); }
 .draw-alert { position: relative; }
-.previous-coin { position: relative; display: grid; gap: .6rem; margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--line-2); }
-.previous-coin :is(h3, p) { margin: 0; }
-.previous-coin h3, .previous-coin > p:not(.interpret-text) { color: var(--muted); font-size: .85rem; }
-.previous-coin button { justify-self: start; min-height: 2.75rem; padding: .35rem .85rem; border: 1px solid var(--line-2); border-radius: .65rem; color: var(--text); }
+.previous-coin { position: relative; margin-top: 1rem; border-top: 1px solid var(--line-2); }
+.previous-coin summary { padding: .65rem 0; color: var(--muted); font-size: .85rem; cursor: pointer; }
+.previous-coin .interpret-text { margin-top: .6rem; }
 
 /* —— 签筒 —— */
 .draw-prompt { position: relative; display: grid; justify-items: center; align-content: center; gap: .8rem; min-height: 24rem; text-align: center; }

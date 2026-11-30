@@ -334,10 +334,20 @@ it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封�
     const mailbox = async () => (await parent.client.mail(parent.token, 10, true, 'lobby', true)).items
       .filter(item => item.action === DIVINATION_COINS_REQUEST);
     const unread = (cookie: string, modern = true) => request(`/v1/divination/unread${modern ? '?coins=1' : ''}`, cookie)
-      .then(r => r.json() as Promise<{ draw: DivinationDraw | null }>);
+      .then(r => r.json() as Promise<{ draw: DivinationDraw | null; accountId?: string | null }>);
 
     const coinBits = [1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1];
     drawIndex.mockImplementation(max => max === 2 ? coinBits.shift() ?? 0 : 5);
+    const parentId = (await room(parent.cookie)).accountId;
+    const otherId = (await room(other.cookie)).accountId;
+    expect(parentId).toEqual(expect.any(String));
+    expect(otherId).toEqual(expect.any(String));
+    expect(parentId).not.toBe(otherId);
+    expect((await room()).accountId).toBeNull();
+    expect(await room(parent.cookie, false)).not.toHaveProperty('accountId');
+    expect((await request('/v1/divination/draw', other.cookie, { ...coinRequest(), accountId: parentId })).status).toBe(409);
+    expect(await room(other.cookie)).toMatchObject({ draw: null });
+    expect(await room(other.cookie)).not.toHaveProperty('cast');
     expect((await request('/v1/divination/draw', '', coinRequest())).status).toBe(401);
     expect((await request('/v1/divination/draw', parent.cookie, coinRequest(7, randomUUID()))).status).toBe(400);
     const startRequest = coinRequest();
@@ -397,9 +407,11 @@ it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封�
     }, 'lobby');
     await expect(send(other)).rejects.toMatchObject({ status: 409 });
     await send(parent);
-    expect(await unread(parent.cookie)).toMatchObject({ draw: { id: castId, interpretation } });
+    expect(await unread(parent.cookie)).toMatchObject({ accountId: parentId, draw: { id: castId, interpretation } });
     expect(await unread(parent.cookie, false)).toMatchObject({ draw: null });
     expect(await unread(other.cookie)).toMatchObject({ draw: null });
+    expect((await request('/v1/divination/seen', parent.cookie, { id: castId, accountId: otherId })).status).toBe(409);
+    expect(await unread(parent.cookie)).toMatchObject({ draw: { id: castId } });
     await request('/v1/divination/seen', parent.cookie, { id: castId });
     expect(await unread(parent.cookie)).toMatchObject({ draw: null });
 
@@ -409,7 +421,10 @@ it('铜钱卦与求签共用每日额度，续摇幂等，成卦后只寄一封�
     expect(await draw(coinRequest(6, castId), other.cookie)).toEqual({ day: '2026-11-30', draw: null });
     const recovered = { day: '2026-11-30', draw: { ...final.draw, interpretation } };
     expect(await draw(coinRequest(6, castId))).toEqual(recovered);
-    expect(await room(parent.cookie)).toMatchObject({ day: '2026-11-30', draw: null });
+    expect(await room(parent.cookie)).toMatchObject({ day: '2026-11-30', draw: null, previousCoin: recovered.draw });
+    expect(await room(parent.cookie, false)).not.toHaveProperty('previousCoin');
+    expect(await room(other.cookie)).not.toHaveProperty('previousCoin');
+    expect(await room()).not.toHaveProperty('previousCoin');
     expect(await mailbox()).toHaveLength(1);
     const [chosenLot, chosenCoins] = await Promise.all([draw(lotRequest()), draw(coinRequest())]);
     expect(chosenLot).toEqual(chosenCoins);
