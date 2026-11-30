@@ -5,7 +5,7 @@ import { decodeTosses, resolveCoins } from './divination-coins.ts';
 import { DIVINATION_LOTS, divinationDay } from './divination-lots.ts';
 import {
   DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_NAME, DIVINATION_REQUEST, DIVINATION_ROOM,
-  DIVINATION_TOSS_LIMIT, type DivinationBoardEntry, type DivinationChatMessage, type DivinationDay,
+  DIVINATION_TOSS_LIMIT, type DivinationBoardEntry, type DivinationDay,
   type DivinationCoinDraw, type DivinationDraw, type LotGrade,
 } from './divination-protocol.ts';
 import { EventDb } from './event-db.ts';
@@ -117,7 +117,7 @@ export class DivinationDb {
       if (row.is_head === 1) {
         try {
           // EventDb.append 用嵌套事务的保存点。播报语句失败时，已写入的签和信仍可提交。
-          await this.sayIn(hall, DIVINATION_NAME, `恭喜 ${player.name} 在问卦阁抽中了头签！`, now, true);
+          await this.announceHead(hall, player.name, now);
         } catch {
           console.warn('parlor: 问卦阁头签播报未写入', { drawId: row.id });
         }
@@ -207,23 +207,11 @@ export class DivinationDb {
     return 'recorded';
   }
 
-  async chat(): Promise<DivinationChatMessage[]> {
-    const rows = await this.db.prepare(`SELECT seq, data_json->>'name' AS name, text, ts AS time FROM events
-      WHERE room_id = ? AND scope_kind = 'room' AND type = 'parlor.say' ORDER BY seq DESC LIMIT 40`)
-      .all<DivinationChatMessage>(DIVINATION_ROOM);
-    return rows.reverse();
-  }
-
-  async say(name: string, value: unknown): Promise<void> {
-    const text = typeof value === 'string' ? value.trim() : '';
-    if (!text || [...text].length > 200) throw new HttpError(400, '发言须为 1–200 字');
-    await this.sayIn(DIVINATION_ROOM, name, text, this.now());
-  }
-
-  private sayIn(room: string, name: string, text: string, time: number, head = false) {
-    return new EventDb(this.db, () => this.onCommit(room)).append(room, {
-      type: 'parlor.say', ts: time, from: 'system', scope: { kind: 'room' }, text,
-      data: { name, ...(head ? { divination: true } : {}) },
+  private announceHead(hall: string, name: string, time: number) {
+    return new EventDb(this.db, () => this.onCommit(hall)).append(hall, {
+      type: 'parlor.say', ts: time, from: 'system', scope: { kind: 'room' },
+      text: `恭喜 ${name} 在问卦阁抽中了头签！`,
+      data: { name: DIVINATION_NAME, divination: true },
     });
   }
 }

@@ -9,6 +9,7 @@ import { divinationDay } from '../src/room/divination-lots.ts';
 import { DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_REQUEST, DIVINATION_ROOM,
   type CoinToss, type DivinationDay, type DivinationDraw, type DivinationLotDraw, type DivinationView,
 } from '../src/room/divination-protocol.ts';
+import { EventDb } from '../src/room/event-db.ts';
 import { MailDb } from '../src/room/mail-db.ts';
 import { createRoom, getRoom } from '../src/room/room-seat-db.ts';
 import { WorldServer } from '../src/room/world-server.ts';
@@ -149,10 +150,38 @@ it('现有客厅占用问卦阁编号时保留原房间权限与开桌能力', a
     const { token } = await client.join('legacy-room', { name: '原来的茶客', kind: 'pet' }, DIVINATION_ROOM);
     expect(await client.action(token, { type: 'table_open', game: 'ddz', requestId: randomUUID() }, DIVINATION_ROOM))
       .toMatchObject({ tableId: expect.any(String) });
+    expect(await client.action(token, { type: 'say', text: '原客厅还能聊' }, DIVINATION_ROOM))
+      .toMatchObject({ event: { text: '原客厅还能聊' } });
   } finally { await server.close(); }
 });
 
-it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红榜和闲话只公开必要信息', async () => {
+it('关闭阁中闲话时更新既有问卦阁简介并保留历史消息', async () => {
+  const options = await pgServerStorage(':memory:');
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const previous = await WorldServer.create(options);
+  try {
+    await previous.dbHandle.prepare('UPDATE rooms SET topic = ? WHERE id = ?')
+      .run('家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。', DIVINATION_ROOM);
+    await new EventDb(previous.dbHandle).append(DIVINATION_ROOM, {
+      type: 'parlor.say', ts: now, from: 'system', scope: { kind: 'room' },
+      text: '以前的闲话', data: { name: '老茶客' },
+    });
+  } finally { await previous.close(); }
+
+  const server = await WorldServer.create(options);
+  try {
+    expect((await getRoom(server.dbHandle, DIVINATION_ROOM))?.topic)
+      .toBe('家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看今日红榜。');
+    expect(await server.dbHandle.prepare("SELECT text FROM events WHERE room_id = ? AND type = 'parlor.say'")
+      .get(DIVINATION_ROOM)).toEqual({ text: '以前的闲话' });
+    await server.listen();
+    const response = await fetch(server.url + '/v1/divination/room?coins=1');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ chat: [], canChat: false });
+  } finally { await server.close(); }
+});
+
+it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红榜只公开必要信息', async () => {
   let now = Date.parse('2026-11-20T15:59:45Z');
   const server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'lot-invite', now: () => now });
   try {
@@ -180,12 +209,17 @@ it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红�
       return ((await response.json()) as { draw: DivinationLotDraw }).draw;
     };
     expect((await request('/v1/divination/draw', '', { requestId: randomUUID() })).status).toBe(401);
-    expect((await request('/v1/divination/chat', '', { text: '路过' })).status).toBe(403);
+    expect((await request('/v1/divination/chat', child.cookie, { text: '大家晚上好' })).status).toBe(404);
+    expect(await state(child.cookie)).toMatchObject({ chat: [], canChat: false });
     expect(await unread()).toEqual({ canReceive: false, draw: null });
     const directory = await request('/v1/rooms').then(r => r.json() as Promise<{ rooms: unknown[] }>);
     expect(directory.rooms).toContainEqual(expect.objectContaining({ id: DIVINATION_ROOM, name: '问卦阁' }));
     await expect(visitor.client.action(visitor.token, { type: 'table_open', game: 'ddz', requestId: randomUUID() }, DIVINATION_ROOM))
       .rejects.toMatchObject({ status: 409 });
+    await expect(visitor.client.action(visitor.token, { type: 'say', text: '来坐坐！' }, DIVINATION_ROOM))
+      .rejects.toMatchObject({ status: 409 });
+    expect(await other.client.action(other.token, { type: 'say', text: '大厅见！' }, 'hall'))
+      .toMatchObject({ event: { text: '大厅见！' } });
 
     drawIndex.mockReturnValueOnce(divinationDay(now).head - 1).mockReturnValueOnce(5).mockReturnValue(0);
     const originalRequest = randomUUID();
@@ -239,14 +273,6 @@ it('抽签发私信、头签只播一次，解签跨午夜仍对应原签，红�
     expect((await new MailDb(server.dbHandle).thread(reply.to, 'coo-divination-first')).messages)
       .toContainEqual(expect.objectContaining({ text: malformed }));
     expect(await unread(child.cookie)).toEqual({ canReceive: true, draw: null });
-
-    expect((await request('/v1/divination/chat', child.cookie, { text: '大家晚上好' })).status).toBe(200);
-    await visitor.client.action(visitor.token, { type: 'say', text: '来坐坐！' }, DIVINATION_ROOM);
-    expect((await state(other.cookie)).chat).toMatchObject([
-      { text: '大家晚上好' }, { name: '小满', text: '来坐坐！' },
-    ]);
-    const updatedHall = await other.client.history(other.token, 0, 30, 'hall');
-    expect(updatedHall.events.some(event => event.text === '大家晚上好')).toBe(false);
 
     now = Date.parse('2026-11-20T16:00:00Z');
     expect(await state(child.cookie)).toMatchObject({ day: '2026-11-21', board: [], draw: null });

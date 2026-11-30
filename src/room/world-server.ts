@@ -266,7 +266,6 @@ export class WorldServer {
   private readonly webRedeemIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
   private readonly webLoginNameRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 10 }, PUBLIC_RATE_OVERFLOW);
   private readonly webCredentialRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 5 });
-  private readonly divinationChatRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 12 });
   private readonly tableDiscovery: TableDiscovery;
   private readonly ratingBoards: RatingBoards;
   /** 招募快照按网关共享 30 秒：132 个 Coo 每分钟要的是同一份，不必各查一次。 */
@@ -529,6 +528,8 @@ export class WorldServer {
     }
     await this.ensureHall();
     this.divinationAvailable = await withTransaction(this.db, async () => {
+      const topic = '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看今日红榜。';
+      const oldTopic = '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。';
       await lockCooRows(this.db, [system]);
       const room = await getRoom(this.db, DIVINATION_ROOM);
       if (room) {
@@ -537,11 +538,15 @@ export class WorldServer {
           room: room.id, nameMatches: room.name === DIVINATION_NAME, systemOwned: room.ownerCooId === system,
           visibility: room.visibility, archived: room.archivedAt !== null,
         });
+        // 只替换既有系统房间的旧默认简介，保留自定义简介。
+        if (available && room.topic === oldTopic) {
+          await this.db.prepare('UPDATE rooms SET topic = ? WHERE id = ? AND topic = ?').run(topic, room.id, oldTopic);
+        }
         return available;
       }
       await createRoom(this.db, {
         id: DIVINATION_ROOM, name: DIVINATION_NAME, ownerCooId: system, visibility: 'public',
-        topic: '家长每天可求签或摇铜钱，自家 Coo 回信解读。阁内可以看红榜、聊闲话。',
+        topic,
       }, this.now());
       return true;
     });
@@ -1162,9 +1167,7 @@ export class WorldServer {
         divination: this.divination,
         hallId: this.hallId,
         cookieOf,
-        cooOrSeat: (r) => this.cooOrSeat(r),
         host: (roomId) => this.host(roomId),
-        checkChatRate: (key) => this.checkWebRate(this.divinationChatRates, key),
         ensurePlayerCoo: (account, requested) => this.ensurePlayerCoo(account, requested),
       }, url.searchParams.get('coins') === '1');
       return;

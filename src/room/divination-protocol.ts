@@ -66,21 +66,12 @@ export interface DivinationBoardEntry {
   time: number;
 }
 
-export interface DivinationChatMessage {
-  seq: number;
-  name: string;
-  text: string;
-  time: number;
-}
-
 export interface DivinationView extends DivinationDay {
   coinsAvailable?: boolean;
   accountId?: string | null;
   previousCoin?: DivinationCoinDraw;
   canDraw: boolean;
-  canChat: boolean;
   board: DivinationBoardEntry[];
-  chat: DivinationChatMessage[];
 }
 
 export interface DivinationUnread {
