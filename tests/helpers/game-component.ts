@@ -10,12 +10,13 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const runtime = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {} };
 
-function evaluate(source: string, filename: string): any {
+function evaluate(source: string, filename: string, imports: Record<string, unknown> = {}): any {
   const code = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };
   const localRequire = (name: string): any => {
+    if (Object.hasOwn(imports, name)) return imports[name];
     if (name === 'vue') return runtime;
     if (name.endsWith('.vue')) return { __esModule: true, default: { render: () => null } };
     if (name.startsWith('.')) {
@@ -28,11 +29,11 @@ function evaluate(source: string, filename: string): any {
   return module.exports;
 }
 
-export function gameComponent(name: string) {
+export function gameComponent(name: string, imports: Record<string, unknown> = {}) {
   const filename = resolve('web-src/components/games', name);
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename });
   const script = compileScript(descriptor, { id: name });
-  const component = evaluate(script.content, filename).default;
+  const component = evaluate(script.content, filename, imports).default;
   const template = compileTemplate({
     source: descriptor.template!.content, filename, id: name,
     compilerOptions: { bindingMetadata: script.bindings },

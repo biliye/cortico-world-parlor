@@ -5,6 +5,7 @@ export const GAME_PRESENTATION = {
   werewolf: { label: '狼人杀', icon: 'moon' },
   gomoku: { label: '五子棋', icon: 'board' },
   xiangqi: { label: '中国象棋', icon: 'board' },
+  go: { label: '围棋', icon: 'board' },
   monopoly2d: { label: '快局大富翁', icon: 'board' },
   aeroplane: { label: '飞行棋', icon: 'board' },
   'four-colour': { label: '四彩牌', icon: 'cards' },

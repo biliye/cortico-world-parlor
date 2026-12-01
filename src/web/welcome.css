@@ -596,6 +596,10 @@ html.is-smooth {
   box-shadow: 0 0 0 1px var(--ef-rule);
 }
 
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 560px) {
+  .rule-grid > li:nth-child(3n + 1):last-child { grid-column: 1 / -1; }
+}
+
 .rule-card {
   appearance: none;
   -webkit-appearance: none;

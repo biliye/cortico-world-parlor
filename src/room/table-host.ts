@@ -1256,8 +1256,10 @@ export class TableHost {
     const writeTurn = async (seatId: string, decision: boolean): Promise<void> => {
       // 脚本陪练不是房间席位：它们的视图不进事件流。
       if (!(await this.seatById(seatId))) return;
-      const view = engine.view(seatId) as Record<string, unknown> | null;
-      const text = engine.privateText(seatId, now);
+      const revision = table.revision + 1;
+      const notification = engine.turnNotification?.(seatId, table.id, revision);
+      const view = notification?.view ?? engine.view(seatId) as Record<string, unknown> | null;
+      const text = notification?.text ?? engine.privateText(seatId, now);
       if (!view || !text) return;
       await this.events.append(this.roomId, {
         type: 'parlor.table.turn',
@@ -1268,7 +1270,7 @@ export class TableHost {
         data: {
           // recordStep 写的是本次提交后的引擎状态；通知与快照必须用同一版，
           // 否则 Coo 已被叫醒、后台快照还没返回时会拿上一手的 revision 出牌。
-          table: { ...view, tableId: table.id, revision: table.revision + 1 },
+          table: { ...view, tableId: table.id, revision },
           tableId: table.id,
           game: engine.game,
           // decision:false = 只是桌面更新（队友交了刀票/发言），不当成新的行动请求；

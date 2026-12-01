@@ -49,7 +49,7 @@ function seatedAt(table: TableSummary): boolean {
 
 function capacityOf(table: TableSummary): number {
   if (table.capacity !== undefined) return table.capacity;
-  if (table.game === 'xiangqi' || table.game === 'gomoku') return 2;
+  if (table.game === 'xiangqi' || table.game === 'gomoku' || table.game === 'go') return 2;
   return table.game === 'werewolf' ? 9 : table.game === 'ddz' ? 3 : 4;
 }
 

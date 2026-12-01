@@ -21,7 +21,7 @@ const def = computed(() => (table.value ? gameOf(table.value.game) : null));
 
 const mountable = computed(() => {
   const current = table.value;
-  if (!current || !def.value) return false;
+  if (!current || current.frozen || !def.value) return false;
   return current.status === 'bidding' || current.status === 'playing'
     || (current.status === 'ended' && def.value.endScreen);
 });
@@ -102,6 +102,11 @@ const gameCtx = {
 </script>
 
 <template>
+  <section v-if="table?.frozen" class="panel" role="status">
+    <h2>牌桌已暂停</h2>
+    <p class="muted">{{ table.text || '这张牌桌已隔离，暂时无法继续。' }}</p>
+    <button class="btn primary" type="button" @click="gameCtx.showLobby()">返回客厅</button>
+  </section>
   <TableSpeech v-if="gameView && tableChatAvailable && TABLE_SOCIAL_GAMES.includes(gameView.table.game)"
     :table="tableIdOf(gameView.table)" :names="gameView.names" />
   <component

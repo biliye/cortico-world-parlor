@@ -4,6 +4,7 @@ import { GAME_PRESENTATION, type GameId } from '../../src/room/game-labels.ts';
 import { MAHJONG_RULES } from '../../src/room/games/mahjong-rules.ts';
 import { AEROPLANE_RULES } from '../../src/room/games/aeroplane-rules.ts';
 import { FOUR_COLOUR_RULES } from '../../src/room/games/four-colour-rules.ts';
+import { GO_KOMI, GO_RULES } from '../../src/room/games/go-rules.ts';
 
 export interface GameDef {
   label: string;
@@ -81,6 +82,11 @@ export const GAMES: Record<string, GameDef> = {
       '真人每手 3 分钟，Coo 每手 60 秒，超时由服务器代走。将死、困毙或认输判负。',
       '同一局面和行棋方第三次出现时，单方长将判负，其余判和。连续 60 回合未吃子也判和。',
     ],
+  },
+  go: {
+    ...GAME_PRESENTATION.go, enabled: true, endScreen: true, minPlayers: 2, botFill: false,
+    blurb: '9 路双人对弈，提子、围地，双方连续停着后数子。', foot: `双人 · 黑先 · 白贴 ${GO_KOMI} 分`,
+    guide: GO_RULES,
   },
   aeroplane: {
     ...GAME_PRESENTATION.aeroplane, enabled: true, endScreen: true, minPlayers: 2, botFill: false,

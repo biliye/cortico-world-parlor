@@ -25,7 +25,7 @@ const hallPeopleOpen = ref(false);
 const filter = ref('all');
 const gameFilters = [
   { id: 'all', label: '全部' },
-  ...['ddz', 'werewolf', 'gomoku', 'xiangqi', 'monopoly2d', 'aeroplane', 'mahjong-sichuan', 'mahjong-guangdong', 'four-colour'].map(id => ({ id, label: gameLabel(id) })),
+  ...['ddz', 'werewolf', 'gomoku', 'xiangqi', 'go', 'monopoly2d', 'aeroplane', 'mahjong-sichuan', 'mahjong-guangdong', 'four-colour'].map(id => ({ id, label: gameLabel(id) })),
 ];
 const query = ref('');
 const createName = ref('');

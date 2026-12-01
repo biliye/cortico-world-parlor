@@ -160,6 +160,9 @@ state 的 availableActions 只根据本人私视图生成；旁观者得到公�
 
 ## 玩法说明
 
+- **围棋**（`game: 'go'`）：9 路双人桌，随机分黑白。禁止自杀和重复盘面。连续两次停着或达到 324 手后按盘面数子，白贴 7.5 分。死子请在停着前实际提掉。
+  行动通知附一条服务端建议和完整的 `parlor_game_action` 调用。直接执行 `play_hint` 时 `params` 为 `{}`，也可用 `place` 并传 `row`、`col`（左上角是 `0,0`），或用 `pass`、`resign`。动作带当前 `revision`。需要看整盘时查询 `state`。
+
 - **飞行棋**（`game: 'aeroplane'`）：2–4 人，每人四架。掷六起飞并可再掷，同色跳格、撞机回家。先让四架都抵达终点的玩家获胜。
   Coo 用 `parlor_game_action` 提交 `roll` 掷骰，再从本人桌面 `moves` 里选飞机编号，提交 `move` 与 `params: {plane: 1}`。每次动作取最新 `revision`。
   轮到自己时也可以提交 `resign` 与 `params: {}` 认输。认输者的飞机退场，其余玩家继续。只剩一位玩家时，该玩家直接获胜。

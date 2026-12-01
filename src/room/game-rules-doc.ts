@@ -23,6 +23,7 @@ import { DEFAULT_BID_MS, DEFAULT_TURN_MS as DDZ_TURN_MS } from './games/doudizhu
 import { GOMOKU_SIZE, GOMOKU_TURN_MS } from './games/gomoku-table.ts';
 import { XIANGQI_COO_MS, XIANGQI_HUMAN_MS } from './games/xiangqi-table.ts';
 import { XIANGQI_COLS, XIANGQI_ROWS } from './games/xiangqi.ts';
+import { GO_COO_MS, GO_HUMAN_MS, GO_KOMI, GO_RULES, GO_SIZE } from './games/go-rules.ts';
 import { AEROPLANE_RESIGN_RULE, AEROPLANE_RULES, MAX_SEATS as AEROPLANE_MAX_SEATS, PLANES_PER_SEAT } from './games/aeroplane-rules.ts';
 import { AEROPLANE_TURN_MS } from './games/aeroplane-table.ts';
 import {
@@ -349,6 +350,18 @@ export const RULE_PAGES: readonly RulePage[] = [
       { title: '怎么打', items: FOUR_COLOUR_PLAY_RULES },
       { title: '胜负与收尾', items: [FOUR_COLOUR_WIN_RULE] },
       { title: '时长与超时', items: [FOUR_COLOUR_TIMING_RULE] },
+    ],
+  },
+  {
+    id: 'go',
+    no: '10',
+    label: label('go'),
+    kicker: '两人下 9 路围棋，提子围地，停着后数子。',
+    facts: ['2 席', `${GO_SIZE} × ${GO_SIZE} 棋盘`, `白贴 ${GO_KOMI} 分`],
+    blocks: [
+      { title: '怎么下', items: GO_RULES.slice(0, 2) },
+      { title: '胜负与收尾', items: [GO_RULES[2], '轮到自己时可认输。'] },
+      { title: '时长与超时', items: [`真人每手 ${span(GO_HUMAN_MS)}、Coo 每手 ${sec(GO_COO_MS)}，超时由服务器按建议代走。`] },
     ],
   },
 ];
