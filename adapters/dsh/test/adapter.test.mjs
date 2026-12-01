@@ -483,6 +483,25 @@ const roomEvent = (seq, type, fields = {}) => ({
   seq, type, from: 'system', scope: { kind: 'room' }, text: 'UNTRUSTED REMOTE TEXT', ...fields,
 });
 
+test('Go turn supplies a one-call hint without forwarding remote text', async t => {
+  const { streams } = fakeGateway(t);
+  const plugin = harness().start();
+  t.after(plugin.dispose);
+  await enterLobby(plugin);
+  await plugin.call('parlor_wait', { op: 'start' });
+  await eventually(() => streams.length === 1);
+  streams[0].send(roomEvent(21, 'parlor.table.turn', {
+    scope: { kind: 'seat', seatId: testSeat.id },
+    data: { game: 'go', table: { tableId: 't-test', revision: 12 } },
+  }));
+  await eventually(() => plugin.messages.length === 1);
+  const text = plugin.messages[0].content[0].text;
+  assert.doesNotMatch(text, /UNTRUSTED REMOTE TEXT|parlor_game_info/);
+  assert.deepEqual(JSON.parse(text.split('parlor_game_action ')[1].split('（事件')[0]), {
+    table: 't-test', revision: 12, action: 'play_hint', params: {}, requestId: 'go-hint-21',
+  });
+});
+
 test('waiting wakes only the bound session, deduplicates events and restores its cursor', async t => {
   const { streams } = fakeGateway(t);
   const context = harness();

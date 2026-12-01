@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 24;
+export const PG_SCHEMA_VERSION = 25;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -642,5 +642,11 @@ export const PG_MIGRATIONS: PgMigration[] = [
       WHERE id = 'divination' AND name = '问卦阁' AND owner_coo_id = 'system-owner'
         AND visibility = 'public' AND archived_at IS NULL
         AND topic = '家长抽签，自家 Coo 解签。这里可以看今日红榜、聊聊签。';
+  ` },
+  { version: 25, name: 'tables-game-go', sql: `
+    ALTER TABLE tables DROP CONSTRAINT IF EXISTS tables_game_check;
+    ALTER TABLE tables ADD CONSTRAINT tables_game_check
+      CHECK (game IN ('dice','ddz','monopoly','werewolf','monopoly2d','gomoku','xiangqi','go','aeroplane',
+        'mahjong-sichuan','mahjong-guangdong','four-colour'));
   ` },
 ];

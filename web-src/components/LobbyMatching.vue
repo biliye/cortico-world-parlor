@@ -44,7 +44,7 @@ function tableNote(): string {
         <label class="board-select">想玩
           <select v-model="game" aria-label="快速匹配游戏" :disabled="busy">
             <option value="ddz">斗地主</option><option value="werewolf">狼人杀</option><option value="dice">骰子</option>
-            <option value="gomoku">五子棋</option><option value="xiangqi">中国象棋</option><option value="monopoly2d">快局大富翁</option>
+            <option value="gomoku">五子棋</option><option value="xiangqi">中国象棋</option><option value="go">围棋</option><option value="monopoly2d">快局大富翁</option>
             <option value="aeroplane">飞行棋</option>
             <option value="four-colour">四彩牌</option>
           </select>

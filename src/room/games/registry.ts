@@ -21,6 +21,8 @@ import { Monopoly2dTable } from './monopoly2d-table.ts';
 import { GOMOKU_SIZE, GomokuTable } from './gomoku-table.ts';
 import { XiangqiTable } from './xiangqi-table.ts';
 import { XIANGQI_COLS, XIANGQI_HINT_LIMIT, XIANGQI_ROWS, isMove, moveText } from './xiangqi.ts';
+import { GO_RULES, GO_SIZE, isPoint as isGoPoint } from './go-rules.ts';
+import { GoTable } from './go-table.ts';
 import { WerewolfTable, WEREWOLF_MIN_CLIENT } from './werewolf-table.ts';
 import type { WerewolfSeatCount } from './werewolf.ts';
 import { AEROPLANE_RULES, PLANES_PER_SEAT } from './aeroplane-rules.ts';
@@ -433,6 +435,44 @@ const xiangqi: GameDefinition = {
   },
 };
 
+const go: GameDefinition = {
+  id: 'go', rated: false, ...GAME_PRESENTATION.go,
+  openHint: '两席坐满后由桌主开局，随机分黑白，黑先。',
+  rules: GO_RULES,
+  create: ({ host, turnMs, firstSeat }) => new GoTable(host, turnMs, firstSeat),
+  actionType: 'go_action',
+  revisionMode: 'strict',
+  randomizeFirstSeat: true,
+  toAction: ({ action, row, col }) => ({ action, row, col }),
+  actionKey: 'action',
+  availableActions: view => view.canAct === true ? ['place', 'play_hint', 'pass', 'resign'] : [],
+  action: {
+    description: 'place 带 row、col（左上角为 0,0）；play_hint 直接执行本手首选；pass 停着；resign 认输。后三种 params 为 {}。使用当前 revision。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        action: { type: 'string', enum: ['place', 'play_hint', 'pass', 'resign'] },
+        row: { type: 'integer', minimum: 0, maximum: GO_SIZE - 1 },
+        col: { type: 'integer', minimum: 0, maximum: GO_SIZE - 1 },
+      },
+      required: ['action'],
+    },
+    toBody: ({ action, row, col }) => {
+      const point = { row, col };
+      if (action === 'place' && isGoPoint(point)) return { type: 'go_action', action, ...point };
+      if ((action === 'play_hint' || action === 'pass' || action === 'resign') && row === undefined && col === undefined) {
+        return { type: 'go_action', action };
+      }
+      throw new Error('place 须给 0–8 的 row 和 col；play_hint、pass 和 resign 的 params 为 {}');
+    },
+    done: ({ action, row, col }) => {
+      if (action === 'place') return `落子 ${row},${col}。`;
+      if (action === 'pass') return '停着了。';
+      return action === 'resign' ? '认输了。' : '执行了本手建议。';
+    },
+  },
+};
+
 const aeroplane: GameDefinition = {
   id: 'aeroplane', rated: false, ...GAME_PRESENTATION.aeroplane,
   openHint: '2–4 人，由桌主开局。掷 6 起飞并获得一次再掷机会。',
@@ -469,7 +509,7 @@ const aeroplane: GameDefinition = {
 };
 
 export const GAME_LIST: readonly GameDefinition[] = [
-  dice, ddz, werewolf, monopoly2d, gomoku, xiangqi, aeroplane, ...MAHJONG_DEFINITIONS, FOUR_COLOUR_DEFINITION,
+  dice, ddz, werewolf, monopoly2d, gomoku, xiangqi, go, aeroplane, ...MAHJONG_DEFINITIONS, FOUR_COLOUR_DEFINITION,
 ];
 
 const BY_ID = new Map(GAME_LIST.map((game) => [game.id, game]));

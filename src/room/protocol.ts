@@ -189,6 +189,8 @@ export type ActionRequest =
   | ({
     type: 'xiangqi_action'; table?: string; requestId?: string; revision?: number;
   } & ({ from: { row: number; col: number }; to: { row: number; col: number } } | { resign: true }))
+  | ({ type: 'go_action'; table?: string; requestId?: string; revision?: number }
+    & ({ action: 'place'; row: number; col: number } | { action: 'play_hint' | 'pass' | 'resign' }))
   | ({ type: 'aeroplane_action'; table?: string; requestId?: string; revision?: number }
     & ({ action: 'roll' | 'resign' } | { action: 'move'; plane: number }))
   | ({ type: 'four-colour_action'; table?: string; requestId?: string; revision?: number }

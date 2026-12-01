@@ -2,6 +2,7 @@
 import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { formatGomokuAdvice, formatGomokuBoard } from './room/games/gomoku-table.ts';
+import { GO_SIZE } from './room/games/go-rules.ts';
 import {
   formatXiangqiAdvice, formatXiangqiBoard, isMove as isXiangqiMove,
   type Point, type XiangqiHint, type XiangqiMove,
@@ -78,15 +79,28 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
   const table = result.table as TableSummary | null | undefined;
   const view = result.tablePrivate as TablePrivateSummary | null | undefined;
   const output = { ...result };
-  const formatBoard = (game: string, board: number[], last: unknown) => game === 'xiangqi'
-    ? formatXiangqiBoard(board, last as XiangqiMove | undefined)
-    : formatGomokuBoard(board, last as Parameters<typeof formatGomokuBoard>[1]);
-  const isBoardGame = (game?: string) => game === 'gomoku' || game === 'xiangqi';
+  const formatBoard = (game: string, board: number[], last: unknown) => {
+    if (game === 'go') {
+      const cells = board.map(color => '.BW'[color]).join('');
+      const rows = Array.from({ length: GO_SIZE }, (_, row) => cells.slice(row * GO_SIZE, (row + 1) * GO_SIZE));
+      return ['. 空 · B 黑 · W 白（行列从左上角 0,0 起）', ...rows].join('\n');
+    }
+    if (game === 'xiangqi') return formatXiangqiBoard(board, last as XiangqiMove | undefined);
+    return formatGomokuBoard(board, last as Parameters<typeof formatGomokuBoard>[1]);
+  };
+  const isBoardGame = (game?: string) => game === 'gomoku' || game === 'xiangqi' || game === 'go';
   const hasPublicBoard = table && isBoardGame(table.game) && Array.isArray(table.board);
   if (hasPublicBoard) {
     output.table = { ...table, board: formatBoard(table.game, table.board as number[], table.last) };
   }
-  if (view && isBoardGame(view.game) && Array.isArray(view.board)) {
+  if (view?.game === 'go' && hasPublicBoard
+    && (table.id ?? table.tableId) === view.tableId && table.revision === view.revision) {
+    const { tableId, revision, seat, canAct, hint } = view;
+    output.tablePrivate = { tableId, revision, seat, canAct, hint };
+    if (Array.isArray(result.availableActions)) {
+      output.availableActions = result.availableActions.map(({ action, parameters }) => ({ action, parameters }));
+    }
+  } else if (view && isBoardGame(view.game) && Array.isArray(view.board)) {
     const { board, hints, warning, legalMoves, ...rest } = view;
     const hasSameBoard = hasPublicBoard && (table.id ?? table.tableId) === view.tableId && table.revision === view.revision;
     const moves = Array.isArray(hints) ? hints : [];

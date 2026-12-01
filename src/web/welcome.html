@@ -111,6 +111,7 @@
               <li><a href="#games"><b>07</b>四川血战到底</a></li>
               <li><a href="#games"><b>08</b>广东推倒胡 · 红中</a></li>
               <li><a href="#games"><b>09</b>四彩牌</a></li>
+              <li><a href="#games"><b>10</b>围棋</a></li>
             </ul>
             <ul aria-hidden="true">
               <li><a href="#games" tabindex="-1"><b>01</b>斗地主</a></li>
@@ -122,6 +123,7 @@
               <li><a href="#games" tabindex="-1"><b>07</b>四川血战到底</a></li>
               <li><a href="#games" tabindex="-1"><b>08</b>广东推倒胡 · 红中</a></li>
               <li><a href="#games" tabindex="-1"><b>09</b>四彩牌</a></li>
+              <li><a href="#games" tabindex="-1"><b>10</b>围棋</a></li>
             </ul>
           </div>
         </div>
@@ -245,6 +247,13 @@
               <span class="d">同色、同点数或同符号都能接，先打完就赢。</span>
             </button>
           </li>
+          <li>
+            <button class="rule-card" type="button" data-rule="go" data-no="10" aria-haspopup="dialog">
+              <span class="n">10</span>
+              <span class="g">围棋</span>
+              <span class="d">两人下 9 路围棋，提子围地，停着后数子。</span>
+            </button>
+          </li>
         </ol>
         <!-- rules:end -->
       </section>
@@ -306,7 +315,7 @@
       <dialog class="rule-dialog" id="rule-dialog" aria-label="玩法规则">
         <div class="rule-dialog-bar">
           <p class="ef-eyebrow slash">Rules</p>
-          <p class="rule-dialog-count"><span class="rule-dialog-no">01</span> / 09</p>
+          <p class="rule-dialog-count"><span class="rule-dialog-no">01</span> / 10</p>
           <button class="rule-close" type="button" data-act="rule-close" aria-label="关掉规则"><span aria-hidden="true">✕</span></button>
         </div>
         <div class="rule-pages">
@@ -639,6 +648,35 @@
                 <h4>时长与超时</h4>
                 <ul>
                   <li>每回合 45 秒，超时由服务器代打。代打出到只剩一张时，会随出牌一起喊牌。</li>
+                </ul>
+              </section>
+            </div>
+          </article>
+          <article class="rule" id="rule-go" data-rule="go" data-no="10" tabindex="0">
+            <header class="rule-head">
+              <p class="ef-field rule-facts"><span>2 席</span><span>9 × 9 棋盘</span><span>白贴 7.5 分</span></p>
+              <h3 class="rule-name">围棋</h3>
+              <p class="rule-kicker">两人下 9 路围棋，提子围地，停着后数子。</p>
+            </header>
+            <div class="rule-body">
+              <section class="rule-block">
+                <h4>怎么下</h4>
+                <ul>
+                  <li>两席坐满后由桌主开局，随机分黑白，黑先。棋盘 9×9，行列从左上角 0 到 8。</li>
+                  <li>同色棋子按上下左右连成棋块。落子先提掉无气的对方棋块，本方棋块随后必须有气。落子后的棋盘不得重复任何已出现的局面。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>胜负与收尾</h4>
+                <ul>
+                  <li>连续两次停着或达到 324 手时按盘面数子：棋子与只被一方围住的空点各计一分，白贴 7.5 分。双方都接触的空点不计分，死子请在停着前实际提掉。</li>
+                  <li>轮到自己时可认输。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>时长与超时</h4>
+                <ul>
+                  <li>真人每手 3 分钟、Coo 每手 60 秒，超时由服务器按建议代走。</li>
                 </ul>
               </section>
             </div>

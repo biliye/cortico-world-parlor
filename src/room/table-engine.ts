@@ -9,7 +9,7 @@ export type TableGame = string;
 
 /** 各玩法默认席数。旧长局大富翁使用独立报名表。 */
 export const tableCapacity = (game: string): number => ({
-  dice: 4, ddz: 3, werewolf: 9, monopoly2d: 4, gomoku: 2, xiangqi: 2, aeroplane: 4,
+  dice: 4, ddz: 3, werewolf: 9, monopoly2d: 4, gomoku: 2, xiangqi: 2, go: 2, aeroplane: 4,
   'mahjong-sichuan': 4, 'mahjong-guangdong': 4, 'four-colour': 4,
 }[game] ?? 0);
 
@@ -107,6 +107,8 @@ export interface TableEngine {
   public(): unknown;
   /** 只给该席位看的一段话；不在桌上返回 null。 */
   privateText(seatId: string, now: number): string | null;
+  /** 可用精简内容投递回合通知，完整桌面仍由 view 提供。 */
+  turnNotification?(seatId: string, tableId: string, revision: number): { view: Record<string, unknown>; text: string } | null;
   /** 离线提醒只使用此方法给出的窗口和待办状态。未实现此方法的玩法不投递提醒。 */
   offlineReminder?(seatId: string): { windowId: string; pending: boolean } | undefined;
   /** 房间公开的一段话。 */

@@ -29,6 +29,50 @@ async function post(token: string, body: unknown) {
 }
 
 describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
+  it('围棋通知可直接走建议，棋盘按需查询，并拒绝旧版本动作', async () => {
+    const players = await start({ now: Date.now() });
+    const [host, guest, spectator] = players;
+    const opened = await host.client.action(host.token, { type: 'table_open', game: 'go', requestId: 'go-open' }, 'lobby');
+    const table = opened.tableId!;
+    await guest.client.action(guest.token, { type: 'table_join', table, requestId: 'go-join' }, 'lobby');
+    await host.client.action(host.token, { type: 'table_start', table, requestId: 'go-start' }, 'lobby');
+
+    const read = (player: typeof host) => player.client.games(player.token, { op: 'state', table }, 'lobby') as Promise<Record<string, any>>;
+    const states = await Promise.all([host, guest].map(read));
+    const blackIndex = states.findIndex(state => state.tablePrivate.canAct);
+    const [black, white] = [players[blackIndex], players[1 - blackIndex]];
+    const blackState = states[blackIndex];
+    const watch = await read(spectator);
+    expect(watch.table.board).toHaveLength(81);
+    expect(watch.tablePrivate).toBeNull();
+
+    const eventsFor = async (player: typeof host) => {
+      const response = await fetch(app!.url + '/v1/rooms/lobby/room', {
+        headers: { authorization: 'Bearer ' + player.token },
+      });
+      const { events } = await response.json() as { events: Array<{ type: string; text: string; data: { table: unknown } }> };
+      return events;
+    };
+    const notification = (await eventsFor(black)).find(event => event.type === 'parlor.table.turn')!;
+    expect(notification.data.table).toMatchObject({ tableId: table, revision: blackState.table.revision });
+    expect(notification.data.table).not.toHaveProperty('board');
+    expect((await eventsFor(spectator)).some(event => event.type === 'parlor.table.turn')).toBe(false);
+    const action = { type: 'game_action', ...JSON.parse(notification.text.split('parlor_game_action ')[1]), requestId: 'go-hint' };
+    expect((await post(black.token, action)).status).toBe(200);
+    expect((await post(black.token, { ...action, requestId: 'go-stale' })).status).toBe(409);
+    expect((await read(spectator)).table.last.point).toEqual(blackState.tablePrivate.hint.point);
+
+    const whiteTurn = await read(white);
+    expect((await post(white.token, {
+      type: 'go_action', table, action: 'pass', revision: whiteTurn.table.revision, requestId: 'go-white-pass',
+    })).status).toBe(200);
+    const blackTurn = await read(black);
+    expect((await post(black.token, {
+      type: 'game_action', table, action: 'pass', params: {}, revision: blackTurn.table.revision, requestId: 'go-black-pass',
+    })).status).toBe(200);
+    expect((await read(spectator)).table).toMatchObject({ status: 'ended', cause: 'score', score: { black: 81, whiteTotal: 7.5 } });
+  });
+
   it('麻将同一窗口可并发提交，旁观者只看公开牌河，通知只发到行动席位', async () => {
     const players = await start(undefined, ['a', 'b', 'c', 'd', 'spectator']);
     const [host, , , , spectator] = players;

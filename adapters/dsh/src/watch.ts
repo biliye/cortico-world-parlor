@@ -53,6 +53,15 @@ function noticeFor(event: RoomEvent, seat: string, watch: WatchState): string | 
       return '有私信。用 parlor_query dm 查看。';
     case 'parlor.table.turn':
       if (event.scope.kind === 'seat' && event.data?.decision !== false) {
+        if (event.from === 'system' && event.data?.game === 'go') {
+          const table = event.data.table as Record<string, unknown> | undefined;
+          const { tableId, revision } = table ?? {};
+          if (typeof tableId === 'string' && /^[\w-]{1,100}$/.test(tableId)
+            && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0) {
+            const action = { table: tableId, revision, action: 'play_hint', params: {}, requestId: `go-hint-${event.seq}` };
+            return `轮到本席下围棋。可以直接执行服务端建议：parlor_game_action ${JSON.stringify(action)}`;
+          }
+        }
         return '轮到本席行动。先用 parlor_game_info state 核对当前桌面、时限和合法动作。';
       }
       return;
