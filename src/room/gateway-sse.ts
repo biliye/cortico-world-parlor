@@ -14,6 +14,7 @@ export interface SseClient {
   source: 'web' | 'coo' | 'other';
   cooId: string;
   seatId: string;
+  host: RoomHost;
   tokenHash: string;
   webSeat: boolean;
   since: number;
@@ -164,6 +165,7 @@ export class SseHub {
       source,
       cooId: seat.cooId,
       seatId: seat.id,
+      host,
       tokenHash: seat.tokenHash,
       webSeat: isWebSeatToken(token),
       since,
@@ -227,10 +229,19 @@ export class SseHub {
       payload = { seq: event.seq, type: event.type };
     } else if (turn && event.data?.decision !== false) {
       const table = event.data?.table as Record<string, unknown> | undefined;
-      // 补发仍保留原始记录和序号，但旧狼聊的截止已过，Coo 只刷新桌面。
+      const tableId = event.data?.tableId;
+      // 续局会保留窗口号并延后截止。用当前窗口判断，补发仍保留原事件序号。
       if (table?.game === 'werewolf' && table.wolfNightAction === 'chat'
-        && typeof table.deadline === 'number' && table.deadline <= this.now()) {
-        payload = { ...event, data: { ...event.data, decision: false } };
+        && typeof tableId === 'string' && typeof table.windowId === 'string') {
+        const current = client.host.currentWolfChat(tableId, client.seatId, table.windowId, this.now());
+        if (!current) {
+          payload = { ...event, data: { ...event.data, decision: false } };
+        } else if (current.deadline !== table.deadline) {
+          payload = {
+            ...event, text: current.text,
+            data: { ...event.data, table: { ...table, deadline: current.deadline } },
+          };
+        }
       }
     }
     const ready = this.writeFrame(client, `data: ${JSON.stringify(payload)}\n\n`, replay, turn);

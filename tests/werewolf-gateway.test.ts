@@ -62,6 +62,78 @@ const act = async (app: WorldServer, token: string, body: unknown, clientVersion
   post(app.url, '/v1/action', body, { authorization: `Bearer ${token}`, ...(clientVersion ? { 'x-parlor-client': clientVersion } : {}) })
 );
 
+it('短停机续局后，原截止已过的狼聊提醒仍用当前截止唤醒', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'parlor-wolf-resume-'));
+  const file = join(dir, 'parlor.db');
+  const clock = { now: 1_770_000_000_000 };
+  const boot = async () => {
+    server = await WorldServer.create({
+      ...(await pgServerStorage(file)), port: 0, inviteCode: 'inv', defaultRoomId: 'lobby',
+      now: () => clock.now,
+    });
+    await server.listen();
+    return server;
+  };
+  const app = await boot();
+  const tokens: string[] = [];
+  for (const [index, cooId] of PETS.slice(0, 6).entries()) {
+    const joined = await post(app.url, '/v1/rooms/lobby/join', { name: PET_NAMES[index] }, {
+      ...cooHeaders(cooId, PARLOR_CLIENT_VERSION), 'x-parlor-invite': 'inv',
+    });
+    expect(joined.status).toBe(200);
+    tokens.push(joined.body.token as string);
+  }
+  const opened = await act(app, tokens[0], { type: 'table_open', game: 'werewolf', seatCount: 6, requestId: 'resume-open' });
+  expect(opened.status).toBe(200);
+  const table = opened.body.tableId as string;
+  for (const [index, token] of tokens.slice(1).entries()) {
+    expect((await act(app, token, { type: 'table_join', table, requestId: `resume-join-${index}` }, PARLOR_CLIENT_VERSION)).status).toBe(200);
+  }
+  expect((await act(app, tokens[0], { type: 'table_start', table, requestId: 'resume-start' }, PARLOR_CLIENT_VERSION)).status).toBe(200);
+  const currentView = async (gateway: WorldServer, token: string) => {
+    const response = await get(gateway.url, '/v1/rooms/lobby/room?limit=1', token);
+    expect(response.status).toBe(200);
+    return response.body.tablePrivate as { phase: string; myMove?: string; windowId: string; deadline: number };
+  };
+  clock.now += 20_000;
+  await until(async () => (await currentView(app, tokens[0])).phase === 'night');
+  const views = await Promise.all(tokens.map(token => currentView(app, token)));
+  const wolfIndex = views.findIndex(view => view.myMove === 'wolf_chat');
+  const wolf = tokens[wolfIndex];
+  const before = views[wolfIndex];
+  const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', wolf);
+  const alert = (history.body.events as RoomEvent[]).find(event => {
+    const view = event.data?.table as { myMove?: string } | undefined;
+    return event.type === 'parlor.table.turn' && event.data?.decision !== false && view?.myMove === 'wolf_chat';
+  })!;
+  expect(alert).toBeDefined();
+
+  clock.now = before.deadline - 10_000;
+  await app.close();
+  clock.now = before.deadline + 5_000;
+  const resumed = await boot();
+  const after = await currentView(resumed, wolf);
+  expect(after).toMatchObject({ myMove: 'wolf_chat', windowId: before.windowId, deadline: before.deadline + 15_000 });
+
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(3_000)]);
+  let replayed: RoomEvent | undefined;
+  await new ParlorClient(resumed.url).stream(wolf, alert.seq - 1, event => {
+    if (event.seq !== alert.seq) return;
+    replayed = event;
+    stop.abort();
+  }, signal, 'lobby').catch((error: unknown) => { if (!stop.signal.aborted) throw error; });
+  expect(replayed).toMatchObject({
+    seq: alert.seq,
+    data: { table: { windowId: before.windowId, deadline: after.deadline } },
+  });
+  expect(replayed?.data?.decision).not.toBe(false);
+  expect(replayed?.text).toContain('还剩 10 秒');
+  expect((await act(resumed, wolf, {
+    type: 'werewolf_action', windowId: before.windowId, move: 'wolf_chat', text: '续局了', requestId: 'resume-chat',
+  })).status).toBe(200);
+});
+
 describe('狼人杀 · 网关与注册表', () => {
   it('注册表：werewolf 工具与 extraTools 齐全，toBody 校验 windowId/choice', () => {
     const def = gameById('werewolf');

@@ -405,21 +405,28 @@ const seerInspections = computed(() => (priv.value?.role === 'seer' ? (priv.valu
 const wolfChatScope = computed(() => isNight.value && priv.value?.role === 'wolf' && priv.value.alive !== false
   ? JSON.stringify([props.view.me.id, tableIdValue(), table.value.day]) : '');
 const latestWolfChat = computed(() => wolfChatScope.value ? priv.value?.wolfChat ?? [] : []);
-const olderWolfChat = reactive(new Map<number, WWolfChat>());
+const expandedWolfChat = reactive(new Map<number, WWolfChat>());
 const loadingWolfChat = ref(false);
-watch(wolfChatScope, () => { olderWolfChat.clear(); loadingWolfChat.value = false; }, { flush: 'sync' });
-const wolfChat = computed(() => {
-  if (!olderWolfChat.size) return latestWolfChat.value;
-  const byIndex = new Map(olderWolfChat);
-  for (const entry of latestWolfChat.value) {
-    if (entry.index !== undefined) byIndex.set(entry.index, entry);
+function keepWolfChat(entries: WWolfChat[]): void {
+  for (const entry of entries) {
+    if (entry.index !== undefined) expandedWolfChat.set(entry.index, entry);
   }
-  return [...byIndex.entries()].sort(([left], [right]) => left - right).map(([, entry]) => entry);
-});
+}
+watch([wolfChatScope, latestWolfChat], ([scope, entries], [previousScope]) => {
+  if (scope !== previousScope) {
+    expandedWolfChat.clear();
+    loadingWolfChat.value = false;
+  } else if (expandedWolfChat.size) {
+    keepWolfChat(entries);
+  }
+}, { flush: 'sync' });
+const wolfChat = computed(() => expandedWolfChat.size
+  ? [...expandedWolfChat.entries()].sort(([left], [right]) => left - right).map(([, entry]) => entry)
+  : latestWolfChat.value);
 const wolfChatBefore = computed(() => {
   const start = latestWolfChat.value[0]?.index ?? 0;
   for (let index = start - 1; index >= 0; index--) {
-    if (!olderWolfChat.has(index)) return index;
+    if (!expandedWolfChat.has(index)) return index;
   }
   return null;
 });
@@ -429,17 +436,14 @@ async function loadWolfChat(): Promise<void> {
   const scope = wolfChatScope.value;
   if (!scope || loadingWolfChat.value || index === null) return;
   loadingWolfChat.value = true;
+  keepWolfChat(latestWolfChat.value);
   try {
     const query = new URLSearchParams({
       table: tableIdValue(), wolfChat: '1', day: String(table.value.day),
       cursor: `wolfChats:${index}`, limit: '16',
     });
     const { log } = await api<{ log: { wolfChats: WWolfChat[] } }>('/v1/table-log?' + query);
-    if (scope === wolfChatScope.value) {
-      for (const entry of log.wolfChats) {
-        if (entry.index !== undefined) olderWolfChat.set(entry.index, entry);
-      }
-    }
+    if (scope === wolfChatScope.value) keepWolfChat(log.wolfChats);
   } catch (error) {
     if (scope === wolfChatScope.value) props.ctx.toast(error instanceof Error ? error.message : '读取狼聊失败');
   } finally {

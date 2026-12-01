@@ -136,7 +136,7 @@ it('狼队网页先显示私聊输入，换窗后保留聊天并显示刀票，�
 });
 
 it('狼聊网页随快照更新八条预览，向前翻页再合并较早消息', async () => {
-  const entries = Array.from({ length: 10 }, (_, index) => ({ index, seatNo: 1, name: '小鲸', text: `消息 ${index}` }));
+  const entries = Array.from({ length: 11 }, (_, index) => ({ index, seatNo: 1, name: '小鲸', text: `消息 ${index}` }));
   const fetcher = vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[1]] } }))
     .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[0]] } }));
@@ -156,14 +156,21 @@ it('狼聊网页随快照更新八条预览，向前翻页再合并较早消息'
     expect(state.wolfChat.value).toEqual(entries.slice(1, 9));
     expect(state.wolfChatBefore.value).toBe(0);
     expect(await game.html(props)).toContain('查看更早的狼聊');
-    props.view.priv.wolfChat = entries.slice(2);
+    props.view.priv.wolfChat = entries.slice(2, 10);
     expect(state.wolfChatBefore.value).toBe(1);
     await state.loadWolfChat();
-    expect(state.wolfChat.value).toEqual(entries.slice(1));
+    expect(state.wolfChat.value).toEqual(entries.slice(1, 10));
     expect(state.wolfChatBefore.value).toBe(0);
     await state.loadWolfChat();
+    expect(state.wolfChat.value).toEqual(entries.slice(0, 10));
+    expect(state.wolfChatBefore.value).toBeNull();
+    props.view.priv.wolfChat = entries.slice(3);
     expect(state.wolfChat.value).toEqual(entries);
     expect(state.wolfChatBefore.value).toBeNull();
+    props.view.table.day = 3;
+    const newNight = [{ ...entries[0], text: '新的一夜' }];
+    props.view.priv.wolfChat = newNight;
+    expect(state.wolfChat.value).toEqual(newNight);
     expect(fetcher.mock.calls.map(([request]) => {
       const { searchParams, pathname } = new URL(String(request), 'http://parlor.test');
       return {

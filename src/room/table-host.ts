@@ -359,6 +359,17 @@ export class TableHost {
     return null;
   }
 
+  currentWolfChat(tableId: string, seatId: string, windowId: string, now: number): { deadline: number; text: string } | null {
+    const table = this.tables.get(tableId);
+    if (table?.game !== 'werewolf' || table.engine.status !== 'playing' || table.frozen) return null;
+    const view = table.engine.view(seatId) as TablePrivateSummary | null;
+    const deadline = view?.deadline;
+    if (view?.myMove !== 'wolf_chat' || view.wolfNightAction !== 'chat' || view.windowId !== windowId
+      || typeof deadline !== 'number' || now >= deadline) return null;
+    const text = table.engine.privateText(seatId, now);
+    return text ? { deadline, text } : null;
+  }
+
   // —— 开桌 / 坐下 / 开始 / 动作 / 收桌 ——
 
   /** 只接受已认证席位的自报能力，串行提交副本；查看/重连不延长等人期限。 */
