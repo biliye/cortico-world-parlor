@@ -405,21 +405,21 @@ const seerInspections = computed(() => (priv.value?.role === 'seer' ? (priv.valu
 const wolfChatScope = computed(() => isNight.value && priv.value?.role === 'wolf' && priv.value.alive !== false
   ? JSON.stringify([props.view.me.id, tableIdValue(), table.value.day]) : '');
 const latestWolfChat = computed(() => wolfChatScope.value ? priv.value?.wolfChat ?? [] : []);
-const wolfChatByIndex = reactive(new Map<number, WWolfChat>());
+const olderWolfChat = reactive(new Map<number, WWolfChat>());
 const loadingWolfChat = ref(false);
-watch(wolfChatScope, () => { wolfChatByIndex.clear(); loadingWolfChat.value = false; }, { flush: 'sync' });
-watch([wolfChatScope, latestWolfChat], () => {
+watch(wolfChatScope, () => { olderWolfChat.clear(); loadingWolfChat.value = false; }, { flush: 'sync' });
+const wolfChat = computed(() => {
+  if (!olderWolfChat.size) return latestWolfChat.value;
+  const byIndex = new Map(olderWolfChat);
   for (const entry of latestWolfChat.value) {
-    if (entry.index !== undefined) wolfChatByIndex.set(entry.index, entry);
+    if (entry.index !== undefined) byIndex.set(entry.index, entry);
   }
-}, { immediate: true });
-const wolfChat = computed(() => wolfChatByIndex.size
-  ? [...wolfChatByIndex.entries()].sort(([left], [right]) => left - right).map(([, entry]) => entry)
-  : latestWolfChat.value);
+  return [...byIndex.entries()].sort(([left], [right]) => left - right).map(([, entry]) => entry);
+});
 const wolfChatBefore = computed(() => {
-  const end = latestWolfChat.value.at(-1)?.index ?? 0;
-  for (let index = end - 1; index >= 0; index--) {
-    if (!wolfChatByIndex.has(index)) return index;
+  const start = latestWolfChat.value[0]?.index ?? 0;
+  for (let index = start - 1; index >= 0; index--) {
+    if (!olderWolfChat.has(index)) return index;
   }
   return null;
 });
@@ -437,7 +437,7 @@ async function loadWolfChat(): Promise<void> {
     const { log } = await api<{ log: { wolfChats: WWolfChat[] } }>('/v1/table-log?' + query);
     if (scope === wolfChatScope.value) {
       for (const entry of log.wolfChats) {
-        if (entry.index !== undefined) wolfChatByIndex.set(entry.index, entry);
+        if (entry.index !== undefined) olderWolfChat.set(entry.index, entry);
       }
     }
   } catch (error) {

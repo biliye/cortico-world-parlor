@@ -476,7 +476,7 @@ describe('狼人杀引擎', () => {
     const restored = makeRig(11, 1, false, 12);
     restored.table.restoreState(JSON.parse(JSON.stringify(rig.table.exportState())));
     rig.table = restored.table;
-    expect(() => act(rig, wolf, { move: 'wolf_chat', text: '同一时间重发' })).toThrow(/间隔一秒/);
+    expect(() => act(rig, wolf, { move: 'wolf_chat', text: '同一时间重发' })).toThrow(/未发送/);
     rig.clock.now = rig.table.nextWakeAt()!;
     const peers = wolves.filter(id => id !== wolf && view(rig, id).kind === 'pet');
     expect(rig.table.tick(rig.clock.now)?.views).toEqual(peers);
@@ -490,9 +490,6 @@ describe('狼人杀引擎', () => {
     const logQuery = { wolfChat: true, day: 1, cursor: 'wolfChats:3', limit: 2 };
     expect(rig.table.tableLog(logQuery, { seatId: mate, onTable: true })).toMatchObject({
       wolfChats: [{ text: '夜聊 2' }, { text: '夜聊 3' }], nextCursor: 'wolfChats:1',
-    });
-    expect(rig.table.tableLog({ wolfChat: true, day: 2 }, { seatId: mate, onTable: true })).toMatchObject({
-      wolfChats: [], hasMore: false,
     });
     expect(() => rig.table.tableLog(logQuery, { seatId: seer, onTable: true })).toThrow(/存活狼人/);
     expect(rig.table.nextWakeAt()).toBe(chat.deadline);
@@ -508,6 +505,14 @@ describe('狼人杀引擎', () => {
     expect(() => rig.table.act(guard, { move: 'guard', windowId: guardWindow }, rig.clock.now)).not.toThrow();
     expect((rig.table.public() as AnyView).deadline).toBe(originalDeadline);
     expect(rig.steps.at(-1)?.views).toEqual(wolves);
+    advance(rig, T / 2);
+    runNightB(rig);
+    runSpeeches(rig, () => '');
+    runVote(rig, {});
+    expect(view(rig, mate)).toMatchObject({ day: 2, phase: 'night' });
+    expect(rig.table.tableLog({ wolfChat: true, day: 1 }, { seatId: mate, onTable: true })).toMatchObject({
+      wolfChats: [], hasMore: false,
+    });
   });
 
   it('自刀和投狼队友能锁定同一个刀口，女巫可救，最后一狼自刀后好人胜利', () => {

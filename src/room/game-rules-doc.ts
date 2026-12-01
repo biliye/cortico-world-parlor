@@ -143,7 +143,7 @@ export const RULE_PAGES: readonly RulePage[] = [
       {
         title: '一夜怎么走',
         items: [
-          `前半段 ${sec(DEFAULT_DURATIONS.nightMs)}：狼队先私聊 ${sec(DEFAULT_DURATIONS.wolfChatMs)}，随后有 ${sec(DEFAULT_DURATIONS.nightMs - DEFAULT_DURATIONS.wolfChatMs)}提交刀票。预言家和守卫可在整个前半段行动。`,
+          `前半段 ${sec(DEFAULT_DURATIONS.nightMs)}：狼队先私聊 ${sec(DEFAULT_DURATIONS.wolfChatMs)}，随后在 ${sec(DEFAULT_DURATIONS.nightMs - DEFAULT_DURATIONS.wolfChatMs)}内交刀票。预言家和守卫可在整个前半段行动。`,
           '刀票取唯一最高票；平票或没有有效票就是空刀。狼人可以刀自己，也可以刀队友。',
           '刀口锁定后女巫用药：解药只抵消狼刀，毒药直接带走。',
           '守护挡狼刀、不挡毒药；同一个人既被守又被救时，狼刀仍然生效。',

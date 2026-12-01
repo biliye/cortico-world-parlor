@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { gameById } from '../src/room/games/registry.ts';
 import { WEREWOLF_MIN_CLIENT } from '../src/room/games/werewolf-table.ts';
 import { ParlorClient, PARLOR_CLIENT_VERSION } from '../src/room/client.ts';
+import type { RoomEvent } from '../src/room/protocol.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 
 const CHILD = 'coo-parenttest1';
@@ -335,7 +336,11 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
     };
     const rapid = await act(app, wolfTokens[0], secondBody);
     expect(rapid.status).toBe(429);
-    clock.now += 1_000;
+    expect(rapid.headers.get('retry-after')).toBe('1');
+    expect(rapid.body).toMatchObject({ code: 'rate_limited', error: '这条狼聊未发送。请等一秒后重发' });
+    clock.now += 999;
+    expect((await act(app, wolfTokens[0], secondBody)).status).toBe(429);
+    clock.now += 1;
     const second = await act(app, wolfTokens[0], secondBody);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect((await act(app, wolfTokens[0], secondBody)).body).toEqual(second.body);
@@ -354,17 +359,38 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
     expect((older.body.log as { wolfChats: Array<{ text: string }> }).wolfChats.map(entry => entry.text)).toEqual([CODE, secondCode]);
 
     const mate = wolfTokens.find(token => token !== playerToken && token !== wolfTokens[0])!;
-    const reminders = async () => {
+    const wolfTurns = async () => {
       const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', mate);
-      return (history.body.events as Array<{ type: string; data?: { decision?: boolean; table?: { wolfChat?: unknown[]; myMove?: string } } }>)
-        .filter(event => event.type === 'parlor.table.turn' && event.data?.decision !== false
-          && event.data?.table?.myMove === 'wolf_chat' && event.data.table.wolfChat?.length);
+      return (history.body.events as RoomEvent[])
+        .filter(event => event.type === 'parlor.table.turn' && event.data?.decision !== false);
     };
-    await until(async () => (await reminders()).length === 1);
+    const moveOf = (event: RoomEvent) => (event.data?.table as { myMove?: string } | undefined)?.myMove;
+    const chatTurns = async () => (await wolfTurns()).filter(event => moveOf(event) === 'wolf_chat');
+    await until(async () => (await chatTurns()).length === 2);
+    const chats = await chatTurns();
+    const replayTurns = async (turns: RoomEvent[]): Promise<RoomEvent[]> => {
+      const controller = new AbortController();
+      const wanted = new Set(turns.map(event => event.seq));
+      const replayed: RoomEvent[] = [];
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]);
+      await client.stream(mate, turns[0].seq - 1, (event) => {
+        if (wanted.delete(event.seq)) replayed.push(event);
+        if (!wanted.size) controller.abort();
+      }, signal, 'lobby').catch((error: unknown) => { if (!controller.signal.aborted) throw error; });
+      return replayed;
+    };
+    expect(await replayTurns(chats)).toEqual(chats);
+
     clock.now = chatOpenedAt + 30_000;
     await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
     expect(await wolfActions()).toEqual(['wolf_kill']);
-    expect(await reminders()).toHaveLength(1);
+    expect(await chatTurns()).toEqual(chats);
+    const voteTurn = (await wolfTurns()).find(event => moveOf(event) === 'wolf_kill')!;
+    expect(voteTurn).toBeDefined();
+    expect(await replayTurns([...chats, voteTurn])).toEqual([
+      ...chats.map(event => ({ ...event, data: { ...event.data, decision: false } })),
+      voteTurn,
+    ]);
     const voteWindow = (await privOf(wolfTokens[0]))!.windowId;
     expect(voteWindow).not.toBe(wolfPriv!.windowId);
     const staleChat = await act(app, wolfTokens[0], { ...secondBody, requestId: 'b1-expired-chat' });

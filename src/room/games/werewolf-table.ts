@@ -449,7 +449,7 @@ export class WerewolfTable implements TableEngine {
           if (chatUntil !== undefined) {
             const lastAt = night.wolfChatLastAt.get(seat.seatNo);
             if (lastAt !== undefined && now - lastAt < this.durations.wolfChatGapMs) {
-              throw new WerewolfError('rate_limited', '狼聊发得太快了，请间隔一秒再发');
+              throw new WerewolfError('rate_limited', '这条狼聊未发送。请等一秒后重发');
             }
             night.wolfChatLastAt.set(seat.seatNo, now);
             const due = now + Math.min(5_000, Math.max(1, Math.floor(this.durations.wolfChatMs / 6)));

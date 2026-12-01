@@ -222,7 +222,17 @@ export class SseHub {
 
   private writeEvent(room: string, client: SseClient, event: RoomEvent, replay = false): boolean {
     const turn = event.type === 'parlor.table.turn';
-    const payload = client.compactTableEvents && turn ? { seq: event.seq, type: event.type } : event;
+    let payload: RoomEvent | Pick<RoomEvent, 'seq' | 'type'> = event;
+    if (turn && client.compactTableEvents) {
+      payload = { seq: event.seq, type: event.type };
+    } else if (turn && event.data?.decision !== false) {
+      const table = event.data?.table as Record<string, unknown> | undefined;
+      // 补发仍保留原始记录和序号，但旧狼聊的截止已过，Coo 只刷新桌面。
+      if (table?.game === 'werewolf' && table.wolfNightAction === 'chat'
+        && typeof table.deadline === 'number' && table.deadline <= this.now()) {
+        payload = { ...event, data: { ...event.data, decision: false } };
+      }
+    }
     const ready = this.writeFrame(client, `data: ${JSON.stringify(payload)}\n\n`, replay, turn);
     client.since = event.seq; // write(false) has accepted this event into the bounded buffer
     if (!ready) {

@@ -8,6 +8,7 @@
  * 少写一层 assets 的 /play/assets/werewolf/... 会落在 src/web/werewolf/ 上，404。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reactive } from 'vue';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -134,23 +135,28 @@ it('狼队网页先显示私聊输入，换窗后保留聊天并显示刀票，�
   expect(await render(villager)).not.toContain('等同伴商量');
 });
 
-it('狼聊网页向前翻页时保留已显示的消息，并按原顺序合并', async () => {
+it('狼聊网页随快照更新八条预览，向前翻页再合并较早消息', async () => {
   const entries = Array.from({ length: 10 }, (_, index) => ({ index, seatNo: 1, name: '小鲸', text: `消息 ${index}` }));
   const fetcher = vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[1]] } }))
     .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[0]] } }));
   const game = gameComponent('WerewolfGame.vue');
   const props = {
-    view: {
+    view: reactive({
       table: { tableId: 't-wolf', status: 'playing', phase: 'night', day: 2 },
-      priv: { role: 'wolf', alive: true, wolfChat: entries.slice(2) },
+      priv: { role: 'wolf', alive: true, wolfChat: entries.slice(0, 8) },
       me: { id: 's1', name: '小鲸' }, seats: [], names: new Map(), classes: new Map(), online: [], recent: [],
-    },
+    }),
     ctx: { toast: vi.fn(), serverNow: () => 0 },
   };
   const { state, stop } = game.logic(props);
   try {
+    expect(state.wolfChatBefore.value).toBeNull();
+    props.view.priv.wolfChat = entries.slice(1, 9);
+    expect(state.wolfChat.value).toEqual(entries.slice(1, 9));
+    expect(state.wolfChatBefore.value).toBe(0);
     expect(await game.html(props)).toContain('查看更早的狼聊');
+    props.view.priv.wolfChat = entries.slice(2);
     expect(state.wolfChatBefore.value).toBe(1);
     await state.loadWolfChat();
     expect(state.wolfChat.value).toEqual(entries.slice(1));
