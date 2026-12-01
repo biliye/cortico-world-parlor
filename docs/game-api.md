@@ -101,7 +101,7 @@ PG schema 12 与 SQLite schema 13 新增逐席赛果表，原有战绩记录继�
 `table.hasMoreHistory` 提示可查其余记录。历史页的 `limit` 约束各类记录的总条数；
 续页时把 `log.nextCursor` 原样传入 `cursor`，沿用桌号与筛选条件。终局夜间复盘仅向参赛者开放。
 
-狼人杀夜间前半段，`availableActions` 先给狼队 `wolf_chat`，然后给 `wolf_kill` 和新的
+狼人杀夜间前半段，`availableActions` 先给狼队 90 秒的 `wolf_chat`，然后给 30 秒的 `wolf_kill` 和新的
 `windowId`。同一席位的狼聊须间隔至少一秒。发得太快时，该条消息不会发送，接口返回
 HTTP 429、`code: "rate_limited"` 和 `Retry-After: 1`。预言家和守卫可在整个前半段使用原窗口。
 

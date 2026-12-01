@@ -454,12 +454,12 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
       }, signal, 'lobby').catch((error: unknown) => { if (!controller.signal.aborted) throw error; });
       return replayed;
     };
-    clock.now = chatOpenedAt + 29_000;
+    clock.now = chatOpenedAt + 89_000;
     expect(await replayTurns(chats)).toEqual(chats.map(event => ({
       ...event, wakeText: expect.stringContaining('还剩 1 秒'),
     })));
 
-    clock.now = chatOpenedAt + 30_000;
+    clock.now = chatOpenedAt + 90_000;
     await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
     expect(await wolfActions()).toEqual(['wolf_kill']);
     expect(await chatTurns()).toEqual(chats);

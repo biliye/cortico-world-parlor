@@ -128,8 +128,9 @@ interface WorkingNight {
 
 export interface Durations {
   revealMs: number;
-  nightMs: number;
   wolfChatMs: number;
+  wolfVoteMs: number;
+  witchMs: number;
   wolfChatGapMs: number;
   humanSpeechMs: number;
   cooSpeechMs: number;
@@ -141,8 +142,9 @@ export interface Durations {
 /** 正式时长：对外页的规则页直接引用这一份，改这里就两边一起改。 */
 export const DEFAULT_DURATIONS: Durations = {
   revealMs: 15_000,
-  nightMs: 60_000,
-  wolfChatMs: 30_000,
+  wolfChatMs: 90_000,
+  wolfVoteMs: 30_000,
+  witchMs: 60_000,
   wolfChatGapMs: 1_000,
   humanSpeechMs: 180_000,
   cooSpeechMs: 60_000,
@@ -151,18 +153,22 @@ export const DEFAULT_DURATIONS: Durations = {
   shootMs: 60_000,
 };
 
-/** 测试把 turnMs 当基准单位：比例不变、整体缩短。 */
-const scaledDurations = (base: number): Durations => ({
-  revealMs: base,
-  nightMs: base,
-  wolfChatMs: Math.max(1, Math.floor(base / 2)),
-  wolfChatGapMs: Math.max(1, Math.round(base * DEFAULT_DURATIONS.wolfChatGapMs / DEFAULT_DURATIONS.nightMs)),
-  humanSpeechMs: base * 3,
-  cooSpeechMs: base,
-  readMs: Math.max(1, Math.round(base / 3)),
-  voteMs: base,
-  shootMs: base,
-});
+/** 测试以 turnMs 为基准，夜间前半段内平分狼聊和刀票。 */
+const scaledDurations = (base: number): Durations => {
+  const wolfChatMs = Math.max(1, Math.floor(base / 2));
+  return {
+    revealMs: base,
+    wolfChatMs,
+    wolfVoteMs: base - wolfChatMs,
+    witchMs: base,
+    wolfChatGapMs: Math.max(1, Math.round(base * DEFAULT_DURATIONS.wolfChatGapMs / DEFAULT_DURATIONS.witchMs)),
+    humanSpeechMs: base * 3,
+    cooSpeechMs: base,
+    readMs: Math.max(1, Math.round(base / 3)),
+    voteMs: base,
+    shootMs: base,
+  };
+};
 
 const SPEECH_LIMIT = 300;
 const WOLF_CHAT_LIMIT = 150;
@@ -940,7 +946,7 @@ export class WerewolfTable implements TableEngine {
     this.phase = {
       kind: 'night', half: 'a', queue: [], index: 0, stage: 'act',
       wolfChatUntil: now + this.durations.wolfChatMs,
-      deadline: now + this.durations.nightMs, readUntil: 0,
+      deadline: now + this.durations.wolfChatMs + this.durations.wolfVoteMs, readUntil: 0,
       windowId: this.nextWindowId(),
     };
     events.push({
@@ -1113,7 +1119,7 @@ export class WerewolfTable implements TableEngine {
       half: 'b',
       wolfChatUntil: undefined,
       wolfVoteWindowId: undefined,
-      deadline: now + this.durations.nightMs,
+      deadline: now + this.durations.witchMs,
       windowId: this.nextWindowId(),
     };
     const witch = this.aliveSeats().find((seat) => seat.role === 'witch');
@@ -1159,7 +1165,7 @@ export class WerewolfTable implements TableEngine {
     const chatUntil = this.phase.wolfChatUntil;
     if (this.phase.half === 'a' && chatUntil !== undefined && !this.phase.wolfVoteWindowId) {
       this.phase.wolfChatUntil = shift(chatUntil);
-      this.phase.deadline = this.phase.wolfChatUntil + (this.durations.nightMs - this.durations.wolfChatMs);
+      this.phase.deadline = this.phase.wolfChatUntil + this.durations.wolfVoteMs;
       for (const [seatNo, at] of this.night!.wolfChatReminders) {
         if (at !== null) this.night!.wolfChatReminders.set(seatNo, at + downtimeMs);
       }
@@ -1330,8 +1336,8 @@ export class WerewolfTable implements TableEngine {
     const phase = this.phase;
     if (this.status !== 'playing') return undefined;
     // 夜晚对外只有「第 N 夜」一个截止 = 天亮时刻。A 段进行中天亮还没开始计时，
-    // 但它是固定时长，所以公开截止 = A 段截止 + 一个夜长。
-    if (phase.kind === 'night') return phase.half === 'b' ? phase.deadline : phase.deadline + this.durations.nightMs;
+    // 但它是固定时长，所以公开截止 = A 段截止 + 女巫窗口时长。
+    if (phase.kind === 'night') return phase.half === 'b' ? phase.deadline : phase.deadline + this.durations.witchMs;
     if (phase.kind === 'speech') return phase.stage === 'speak' ? phase.deadline : phase.readUntil;
     if (phase.kind === 'vote' || phase.kind === 'shoot') return phase.deadline;
     if (phase.kind === 'reveal') return phase.deadline;

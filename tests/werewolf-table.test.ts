@@ -1255,7 +1255,7 @@ describe('狼人杀·真实时长(A2:不传 turnMs 用正式默认)', () => {
     return { table, clock, ids: Array.from({ length: 9 }, (_, i) => `s${i + 1}`), steps: [], events: [] };
   };
 
-  it('开局 15 秒，夜 A 行动者 60 秒、对外 120 秒，夜 B 60 秒，真人发言 180 秒、Coo 60 秒、阅读 20 秒，投票和开枪各 60 秒', () => {
+  it('开局 15 秒，狼聊 90 秒后交刀票 30 秒，女巫 60 秒，真人发言 180 秒、Coo 60 秒、阅读 20 秒，投票和开枪各 60 秒', () => {
     // —— 主线:空刀平安夜,一路量到投票 ——
     const rig = makeRealRig(5);
     collect(rig, rig.table.start('s1', rig.clock.now));
@@ -1265,11 +1265,13 @@ describe('狼人杀·真实时长(A2:不传 turnMs 用正式默认)', () => {
     expect(view(rig, 's1').phase).toBe('night');
     const wolf = rig.ids.find((id) => roleOf(rig, id) === 'wolf')!;
     const ordinary = rig.ids.find((id) => roleOf(rig, id) === 'villager')!;
-    // 夜 A:行动者看 A 段截止,普通人看天亮(= A 段截止 + 一个夜长)。
-    expect(view(rig, wolf).deadline).toBe(rig.clock.now + 30000);
-    expect(view(rig, idWithRole(rig, 'seer')).deadline).toBe(rig.clock.now + 60000);
-    expect(view(rig, ordinary).deadline).toBe(rig.clock.now + 120000);
-    expect((rig.table.public() as AnyView).deadline).toBe(rig.clock.now + 120000);
+    // 狼人看狼聊截止，预言家看前半段截止，普通玩家看天亮。
+    expect(view(rig, wolf).deadline).toBe(rig.clock.now + 90_000);
+    expect(view(rig, idWithRole(rig, 'seer')).deadline).toBe(rig.clock.now + 120_000);
+    expect(view(rig, ordinary).deadline).toBe(rig.clock.now + 180_000);
+    expect((rig.table.public() as AnyView).deadline).toBe(rig.clock.now + 180_000);
+    advance(rig, 89_999);
+    collect(rig, act(rig, wolf, { move: 'wolf_chat', text: '最后一句' }));
     openWolfVote(rig, wolf);
     expect(view(rig, wolf).deadline).toBe(rig.clock.now + 30000);
     rig.clock.now += 30000;
@@ -1317,7 +1319,7 @@ describe('狼人杀·真实时长(A2:不传 turnMs 用正式默认)', () => {
     for (const w of rig2.ids.filter((id) => roleOf(rig2, id) === 'wolf')) {
       collect(rig2, act(rig2, w, { move: 'wolf_kill', target: seatNo(hunter) }));
     }
-    rig2.clock.now += 60000;
+    rig2.clock.now += 30_000;
     collect(rig2, rig2.table.tick(rig2.clock.now));
     const witch2 = idWithRole(rig2, 'witch');
     collect(rig2, act(rig2, witch2, { move: 'witch', choice: 'none' }));
