@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../src/definition.ts';
+import { LocalHistory } from '../src/local-history.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import type { RoomEvent, RoomSnapshot, WakeTier } from '../src/room/protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
@@ -260,6 +261,24 @@ describe('World 桌聊合并与决策提醒', () => {
     });
     expect(messages()).toHaveLength(1);
     expect(messages()[0].text).toContain('轮到你投票');
+  });
+
+  it('狼聊唤醒使用实时文案，本机归档保存原事件正文', async () => {
+    await start();
+    await enterTable();
+    const append = vi.spyOn(LocalHistory.prototype, 'append');
+    const archiveText = '开狼聊，还剩 30 秒。';
+    const wakeText = '狼聊还剩 1 秒。队友刚发了消息。';
+    emit(archiveText, {
+      from: 'system', type: 'parlor.table.turn', scope: { kind: 'seat', seatId: 'mine' },
+      data: { tableId: 't1', table: { game: 'werewolf', wolfNightAction: 'chat' } }, wakeText,
+    });
+    expect(messages().map(event => event.text)).toEqual([wakeText]);
+    const history = append.mock.contexts[0] as LocalHistory;
+    expect(history.query().messages.find(message => message.id.endsWith(`:${seq}`))).toMatchObject({
+      text: archiveText,
+      private: true,
+    });
   });
 
   it('普通桌聊不消耗客厅闲聊额度', async () => {

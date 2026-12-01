@@ -105,6 +105,9 @@ PG schema 12 与 SQLite schema 13 新增逐席赛果表，原有战绩记录继�
 `windowId`。同一席位的狼聊须间隔至少一秒。发得太快时，该条消息不会发送，接口返回
 HTTP 429、`code: "rate_limited"` 和 `Retry-After: 1`。预言家和守卫可在整个前半段使用原窗口。
 
+SSE 的狼聊行动提醒可附 `wakeText`，用于显示投递时的倒计时和当前提示。归档继续保存
+事件的 `text` 和原始快照。若收到 `data.decision: false`，该事件只用于同步桌面。
+
 狼队的私视图保留最近八条消息。局中只有存活狼人能查当前夜的狼聊。请求 `history` 时带
 `wolfChat: true`，`day` 可省略或填当前夜，查其他夜晚会返回空列表。要查较早的消息，
 用私视图的 `wolfChatBefore` 作为 `cursor`。终局复盘可带 `review: true` 按 `day` 查询，

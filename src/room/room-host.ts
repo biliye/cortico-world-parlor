@@ -766,8 +766,8 @@ export class RoomHost {
     return this.tableHost.private(seatId);
   }
 
-  currentWolfChat(tableId: string, seatId: string, windowId: string, now: number) {
-    return this.tableHost.currentWolfChat(tableId, seatId, windowId, now);
+  currentWolfChatWakeText(tableId: string, seatId: string, windowId: string, now: number) {
+    return this.tableHost.currentWolfChatWakeText(tableId, seatId, windowId, now);
   }
 
   /** 被移出客厅的人：牌局里改成托管（结算仍归他）。 */

@@ -1476,7 +1476,10 @@ export class ParlorWorld implements World {
   }
 
   private render(events: RoomEvent[]): string {
-    return renderRoomEvents(events, this.ctx.cfg.recruitNotice);
+    const notifications = events.map(event => event.type === 'parlor.table.turn' && typeof event.wakeText === 'string'
+      ? { ...event, text: event.wakeText }
+      : event);
+    return renderRoomEvents(notifications, this.ctx.cfg.recruitNotice);
   }
 
   private async reconcileTier(): Promise<void> {

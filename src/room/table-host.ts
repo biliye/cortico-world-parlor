@@ -359,15 +359,14 @@ export class TableHost {
     return null;
   }
 
-  currentWolfChat(tableId: string, seatId: string, windowId: string, now: number): { deadline: number; text: string } | null {
+  currentWolfChatWakeText(tableId: string, seatId: string, windowId: string, now: number): string | null {
     const table = this.tables.get(tableId);
     if (table?.game !== 'werewolf' || table.engine.status !== 'playing' || table.frozen) return null;
     const view = table.engine.view(seatId) as TablePrivateSummary | null;
     const deadline = view?.deadline;
     if (view?.myMove !== 'wolf_chat' || view.wolfNightAction !== 'chat' || view.windowId !== windowId
       || typeof deadline !== 'number' || now >= deadline) return null;
-    const text = table.engine.privateText(seatId, now);
-    return text ? { deadline, text } : null;
+    return table.engine.privateText(seatId, now);
   }
 
   // —— 开桌 / 坐下 / 开始 / 动作 / 收桌 ——

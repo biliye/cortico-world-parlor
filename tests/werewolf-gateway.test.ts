@@ -109,6 +109,11 @@ it('短停机续局后，原截止已过的狼聊提醒仍用当前截止唤醒'
   expect(alert).toBeDefined();
 
   clock.now = before.deadline - 10_000;
+  const mateIndex = views.findIndex((view, index) => index !== wolfIndex && view.myMove === 'wolf_chat');
+  const lateChat = '队友在开窗后才发的消息';
+  expect((await act(app, tokens[mateIndex], {
+    type: 'werewolf_action', windowId: views[mateIndex].windowId, move: 'wolf_chat', text: lateChat, requestId: 'resume-mate',
+  })).status).toBe(200);
   await app.close();
   clock.now = before.deadline + 5_000;
   const resumed = await boot();
@@ -123,12 +128,10 @@ it('短停机续局后，原截止已过的狼聊提醒仍用当前截止唤醒'
     replayed = event;
     stop.abort();
   }, signal, 'lobby').catch((error: unknown) => { if (!stop.signal.aborted) throw error; });
-  expect(replayed).toMatchObject({
-    seq: alert.seq,
-    data: { table: { windowId: before.windowId, deadline: after.deadline } },
-  });
-  expect(replayed?.data?.decision).not.toBe(false);
-  expect(replayed?.text).toContain('还剩 10 秒');
+  expect(replayed).toEqual({ ...alert, wakeText: expect.stringContaining('还剩 10 秒') });
+  expect(replayed?.wakeText).toContain(lateChat);
+  expect(replayed?.text).not.toContain(lateChat);
+  expect(replayed?.data?.table).toMatchObject({ windowId: before.windowId, deadline: before.deadline, wolfChat: [] });
   expect((await act(resumed, wolf, {
     type: 'werewolf_action', windowId: before.windowId, move: 'wolf_chat', text: '续局了', requestId: 'resume-chat',
   })).status).toBe(200);
@@ -451,7 +454,10 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
       }, signal, 'lobby').catch((error: unknown) => { if (!controller.signal.aborted) throw error; });
       return replayed;
     };
-    expect(await replayTurns(chats)).toEqual(chats);
+    clock.now = chatOpenedAt + 29_000;
+    expect(await replayTurns(chats)).toEqual(chats.map(event => ({
+      ...event, wakeText: expect.stringContaining('还剩 1 秒'),
+    })));
 
     clock.now = chatOpenedAt + 30_000;
     await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');

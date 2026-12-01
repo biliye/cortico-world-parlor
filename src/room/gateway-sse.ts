@@ -230,17 +230,14 @@ export class SseHub {
     } else if (turn && event.data?.decision !== false) {
       const table = event.data?.table as Record<string, unknown> | undefined;
       const tableId = event.data?.tableId;
-      // 续局会保留窗口号并延后截止。用当前窗口判断，补发仍保留原事件序号。
+      // 用投递时的窗口和时钟生成唤醒文案，归档仍读取原事件。
       if (table?.game === 'werewolf' && table.wolfNightAction === 'chat'
         && typeof tableId === 'string' && typeof table.windowId === 'string') {
-        const current = client.host.currentWolfChat(tableId, client.seatId, table.windowId, this.now());
-        if (!current) {
+        const wakeText = client.host.currentWolfChatWakeText(tableId, client.seatId, table.windowId, this.now());
+        if (wakeText === null) {
           payload = { ...event, data: { ...event.data, decision: false } };
-        } else if (current.deadline !== table.deadline) {
-          payload = {
-            ...event, text: current.text,
-            data: { ...event.data, table: { ...table, deadline: current.deadline } },
-          };
+        } else if (wakeText !== event.text) {
+          payload = { ...event, wakeText };
         }
       }
     }
