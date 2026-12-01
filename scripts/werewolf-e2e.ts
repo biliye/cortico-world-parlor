@@ -1,18 +1,16 @@
 #!/usr/bin/env node
 /**
- * 狼人杀 HTTP 级端到端：真起网关子进程（独立临时库），九席打完整局。
+ * 狼人杀旧版 SQLite 端到端脚本。当前网关使用 PostgreSQL，已拒绝本脚本传入的 `--db`。
  *
- * 覆盖（设计稿批次1的「独立临时数据跑通完整九席局」+ 恢复在真进程上的验证）：
+ * 当前的狼人杀网关验收在包根目录运行：
+ *   pnpm test:pg tests/werewolf-gateway.test.ts
+ * 该测试使用隔离 PostgreSQL，覆盖狼聊和刀票时限、断线重连和续局。
+ *
+ * 本脚本原有场景：
  *   fast        1 真人 + 8 Coo：旧客户端开局点名拒绝 → 全员开局 → 中途旁路封堵与
  *               requestId 幂等 → 打到终局 → 历史恰好一条 end、身份揭牌、table-log 路由。
  *   restart     打到第 1 夜杀掉网关进程 → 原库重启 → 截止平移（rearm）→ 续打到终局。
  *   humans2     2 真人 + 7 Coo 完整一局，途中挂一条 SSE 流核对事件真在推。
- *
- * 用法（包根目录）：
- *   node --experimental-strip-types scripts/werewolf-e2e.ts [--turn-ms 300] [--scenarios fast,restart,humans2] [--keep]
- *
- * --turn-ms 是牌桌时限基准（毫秒），默认 300ms。夜间前半段按 3:1 分配，
- * 默认值对应 225ms 狼聊和 75ms 刀票。
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

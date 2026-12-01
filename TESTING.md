@@ -14,6 +14,8 @@
 
 仍应跑与改动直接相关、未纳入五文件核心集的权限、信箱、迁移、身份或重连用例。**快测通过、核心PG通过都不能写成全量通过。** 新增测试默认只进入完整回归，确认无PG后再加入 `scripts/test-profiles.mjs` 的快测清单。
 
+狼人杀网关验收运行 `pnpm test:pg tests/werewolf-gateway.test.ts`。其中 300 毫秒基准用例验证 225 毫秒狼聊、75 毫秒刀票，以及随后进入白天发言。测试入口自动启动并清理隔离 PostgreSQL。
+
 ## 发布包装载检查
 
 修改 `package.json` 里的版本后运行 `pnpm sync:version`，同步客户端版本和网页资源版本。构建与 CI 会检查同步结果。
