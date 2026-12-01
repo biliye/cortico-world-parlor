@@ -469,7 +469,7 @@ describe('狼人杀引擎', () => {
     const originalDeadline = (rig.table.public() as AnyView).deadline;
     const seerWindow = view(rig, seer).windowId;
     const guardWindow = view(rig, guard).windowId;
-    expect(view(rig, guard).deadline - chat.deadline).toBe(T / 2);
+    expect(view(rig, guard).deadline - chat.deadline).toBe(T / 4);
     expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: chat.windowId, pending: false });
     expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/聊天结束后/);
     expect(act(rig, wolf, { move: 'wolf_chat', text: '夜聊 0' }).views).toEqual([]);
@@ -498,14 +498,14 @@ describe('狼人杀引擎', () => {
     const voteWindow = view(rig, wolf).windowId;
     expect(voteWindow).not.toBe(chat.windowId);
     expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: voteWindow, pending: true });
-    expect(view(rig, wolf)).toMatchObject({ myMove: 'wolf_kill', deadline: chat.deadline + T / 2 });
+    expect(view(rig, wolf)).toMatchObject({ myMove: 'wolf_kill', deadline: chat.deadline + T / 4 });
     expect(() => rig.table.act(wolf, { move: 'wolf_chat', windowId: voteWindow, text: '超时' }, rig.clock.now)).toThrow(/已结束/);
     expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/窗口已经结束/);
     expect(() => rig.table.act(seer, { move: 'inspect', windowId: seerWindow }, rig.clock.now)).not.toThrow();
     expect(() => rig.table.act(guard, { move: 'guard', windowId: guardWindow }, rig.clock.now)).not.toThrow();
     expect((rig.table.public() as AnyView).deadline).toBe(originalDeadline);
     expect(rig.steps.at(-1)?.views).toEqual(wolves);
-    advance(rig, T / 2);
+    advance(rig, T / 4);
     runNightB(rig);
     runSpeeches(rig, () => '');
     runVote(rig, {});
@@ -1717,7 +1717,7 @@ describe('狼人杀·引擎面与恢复(B4/D1/D2)', () => {
     const wolf = rig.ids.find((id) => roleOf(rig, id) === 'wolf')!;
     const base = rig.clock.now;
     const d0 = view(rig, wolf).deadline as number;
-    expect(d0 - base).toBe(T / 2);
+    expect(d0 - base).toBe(T * 3 / 4);
     rig.table.rearm(base, 100, 10);
     expect(view(rig, wolf).deadline as number).toBe(d0 + 100);
     rig.table.rearm(base, 50, 10);

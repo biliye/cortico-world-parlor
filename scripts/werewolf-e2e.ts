@@ -11,8 +11,8 @@
  * 用法（包根目录）：
  *   node --experimental-strip-types scripts/werewolf-e2e.ts [--turn-ms 300] [--scenarios fast,restart,humans2] [--keep]
  *
- * --turn-ms 是牌桌时限基准（毫秒）：各窗口按比例缩，300ms 一局几十秒。
- * 不带参数 = 正式时长（一局 20 分钟以上，只建议真实验证时用）。
+ * --turn-ms 是牌桌时限基准（毫秒），默认 300ms。夜间前半段按 3:1 分配，
+ * 默认值对应 225ms 狼聊和 75ms 刀票。
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

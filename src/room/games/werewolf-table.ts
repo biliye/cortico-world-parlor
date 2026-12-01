@@ -153,9 +153,10 @@ export const DEFAULT_DURATIONS: Durations = {
   shootMs: 60_000,
 };
 
-/** 测试以 turnMs 为基准，夜间前半段内平分狼聊和刀票。 */
+/** 测试以 turnMs 为基准，夜间前半段按正式时长的比例分配狼聊和刀票。 */
 const scaledDurations = (base: number): Durations => {
-  const wolfChatMs = Math.max(1, Math.floor(base / 2));
+  const defaultNightAMs = DEFAULT_DURATIONS.wolfChatMs + DEFAULT_DURATIONS.wolfVoteMs;
+  const wolfChatMs = Math.max(1, Math.floor(base * DEFAULT_DURATIONS.wolfChatMs / defaultNightAMs));
   return {
     revealMs: base,
     wolfChatMs,
