@@ -27,6 +27,7 @@ export interface WebPlayerRouteContext {
   checkLoginNameRate(name: string): void;
   checkCredentialRate(accountId: string): void;
   parentSession(req: IncomingMessage): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number }>;
+  desktopParent(req: IncomingMessage): Promise<ParentAccount>;
   ensurePlayerCoo(account: ParentAccount, requested?: string): Promise<{ cooId: string; secret: string; name: string }>;
   logoutWebPlayer(cookie: string): Promise<void>;
   guestRoom(): Promise<RoomRow>;
@@ -68,10 +69,16 @@ export async function serveWebPlayerRoute(
   res.setHeader('cache-control', 'no-store');
   if (method === 'POST') ctx.requireWebPost(req);
   const cookie = ctx.cookieOf(req, 'parlor_web');
-  if (path === 'credentials' && (method === 'GET' || method === 'POST')) {
-    const { account } = await ctx.parentSession(req);
+  const desktopCredentials = path === 'desktop/credentials';
+  if ((path === 'credentials' || desktopCredentials) && (method === 'GET' || method === 'POST')) {
+    const authorize = async () => desktopCredentials ? ctx.desktopParent(req) : (await ctx.parentSession(req)).account;
+    const account = await authorize();
     if (method === 'GET') {
       const loginName = await ctx.webPlayers.credentialName(account.id);
+      if (desktopCredentials) {
+        json(res, 200, { loginName, parentName: account.displayName });
+        return;
+      }
       const player = await ctx.coo.playerCooOf(account.id);
       json(res, 200, { loginName, suggestedName: (player && await ctx.coo.cooDisplayName(player)) || account.displayName });
       return;
@@ -80,7 +87,7 @@ export async function serveWebPlayerRoute(
     const body = await readJson(req);
     const loginName = await ctx.webPlayers.setCredentials(account.id, body, async () => {
       await ctx.db.prepare('SELECT id FROM accounts WHERE id=? FOR UPDATE').get(account.id);
-      const parent = (await ctx.parentSession(req)).account;
+      const parent = await authorize();
       const existing = await ctx.coo.playerCooOf(parent.id);
       if (existing) return existing;
       if (ctx.identityAuthority && ctx.identityAuthority !== 'self') {

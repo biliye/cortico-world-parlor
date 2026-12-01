@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { serverClock } from './clock.ts';
-import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
+import type { CooAccountDb, ParentAccount, ParentSession } from './coo-account-db.ts';
 import type { Db } from './db.ts';
 import { customSeatName, MAX_DISPLAY_NAME } from './display-name.ts';
 import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from './divination-protocol.ts';
@@ -12,10 +12,12 @@ import type { IdentityRegistry } from './global-identity.ts';
 import { HttpError, json, readJson } from './http.ts';
 import { LedgerDb } from './ledger-db.ts';
 import { MailDb } from './mail-db.ts';
+import { issueParentLoginCode, redeemParentLoginCode } from './parent-login-code.ts';
 import { personalHistory, type AccountHistoryQuery } from './personal-account.ts';
 import type { RoomEvent, Seat } from './protocol.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo, activeSeats, getRoom, renameSeat, resolveRoom, type RoomRow, type SeatRow } from './room-seat-db.ts';
+import type { WebPlayerDb } from './web-player-db.ts';
 
 function compactParentEvent(event: RoomEvent) {
   return {
@@ -27,16 +29,22 @@ function compactParentEvent(event: RoomEvent) {
 export interface ParentRouteContext {
   db: Db;
   coo: CooAccountDb;
+  webPlayers: WebPlayerDb;
   registry: IdentityRegistry;
   now: () => number;
   defaultRoomId: string;
   identityAuthority?: string;
   authorityUrl(): string;
+  audienceUrl(): string;
   cookieOf(req: IncomingMessage, name: string): string;
-  parentCookie(token: string): string;
+  parentCookie(token: string, expiresAt?: number): string;
   clearParentCookie(): string;
-  parentSession(req: IncomingMessage): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number }>;
+  parentSession(req: IncomingMessage): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number; webSessionHash?: string }>;
   checkParentKeyRate(req: IncomingMessage): void;
+  checkWebParentRate(accountId: string): void;
+  checkMobileCodeRate(req: IncomingMessage): void;
+  checkMobileIssueRate(accountId: string): void;
+  desktopParent(req: IncomingMessage): Promise<ParentAccount>;
   requireWebPost(req: IncomingMessage, options?: { allowSameOriginEmpty?: boolean }): void;
   ensureAccount(req: IncomingMessage, cooId: string, displayName?: string): Promise<{ account: ParentAccount; ownerKey?: string }>;
   ensurePlayerCoo(account: ParentAccount, requested?: string): Promise<{ cooId: string; secret: string; name: string }>;
@@ -112,6 +120,15 @@ async function parentRename(ctx: ParentRouteContext, account: ParentAccount, bod
     account: { id: renamed.id, cooId: renamed.cooId, displayName: renamed.displayName },
     seat,
   };
+}
+
+function parentSessionResponse(res: ServerResponse, ctx: ParentRouteContext, account: ParentAccount, session: ParentSession) {
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('set-cookie', ctx.parentCookie(session.token, session.expiresAt));
+  json(res, 200, {
+    account: { id: account.id, cooId: account.cooId, displayName: account.displayName },
+    expiresAt: session.expiresAt,
+  });
 }
 
 /** 家长只读视图跟孩子当前席位走，只显示家长需要的通知文案。 */
@@ -205,11 +222,64 @@ export async function serveParentRoute(
     if (!account) throw new HttpError(401, '这个家长链接不对，或已经失效了');
     const session = await ctx.coo.createSession(account.id);
     if (!session) throw new HttpError(403, '这个家长账户被停用了');
-    res.setHeader('set-cookie', ctx.parentCookie(session.token));
-    json(res, 200, {
-      account: { id: account.id, cooId: account.cooId, displayName: account.displayName },
-      expiresAt: session.expiresAt,
-    });
+    parentSessionResponse(res, ctx, account, session);
+    return true;
+  }
+
+  if (method === 'POST' && url.pathname === '/v1/parent/session/web') {
+    ctx.requireWebPost(req);
+    await readJson(req);
+    const web = await ctx.webPlayers.session(ctx.cookieOf(req, 'parlor_web'));
+    const account = web?.account_id ? await ctx.coo.byId(web.account_id) : undefined;
+    if (!web || !account || account.status !== 'active') throw new HttpError(401, '请先登录绑定了家长身份的会馆账号');
+    const token = ctx.cookieOf(req, 'parlor_parent');
+    const existing = token ? await ctx.coo.verifySession(token) : null;
+    // 保留同账号已有的独立家长登录；会馆派生的会话仅在来源相同时复用。
+    if (existing?.account.id === account.id && (!existing.webSessionHash || existing.webSessionHash === web.token_hash)) {
+      res.setHeader('cache-control', 'no-store');
+      json(res, 200, { account: { id: account.id, cooId: account.cooId, displayName: account.displayName }, expiresAt: existing.expiresAt });
+      return true;
+    }
+    ctx.checkWebParentRate(account.id);
+    const session = await ctx.coo.createSession(account.id, undefined, { tokenHash: web.token_hash, expiresAt: Number(web.expires_at) });
+    if (!session) throw new HttpError(401, '登录已失效，请重新登录会馆');
+    parentSessionResponse(res, ctx, account, session);
+    return true;
+  }
+
+  if (method === 'POST' && url.pathname === '/v1/parent/session/mobile') {
+    ctx.requireWebPost(req);
+    ctx.checkMobileCodeRate(req);
+    const { code } = await readJson(req);
+    const result = await redeemParentLoginCode(ctx.db, ctx.coo, code, ctx.now);
+    if (!result) throw new HttpError(401, '二维码已过期或已使用，请在电脑端重新生成');
+    parentSessionResponse(res, ctx, result.account, result.session);
+    return true;
+  }
+
+  if (method === 'POST' && url.pathname === '/v1/parent/desktop/login-code') {
+    ctx.requireWebPost(req);
+    await readJson(req);
+    const account = await ctx.desktopParent(req);
+    ctx.checkMobileIssueRate(account.id);
+    const link = new URL('/parent', ctx.audienceUrl());
+    if (link.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(link.hostname)) {
+      throw new HttpError(400, '手机扫码登录需要 HTTPS 网关');
+    }
+    const now = ctx.now();
+    const { code, expiresAt } = await issueParentLoginCode(ctx.db, account, now);
+    link.hash = new URLSearchParams({ code }).toString();
+    res.setHeader('cache-control', 'no-store');
+    json(res, 200, { url: link.href, expiresAt, expiresInMs: expiresAt - now });
+    return true;
+  }
+
+  if (method === 'POST' && url.pathname === '/v1/parent/desktop/rename') {
+    ctx.requireWebPost(req);
+    const account = await ctx.desktopParent(req);
+    const body = await readJson(req);
+    res.setHeader('cache-control', 'no-store');
+    json(res, 200, await parentRename(ctx, account, body));
     return true;
   }
 
@@ -311,6 +381,11 @@ export async function serveParentRoute(
       return true;
     }
     const session = await ctx.parentSession(req);
+    if (session.webSessionHash) {
+      // 从会馆账号打开家长页后，返回原来的会馆登录流程，不能另领独立的长期席位令牌。
+      json(res, 200, { useWebSession: true });
+      return true;
+    }
     json(res, 200, await parentPlay(ctx, session.account, body));
     return true;
   }

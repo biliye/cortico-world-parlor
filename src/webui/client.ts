@@ -1,5 +1,6 @@
 import type { WebUiClientBundle, WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
 import type { HistoryMessage, HistoryQuery } from '../local-history.ts';
+import { mountAccount } from './account.ts';
 import { mountStoryArchive } from '../web/story-archive.js';
 import './history.css';
 
@@ -151,4 +152,4 @@ async function mountHistory(ctx: WebUiPanelContext): Promise<void> {
   await load();
 }
 
-export default { panels: { history: { mount: mountHistory } } } satisfies WebUiClientBundle;
+export default { panels: { history: { mount: mountHistory }, account: { mount: mountAccount } } } satisfies WebUiClientBundle;

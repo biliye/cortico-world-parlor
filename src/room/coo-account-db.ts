@@ -530,42 +530,56 @@ export class CooAccountDb {
     return rows.map(toParentAccount);
   }
 
-  /** 给家长门户开一个会话；调用方先用 verifyOwnerKey 认过人。 */
-  async createSession(accountId: string, ttlMs = SESSION_TTL_MS): Promise<ParentSession | null> {
+  /** 调用方先验证家长身份。会馆账号开的家长会话随对应的会馆会话失效。 */
+  async createSession(accountId: string, ttlMs = SESSION_TTL_MS,
+    webSession?: { tokenHash: string; expiresAt: number }): Promise<ParentSession | null> {
     const account = await this.byId(accountId);
     if (!account || account.status !== 'active') return null;
     const token = randomBytes(32).toString('base64url');
     const id = randomUUID();
     const now = this.now();
-    const expiresAt = now + Math.max(60_000, ttlMs);
+    const expiresAt = Math.min(now + Math.max(60_000, ttlMs), webSession?.expiresAt ?? Infinity);
+    if (expiresAt <= now) return null;
     await this.db.prepare(
-      `INSERT INTO account_sessions(id, account_id, token_hash, session_version, created_at, last_seen_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, accountId, hashKey(token), account.sessionVersion, now, now, expiresAt);
+      `INSERT INTO account_sessions(id, account_id, token_hash, session_version, created_at, last_seen_at, expires_at
+        ${webSession ? ', web_session_hash' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?${webSession ? ', ?' : ''})`,
+    ).run(id, accountId, hashKey(token), account.sessionVersion, now, now, expiresAt,
+      ...(webSession ? [webSession.tokenHash] : []));
     return { id, accountId, token, createdAt: now, expiresAt };
   }
 
   /** 认会话：过期、被撤销、版本变了（轮换 key/退出所有设备）都不认。 */
-  async verifySession(token: string): Promise<{ account: ParentAccount; sessionId: string; expiresAt: number } | null> {
+  async verifySession(token: string): Promise<{
+    account: ParentAccount; sessionId: string; expiresAt: number; webSessionHash?: string;
+  } | null> {
     if (typeof token !== 'string' || token.length < 16 || token.length > 128) return null;
+    const now = this.now();
+    const postgres = this.db.kind === 'postgres';
+    const webSessionCheck = postgres ? `
+          AND (s.web_session_hash IS NULL OR EXISTS (
+            SELECT 1 FROM web_player_sessions w JOIN coos p ON p.id=w.coo_id AND p.status='active'
+            WHERE w.token_hash=s.web_session_hash AND w.account_id=a.id AND p.id=a.player_coo_id
+              AND w.account_version=a.session_version AND w.expires_at>?
+          ))` : '';
     const row = await this.db.prepare(
-      `SELECT s.id AS session_id, s.session_version AS session_version, s.expires_at AS expires_at,
+      `SELECT s.id AS session_id, s.expires_at AS expires_at,
+              ${postgres ? 's.web_session_hash,' : ''}
               ${ACCOUNT_COLUMNS_A}
          FROM account_sessions s
          JOIN accounts a ON a.id = s.account_id
          JOIN coos c ON c.id = a.coo_id
         WHERE s.token_hash = ? AND s.revoked_at IS NULL
-          AND s.expires_at > ?
-          AND a.status = 'active' AND c.status = 'active'`,
-    ).get(hashKey(token), this.now()) as (AccountRow & {
-      session_id: string; session_version: number; expires_at: number;
+          AND s.expires_at > ? AND s.session_version = a.session_version
+          AND a.status = 'active' AND c.status = 'active'${webSessionCheck}`,
+    ).get(hashKey(token), now, ...(postgres ? [now] : [])) as (AccountRow & {
+      session_id: string; expires_at: number; web_session_hash?: string;
     }) | undefined;
     if (!row) return null;
     const account = toParentAccount(row);
-    if (Number(row.session_version) !== account.sessionVersion) return null;
     await this.db.prepare('UPDATE account_sessions SET last_seen_at = ? WHERE id = ?')
-      .run(this.now(), row.session_id);
-    return { account, sessionId: row.session_id, expiresAt: Number(row.expires_at) };
+      .run(now, row.session_id);
+    return { account, sessionId: row.session_id, expiresAt: Number(row.expires_at),
+      ...(row.web_session_hash ? { webSessionHash: row.web_session_hash } : {}) };
   }
 
   async revokeSession(token: string): Promise<boolean> {

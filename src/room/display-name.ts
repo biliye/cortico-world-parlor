@@ -1,24 +1,7 @@
 import { HttpError } from './http.ts';
-import { MAX_DISPLAY_NAME, nameSegments, normalizeNameText, truncateDisplayName } from './name-length.ts';
+import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, nameSegments, normalizeDisplayName, truncateDisplayName } from './name-length.ts';
 
-export { MAX_DISPLAY_NAME, truncateDisplayName } from './name-length.ts';
-
-// 完整的标准 emoji 可以包含连接符和标签字符。
-const nameControls = new RegExp('(\\p{RGI_Emoji})|\\p{C}', 'gv');
-
-export const hasInvalidNameCharacters = (name: string): boolean => {
-  for (const [, emoji] of name.matchAll(nameControls)) {
-    if (emoji === undefined) return true;
-  }
-  return false;
-};
-
-/** 去掉不可显示字符，并兼容从旧记录复制到新席位的名字。 */
-export const normalizeDisplayName = (value: unknown): string => (
-  typeof value === 'string'
-    ? normalizeNameText(value.replace(nameControls, (_, emoji: string | undefined) => emoji ?? ''))
-    : ''
-);
+export { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './name-length.ts';
 
 /** 家长默认称呼由服务器根据孩子的昵称生成。 */
 export const customSeatName = (value: unknown): string => {

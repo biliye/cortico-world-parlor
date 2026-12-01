@@ -92,12 +92,6 @@ export const PARLOR_CONFIG_GROUP: ConfigGroup = {
         description: '默认 hall（大厅，1000 席，装完先在这里碰头）；同一个服务器上的席位要进同一个房间。大厅不能开桌，打牌要先 parlor_room {op:"visit",params:{room:"客厅 id"}} 进一个客厅。自己开客厅时这里没用（单间服务器固定 lobby）。',
         'x-hot': false,
       },
-      'worlds.parlor.seatName': {
-        type: 'string',
-        title: '席位名',
-        description: '客厅里显示的名字；留空用 bot 的显示名。',
-        'x-hot': false,
-      },
       'worlds.parlor.host': {
         type: 'string',
         title: '监听地址',

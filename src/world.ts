@@ -15,7 +15,7 @@ import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { IDENTITY_FILE, loadOrCreateIdentity, saveIdentity, type CooIdentity } from './room/identity.ts';
 import type { MailPage } from './room/mail.ts';
-import { MAX_DISPLAY_NAME, normalizeNameText, truncateDisplayName } from './room/name-length.ts';
+import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeNameText, truncateDisplayName } from './room/name-length.ts';
 import { ParlorServer } from './room/server.ts';
 import type { StoryLiveHint } from './room/story-protocol.ts';
 import { AmbientWakeBudget } from './wake-budget.ts';
@@ -102,6 +102,7 @@ export class ParlorWorld implements World {
   private token = '';
   private voluntarilyLeft = false;
   private ownerToken = '';
+  private savingSeatName = false;
   /** 这次启动已经确认本机那把钥匙失效（服务端回 401）；重连入座时别又从 .env 里把它捡回面板。 */
   private ownerKeyDead = false;
   /** 后台补钥匙：连上就能收消息，不等它；stop 之后只把已经拿到的新钥匙落盘，不再推事件。 */
@@ -311,9 +312,13 @@ export class ParlorWorld implements World {
     storage.push(this.cursorStorage(), this.identityStorage());
     return {
       config: [PARLOR_CONFIG_GROUP],
-      panels: [{ id: 'history', title: '本地消息档案', getMethods: ['page', 'script', 'story-script', 'query', 'info', 'stories'],
-        description: '孩子电脑上的持久消息记录，按时间查询；无需打开网页也会持续记录。' }],
+      panels: [
+        { id: 'history', title: '本地消息档案', getMethods: ['page', 'script', 'story-script', 'query', 'info', 'stories'],
+          description: '孩子电脑上的持久消息记录，按时间查询；无需打开网页也会持续记录。' },
+        { id: 'account', title: '账户' },
+      ],
       invoke: async (panel, method, args) => {
+        if (panel === 'account') return this.accountPanel(method, args);
         if (panel !== 'history') throw new Error('没有这个面板');
         if (method === 'page' || method === 'script' || method === 'story-script') {
           const file = method === 'page' ? 'local-history.html' : method === 'script' ? 'local-history.js' : 'story-archive.js';
@@ -425,10 +430,65 @@ export class ParlorWorld implements World {
   }
 
   /** 入座用的名字：配置的席位名，留空用 bot 显示名。撞名加序号由服务器做。 */
-  private baseSeatName(): string {
-    const cfg = this.ctx.cfg;
-    const name = normalizeNameText(cfg.seatName.trim() || this.ctx.botName);
+  private baseSeatName(configuredName = this.ctx.cfg.seatName): string {
+    const name = normalizeNameText(configuredName.trim() || this.ctx.botName);
     return truncateDisplayName(name, MAX_DISPLAY_NAME);
+  }
+
+  private async accountPanel(method: string, args: unknown[]): Promise<unknown> {
+    if (method === 'info') {
+      return {
+        cooName: this.ctx.cfg.seatName,
+        defaultCooName: this.baseSeatName(''),
+        parentAvailable: !!this.client && this.multiRoom && !this.stopped,
+      };
+    }
+    if (method === 'coo-name') return this.saveSeatName(args[0]);
+    const client = this.client;
+    if (!client || !this.multiRoom || this.stopped) throw new Error('连接会馆网关后才能管理家长账户');
+    try {
+      if (method === 'parent-profile') return await client.parentProfile();
+      if (method === 'parent-name' && typeof args[0] === 'string') return (await client.renameParent(args[0])).account;
+      if (method === 'credentials' && typeof args[0] === 'string' && typeof args[1] === 'string') {
+        return await client.saveParentCredentials(args[0], args[1]);
+      }
+      if (method === 'mobile-login') return await client.mobileLogin();
+    } catch (error) {
+      if (error instanceof ParlorHttpError && [404, 405].includes(error.status)) {
+        throw new Error('当前会馆网关尚未支持账户设置，请升级网关后再试');
+      }
+      throw error;
+    }
+    throw new Error('账户设置参数无效');
+  }
+
+  private async saveSeatName(value: unknown) {
+    if (typeof value !== 'string' || hasInvalidNameCharacters(value)) throw new Error('名字不能包含控制字符或不可见字符');
+    const cooName = normalizeNameText(value);
+    if (cooName.length > MAX_DISPLAY_NAME) throw new Error(`名字最多 ${MAX_DISPLAY_NAME} 个字`);
+    if (cooName.endsWith('的家长')) throw new Error('这个称呼由会馆保留给家长默认名，请换一个名字');
+    if (this.savingSeatName) throw new Error('正在保存 Coo 显示名，请稍后再试');
+    this.savingSeatName = true;
+    try {
+      const client = this.client;
+      const token = this.token;
+      const name = this.baseSeatName(cooName);
+      let pending = !this.seat || !token || !client || this.stopped;
+      if (client && token && this.seat && !this.stopped && this.seat.name !== name) {
+        try {
+          const renamed = await client.rename(token, name);
+          if (this.token === token && this.seat) this.seat = { ...this.seat, name: renamed.name };
+        } catch (error) {
+          if (!(error instanceof ParlorHttpError) || ![401, 404, 405].includes(error.status)) throw error;
+          pending = true;
+        }
+      }
+      this.ctx.persist({ seatName: cooName });
+      await client?.setIdentityName(name);
+      return { cooName, pending };
+    } finally {
+      this.savingSeatName = false;
+    }
   }
 
   private async connect(): Promise<void> {

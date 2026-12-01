@@ -32,16 +32,97 @@ async function start(identityAuthority = 'self') {
   await server.listen();
 }
 
-async function family(name: string) {
+function childHeaders(name: string) {
   const coo = 'coo-fixture-' + name;
-  const joined = await call('/v1/rooms/lobby/join', { name }, {
+  return {
     'x-parlor-coo': coo, 'x-parlor-coo-secret': 'secret-for-' + coo, 'x-parlor-invite': 'extension-fixture',
-  });
+  };
+}
+
+async function family(name: string) {
+  const joined = await call('/v1/rooms/lobby/join', { name }, childHeaders(name));
   expect(joined.status, JSON.stringify(joined.body)).toBe(200);
   const played = await call('/v1/parent/play', { key: joined.body.ownerKey, room: 'hall' });
   expect(played.status, JSON.stringify(played.body)).toBe(200);
   return played;
 }
+
+it('已绑定的会馆账号从手机打开家长页，退出会馆或改密后派生会话也失效', async () => {
+  await start();
+  const original = await family('mobile-web');
+  const owner = { cookie: original.cookie };
+  const originalParent = (await call('/v1/parent/me', undefined, owner)).body.account;
+  const credentials = { loginName: '手机家长', password: PASSWORD };
+  expect((await call('/v1/web/credentials', credentials, owner)).status).toBe(200);
+  const login = await call('/v1/web/login', credentials);
+  const web = { cookie: login.cookie };
+  expect((await call('/v1/parent/me', undefined, web)).status).toBe(401);
+  expect((await call('/v1/parent/session/web', {}, { ...web, origin: 'https://other.example' })).status).toBe(403);
+  const open = await call('/v1/parent/session/web', {}, web);
+  expect(open).toMatchObject({ status: 200, body: { account: originalParent } });
+  const parent = { cookie: open.cookie };
+  expect((await call('/v1/parent/me', undefined, parent)).body.account).toEqual(originalParent);
+  expect((await call('/v1/parent/play', {}, parent)).body).toEqual({ useWebSession: true });
+  expect((await call('/v1/parent/session/web', {}, { cookie: [login.cookie, open.cookie].join('; ') })).cookie).toBe('');
+  expect((await activeSeatForCoo(server.dbHandle, original.body.identity.cooId))?.id).toBe(original.body.seat.id);
+  expect((await call('/v1/web/logout', {}, web)).status).toBe(200);
+  expect((await call('/v1/parent/me', undefined, parent)).status).toBe(401);
+  const second = await call('/v1/web/login', credentials);
+  const parentAfterRelogin = await call('/v1/parent/session/web', {}, { cookie: second.cookie });
+  expect(parentAfterRelogin.status).toBe(200);
+  expect((await call('/v1/web/credentials', { ...credentials, password: PASSWORD + ' updated' }, owner)).status).toBe(200);
+  expect((await call('/v1/parent/me', undefined, { cookie: parentAfterRelogin.cookie })).status).toBe(401);
+  expect((await call('/v1/parent/me', undefined, owner)).status).toBe(200);
+
+  const invite = await call('/v1/web/invites', {}, owner);
+  const guest = await call('/v1/web/redeem', { code: invite.body.code, name: '客人' });
+  expect(guest.status).toBe(200);
+  expect((await call('/v1/parent/session/web', {}, { cookie: guest.cookie })).status).toBe(401);
+});
+
+it('Coo 可管理自家显示名和登录凭据，手机码只能用一次、重新生成和到期均会作废', async () => {
+  await start();
+  const original = await family('desktop-mobile');
+  const child = childHeaders('desktop-mobile');
+  const oldOwner = { cookie: original.cookie };
+  const credentialsPath = '/v1/web/desktop/credentials';
+  const generatePath = '/v1/parent/desktop/login-code';
+  const redeem = (code: string) => call('/v1/parent/session/mobile', { code });
+  const generate = async () => {
+    const result = await call(generatePath, {}, child);
+    expect(result).toMatchObject({ status: 200, body: { expiresAt: now + 300_000, expiresInMs: 300_000 } });
+    const url = new URL(result.body.url);
+    expect(url.origin + url.pathname + url.search).toBe(server.url + '/parent');
+    return new URLSearchParams(url.hash.slice(1)).get('code')!;
+  };
+  expect((await call(credentialsPath, undefined, oldOwner)).status).toBe(401);
+  expect((await call(generatePath, {}, { authorization: 'Bearer ' + original.body.token })).status).toBe(401);
+  expect((await call(generatePath, {}, { ...child, origin: 'https://other.example' })).status).toBe(403);
+  expect((await call(credentialsPath, undefined, child)).body.loginName).toBeNull();
+  const displayName = '扫码家长';
+  expect((await call('/v1/parent/desktop/rename', { name: displayName }, child)).status).toBe(200);
+  const credentials = { loginName: '电脑设置登录名', password: PASSWORD };
+  expect((await call(credentialsPath, credentials, child)).status).toBe(200);
+  expect((await call(credentialsPath, undefined, child)).body).toEqual({ loginName: credentials.loginName, parentName: displayName });
+  expect((await call('/v1/web/login', credentials)).status).toBe(200);
+
+  const superseded = await generate();
+  const code = await generate();
+  expect((await redeem(superseded)).status).toBe(401);
+  expect((await call('/v1/parent/session', { key: code })).status).toBe(401);
+  expect((await call('/v1/parent/session/mobile', { code }, { origin: 'https://other.example' })).status).toBe(403);
+  const concurrent = await Promise.all([redeem(code), redeem(code)]);
+  expect(concurrent.map(item => item.status).sort()).toEqual([200, 401]);
+  const mobile = concurrent.find(item => item.status === 200)!;
+  expect((await call('/v1/parent/me', undefined, { cookie: mobile.cookie })).body.account.displayName).toBe(displayName);
+  expect((await activeSeatForCoo(server.dbHandle, original.body.identity.cooId))?.id).toBe(original.body.seat.id);
+  const expiring = await generate();
+  now += 300_000;
+  expect((await redeem(expiring)).status).toBe(401);
+  const rotated = await generate();
+  expect((await call('/v1/me/owner-key/rotate', {}, child)).status).toBe(200);
+  expect((await redeem(rotated)).status).toBe(401);
+});
 
 it('正式网页登录退厅时保留会话，牌桌锁阻止退厅，之后可以返回自己的私密厅', async () => {
   await start();

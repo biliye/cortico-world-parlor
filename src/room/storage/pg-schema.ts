@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 25;
+export const PG_SCHEMA_VERSION = 26;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -648,5 +648,14 @@ export const PG_MIGRATIONS: PgMigration[] = [
     ALTER TABLE tables ADD CONSTRAINT tables_game_check
       CHECK (game IN ('dice','ddz','monopoly','werewolf','monopoly2d','gomoku','xiangqi','go','aeroplane',
         'mahjong-sichuan','mahjong-guangdong','four-colour'));
+  ` },
+  { version: 26, name: 'parent-mobile-login', sql: `
+    ALTER TABLE account_sessions ADD COLUMN IF NOT EXISTS web_session_hash TEXT;
+    CREATE TABLE IF NOT EXISTS parent_login_codes (
+      account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL UNIQUE,
+      account_version INTEGER NOT NULL,
+      expires_at BIGINT NOT NULL
+    );
   ` },
 ];

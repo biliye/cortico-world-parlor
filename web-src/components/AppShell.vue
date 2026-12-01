@@ -163,12 +163,12 @@ onBeforeUnmount(() => {
       </nav>
       <span class="rail-sep" />
       <span class="rail-spacer" />
-      <a v-if="!seat?.guest" class="rail-parent" href="/parent" target="_blank" rel="noopener" title="家长页">
+      <a v-if="!seat?.guest" class="rail-parent" href="/parent?from=play" target="_blank" rel="noopener" title="家长页">
         <Icon name="lock" />
         <span>家长</span>
       </a>
       <span class="rail-me rail-me-static" :class="{ 'is-guest': seat?.guest }" :title="name + ' · ' + roomLabel">{{ initialOf(name) }}</span>
-      <a v-if="!seat?.guest" class="rail-me-link" href="/parent" target="_blank" rel="noopener" :title="name + ' · 家长页'">
+      <a v-if="!seat?.guest" class="rail-me-link" href="/parent?from=play" target="_blank" rel="noopener" :title="name + ' · 家长页'">
         <span class="rail-me" aria-hidden="true">{{ initialOf(name) }}</span>
         <span>家长页</span>
       </a>

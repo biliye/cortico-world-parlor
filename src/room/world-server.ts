@@ -270,6 +270,9 @@ export class WorldServer {
   private readonly webRedeemIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
   private readonly webLoginNameRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 10 }, PUBLIC_RATE_OVERFLOW);
   private readonly webCredentialRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 5 });
+  private readonly parentWebSessionRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 10 });
+  private readonly mobileCodeIssueRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 5 });
+  private readonly mobileCodeRedeemRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
   private readonly tableDiscovery: TableDiscovery;
   private readonly ratingBoards: RatingBoards;
   /** 招募快照按网关共享 30 秒：132 个 Coo 每分钟要的是同一份，不必各查一次。 */
@@ -785,6 +788,7 @@ export class WorldServer {
         this.lastPrune = now;
         await this.webPlayers.pruneSessions(now);
         await this.coo.pruneSessions(now);
+        await this.db.prepare('DELETE FROM parent_login_codes WHERE expires_at<=?').run(now);
         await this.pruneEvents(now);
       }
     } catch (error) {
@@ -867,7 +871,9 @@ export class WorldServer {
         let kind: 'pet' | 'human' = body.kind === 'human' ? 'human' : 'pet';
         if (body.useParent === true && cookieOf(req, 'parlor_parent')) {
           if (headerValue(req, 'origin') !== this.audienceUrl()) throw new HttpError(403, '来源不对');
-          const player = await this.ensurePlayerCoo((await this.parentSession(req)).account);
+          const parent = await this.parentSession(req);
+          if (parent.webSessionHash) throw new HttpError(403, '请通过会馆账号入口下场');
+          const player = await this.ensurePlayerCoo(parent.account);
           cooId = player.cooId; secret = player.secret; name = player.name; kind = 'human';
         } else {
           name = kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name);
@@ -1024,6 +1030,14 @@ export class WorldServer {
     });
   }
 
+  private async desktopParent(req: IncomingMessage): Promise<ParentAccount> {
+    // 只认 Coo 自己的身份凭证。浏览器里的玩家席位令牌不能管理孩子绑定的账号。
+    const cooId = await this.identify(req);
+    const account = cooId ? await this.coo.byCooId(cooId) : undefined;
+    if (!account || account.status !== 'active') throw new HttpError(401, '请先用 Coo 连接会馆并建立家长账户');
+    return account;
+  }
+
   private webCookie(token: string, expiresAt = 0): string {
     const secure = this.audienceUrl().startsWith('https:') ? '; Secure' : '';
     const maxAge = Math.max(0, Math.ceil((expiresAt - this.now()) / 1000));
@@ -1054,16 +1068,22 @@ export class WorldServer {
     return {
       db: this.db,
       coo: this.coo,
+      webPlayers: this.webPlayers,
       registry: this.registry,
       now: this.now,
       defaultRoomId: this.defaultRoomId,
       identityAuthority: this.identityAuthority,
       authorityUrl: () => this.authorityUrl(),
+      audienceUrl: () => this.audienceUrl(),
       cookieOf,
-      parentCookie: (token) => this.parentCookie(token),
+      parentCookie: (token, expiresAt) => this.parentCookie(token, expiresAt),
       clearParentCookie: () => this.clearParentCookie(),
       parentSession: (req) => this.parentSession(req),
       checkParentKeyRate: (req) => this.checkParentKeyRate(req),
+      checkWebParentRate: (accountId) => this.checkWebRate(this.parentWebSessionRates, accountId),
+      checkMobileCodeRate: (req) => this.checkWebRate(this.mobileCodeRedeemRates, this.requestIpRateKey(req)),
+      checkMobileIssueRate: (accountId) => this.checkWebRate(this.mobileCodeIssueRates, accountId),
+      desktopParent: (req) => this.desktopParent(req),
       requireWebPost: (req, options) => this.requireWebPost(req, options),
       ensureAccount: (req, cooId, displayName) => this.ensureAccount(req, cooId, displayName),
       ensurePlayerCoo: (account, requested) => this.ensurePlayerCoo(account, requested),
@@ -1093,6 +1113,7 @@ export class WorldServer {
       checkLoginNameRate: (name) => this.checkWebRate(this.webLoginNameRates, name),
       checkCredentialRate: (accountId) => this.checkWebRate(this.webCredentialRates, accountId),
       parentSession: (r) => this.parentSession(r),
+      desktopParent: (r) => this.desktopParent(r),
       ensurePlayerCoo: (account, requested) => this.ensurePlayerCoo(account, requested),
       logoutWebPlayer: (cookie) => this.logoutWebPlayer(cookie),
       guestRoom: () => this.guestRoom(),
@@ -2473,9 +2494,10 @@ export class WorldServer {
     if (!this.ownerKeyVerifyTimes.take(this.requestIpRateKey(req), this.now())) throw new HttpError(429, '试得太多了，过一会儿再试');
   }
 
-  private parentCookie(token: string): string {
+  private parentCookie(token: string, expiresAt = this.now() + 30 * 24 * HOUR_MS): string {
     const secure = this.audienceUrl().startsWith('https:') ? '; Secure' : '';
-    return `parlor_parent=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(30 * 24 * 3600)}${secure}`;
+    const maxAge = Math.max(0, Math.ceil((expiresAt - this.now()) / 1000));
+    return `parlor_parent=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`;
   }
 
   private clearParentCookie(): string {

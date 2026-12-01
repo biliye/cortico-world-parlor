@@ -24,11 +24,12 @@ class TestNode {
   close() { this.open = false; }
 }
 
-const mount = (responses: unknown[] = []) => {
+const mount = (responses: unknown[] = [], address = '/parent') => {
   const nodes = new Map<string, TestNode>();
   const fetch = vi.fn();
   for (const body of responses) fetch.mockResolvedValueOnce(Response.json(body));
   const beginGlobalEntry = vi.fn();
+  const location = new URL(address, 'https://parlor.test');
   const setTimeout = vi.fn();
   const render = vi.fn();
   const document = {
@@ -47,17 +48,66 @@ const mount = (responses: unknown[] = []) => {
   const renderer = runInNewContext(source + `
     mountGuestInvites = () => {};
     render = captureRender;
-    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory })
+    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
     mountStoryArchive: vi.fn(),
-    location: { origin: 'https://parlor.test' },
+    location,
+    history: { replaceState: vi.fn((_state, _title, path: string) => { location.href = new URL(path, location).href; }) },
   }) as { renderMail(view: unknown): void; renderLog(view: unknown): void; loadView(): Promise<boolean>;
     playAsParent(button: { disabled: boolean }): Promise<void>;
     showView(account: { displayName: string }): void;
-    saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void> };
-  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry };
+    saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
+    boot(): Promise<void>; confirmMobileLogin(): Promise<void> };
+  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location };
 };
+
+it('从会馆进入家长页时先换会话，再读家长视图', async () => {
+  const { boot, fetch, nodes } = mount([{ account: { displayName: '家长' } }, { events: [] }], '/parent?from=play');
+  await boot();
+  expect(fetch.mock.calls[0]).toMatchObject(['/v1/parent/session/web', { method: 'POST', body: '{}' }]);
+  expect(fetch.mock.calls[1]?.[0]).toContain('/v1/parent/view?');
+  expect(nodes.get('view')?.hidden).toBe(false);
+});
+
+it('扫码后刷新仍可确认，成功兑换才清除地址中的二维码', async () => {
+  const scanned = mount([], '/parent#code=fixture');
+  await scanned.boot();
+  expect(scanned.fetch).not.toHaveBeenCalled();
+  expect(scanned.nodes.get('gate-mobile-entry')?.hidden).toBe(false);
+
+  const { boot, confirmMobileLogin, fetch, nodes, location } = mount(
+    [{ account: { displayName: '扫码家长' } }], scanned.location.href,
+  );
+  let hashAtViewRequest: string | undefined;
+  fetch.mockImplementationOnce(async () => {
+    hashAtViewRequest = location.hash;
+    return Response.json({ error: '视图暂时不可用' }, { status: 503 });
+  });
+  await boot();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(nodes.get('gate-mobile-entry')?.hidden).toBe(false);
+  await confirmMobileLogin();
+  expect(fetch.mock.calls[0]).toMatchObject(['/v1/parent/session/mobile', { method: 'POST', body: '{"code":"fixture"}' }]);
+  expect(nodes.get('view')?.hidden).toBe(false);
+  expect(location.hash).toBe('');
+  expect(hashAtViewRequest).toBe('');
+  expect(fetch.mock.calls[1]?.[0]).toContain('/v1/parent/view?');
+});
+
+it('二维码兑换暂时失败可重试，服务端判定无效时清除二维码', async () => {
+  const { boot, confirmMobileLogin, fetch, nodes, location } = mount([], '/parent#code=fixture');
+  fetch.mockResolvedValueOnce(Response.json({ error: '暂时不可用' }, { status: 503 }));
+  fetch.mockResolvedValueOnce(Response.json({ error: '二维码已失效' }, { status: 401 }));
+  await boot();
+  await confirmMobileLogin();
+  expect(location.hash).toBe('#code=fixture');
+  expect(nodes.get('gate-mobile-entry')?.hidden).toBe(false);
+  await confirmMobileLogin();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(location.hash).toBe('');
+  expect(nodes.get('gate-mobile-entry')?.hidden).toBe(true);
+});
 
 const deferredResponse = () => {
   let resolve!: (response: Response) => void;

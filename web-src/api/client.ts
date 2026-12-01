@@ -187,6 +187,7 @@ export function takeKeyFromHash(): string {
 
 export interface ParentPlayResult {
   globalEntry?: string;
+  useWebSession?: boolean;
   room?: string;
   fallback?: 'room_full';
   seat?: { id: string; name: string };
@@ -217,7 +218,7 @@ export async function parentPlay(key = '', room = ''): Promise<ParentPlayResult>
   });
   const body = await response.json().catch(() => ({})) as ParentPlayResult & { error?: string };
   if (!response.ok) throw new Error(body.error || (key ? '这个家长链接不对，或已经失效了' : '现在下不了场'));
-  if (body.globalEntry) return body;
+  if (body.globalEntry || body.useWebSession) return body;
   if (!body.seat || !body.token || !body.identity || !body.room) throw new Error('家长下场没有换到席位');
   acceptHallFallback(body);
   saveSeat({

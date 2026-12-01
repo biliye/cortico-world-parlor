@@ -15,7 +15,9 @@ for (const field of ['webUiClient', 'webUiStyle']) {
   if (!statSync(file).isFile()) throw new Error(`缺少面板产物：${entry}`);
 }
 const bundle = await import(pathToFileURL(resolve(root, manifest.cortico.webUiClient)).href);
-if (typeof bundle.default?.panels?.history?.mount !== 'function') {
-  throw new Error('面板产物缺少 panels.history.mount(ctx)');
+for (const panel of ['history', 'account']) {
+  if (typeof bundle.default?.panels?.[panel]?.mount !== 'function') {
+    throw new Error(`面板产物缺少 panels.${panel}.mount(ctx)`);
+  }
 }
-console.log('WebUI package check passed: history panel JS/CSS and mount(ctx).');
+console.log('WebUI package check passed: history and account panels, JS/CSS and mount(ctx).');

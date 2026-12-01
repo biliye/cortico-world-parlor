@@ -67,16 +67,25 @@
     <section id="gate" class="gate" hidden>
       <header class="gate-head">
         <span class="gate-led" aria-hidden="true"></span>
-        <span>家长钥匙</span>
+        <span>家长登录</span>
       </header>
       <div class="gate-body">
-        <h1>打开家长链接</h1>
-        <p class="muted">把 Coo 面板里「客厅 · 家长页」的链接整条打开，或者把里面的家长钥匙贴在这里。</p>
-        <form id="gate-form">
-          <label for="key">家长钥匙</label>
-          <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="打开链接后会自动填；也可以粘在这里">
-          <button type="submit">打开</button>
-        </form>
+        <div id="gate-key-entry">
+          <h1>打开家长页</h1>
+          <p class="muted">从 Coo 的账户页扫码，或用原来的家长链接打开。</p>
+          <form id="gate-form">
+            <label for="key">家长钥匙</label>
+            <input id="key" type="password" autocomplete="off" spellcheck="false">
+            <button type="submit">打开</button>
+          </form>
+        </div>
+        <div id="gate-mobile-entry" hidden>
+          <h1>手机扫码登录</h1>
+          <p class="muted">确认这是你刚在 Coo 设置里生成的二维码。</p>
+          <form id="gate-mobile-form">
+            <button id="gate-mobile-confirm" type="submit">确认登录家长页</button>
+          </form>
+        </div>
         <p id="gate-error" class="warn" role="alert"></p>
         <ul class="gate-hints">
           <li><span class="k">现在在</span>哪个客厅、跟谁在一起</li>
@@ -84,7 +93,7 @@
           <li><span class="k">牌桌</span>在玩什么、账本赢输多少</li>
         </ul>
         <p class="gate-note">这一页只读：孩子看不到你在看，也不会打扰他。</p>
-        <p class="gate-home"><a href="/">← 回会馆首页</a></p>
+        <p class="gate-home"><a href="/play">前往会馆登录</a> · <a href="/">回会馆首页</a></p>
       </div>
     </section>
 

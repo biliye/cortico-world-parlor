@@ -271,9 +271,9 @@ export class RoomKernel {
   }
 
   /** Coo 撞名时自动加序号；真人仍报冲突，让网页用户自己换。 */
-  private joinName(base: string, kind: SeatKind): string {
+  private joinName(base: string, kind: SeatKind, except?: StoredSeat): string {
     const taken = (candidate: string): boolean => (
-      this.seats.some((seat) => seat.name.toLowerCase() === candidate.toLowerCase())
+      this.seats.some((seat) => seat !== except && seat.name.toLowerCase() === candidate.toLowerCase())
     );
     if (!taken(base)) return base;
     if (kind !== 'pet') throw new RoomError('conflict', `已经有叫「${base}」的席位`);
@@ -283,6 +283,13 @@ export class RoomKernel {
       if (!taken(candidate)) return candidate;
     }
     throw new RoomError('conflict', `已经有叫「${base}」的席位，自动编号也排满了`);
+  }
+
+  renameSeat(seat: StoredSeat, value: unknown): string {
+    const requested = typeof value === 'string' ? cleanName(value) : '';
+    if (!requested) throw new RoomError('invalid', '名字不能为空');
+    seat.name = this.joinName(requested, seat.kind, seat);
+    return seat.name;
   }
 
   join(request: JoinRequest, cooId?: string): JoinResponse {
