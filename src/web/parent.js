@@ -573,9 +573,11 @@ async function confirmMobileLogin() {
   try {
     await openSession('/mobile', { code });
     mobileCode = '';
+    history.replaceState(null, '', location.pathname);
   } catch (error) {
     if (error.status === 401) {
       mobileCode = '';
+      history.replaceState(null, '', location.pathname);
       showGate(error.message);
     } else {
       ui.gateError.textContent = error.message || '暂时无法登录，请重试';
@@ -590,7 +592,7 @@ async function boot() {
   const key = hash.get('key');
   const code = hash.get('code');
   const fromPlay = new URLSearchParams(location.search).get('from') === 'play';
-  if (key !== null || code !== null || fromPlay) {
+  if (key !== null || code === '' || (code === null && fromPlay)) {
     history.replaceState(null, '', location.pathname);
   }
   if (key !== null) {
