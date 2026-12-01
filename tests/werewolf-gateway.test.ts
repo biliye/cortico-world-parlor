@@ -254,11 +254,12 @@ describe('狼人杀 · 网关与注册表', () => {
 });
 
 describe('狼人杀 · 牌桌时限基准', () => {
-  it('tableTurnMs 把所有窗口按比例缩短：开局后两秒内进首夜（staging/本地测试用）', async () => {
+  it('tableTurnMs 为 300ms 时，狼聊 225ms、刀票 75ms，之后能进入白天发言', async () => {
     dir = mkdtempSync(join(tmpdir(), 'parlor-wolf-ms-'));
+    const clock = { now: 1_770_000_000_000 };
     server = await WorldServer.create({
       allowGuestJoin: true, ...(await pgServerStorage(join(dir, 'parlor.db'))), port: 0, inviteCode: 'inv', defaultRoomId: 'lobby',
-      tableTurnMs: 200,
+      tableTurnMs: 300, now: () => clock.now,
     });
     await server.listen();
     const app = server;
@@ -280,20 +281,32 @@ describe('狼人杀 · 牌桌时限基准', () => {
     for (let i = 0; i < PETS.length; i++) {
       expect((await act(app, petTokens[i], { type: 'table_join', requestId: `ms-j${i}`, table: tableId }, PARLOR_CLIENT_VERSION)).status).toBe(200);
     }
-    const startedAt = Date.now();
     expect((await act(app, playerToken, { type: 'table_start', requestId: 'ms-start', table: tableId })).status).toBe(200);
-    // 默认 reveal 15 秒；200ms 基准下秒钟 tick 应在两秒左右推进到首夜。
-    const privOf = async () => {
-      const snap = await get(app.url, '/v1/rooms/lobby/room?limit=1', petTokens[0]);
-      return ((snap.body.tablePrivate ?? null) as { phase?: string } | null)?.phase;
-    };
-    await until(async () => (await privOf()) === 'night', 5_000);
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
     const tokens = [playerToken, ...petTokens];
+    const privOf = async (token: string) => {
+      const snap = await get(app.url, '/v1/rooms/lobby/table', token);
+      return snap.body.tablePrivate as { role?: string; phase?: string; myMove?: string; deadline?: number } | null;
+    };
+    expect(await privOf(playerToken)).toMatchObject({ phase: 'reveal', deadline: clock.now + 300 });
+    clock.now += 300;
+    const nightAt = clock.now;
+    await until(async () => (await privOf(playerToken))?.phase === 'night');
+    const nightViews = await Promise.all(tokens.map(privOf));
+    const wolf = tokens[nightViews.findIndex(view => view?.role === 'wolf')];
+    const witch = tokens[nightViews.findIndex(view => view?.role === 'witch')];
+    expect(nightViews).toContainEqual(expect.objectContaining({ myMove: 'wolf_chat', deadline: nightAt + 225 }));
+
+    clock.now = nightAt + 225;
+    await until(async () => (await privOf(wolf))?.myMove === 'wolf_kill');
+    expect(await privOf(wolf)).toMatchObject({ deadline: clock.now + 75 });
+    clock.now += 75;
+    await until(async () => (await privOf(witch))?.myMove === 'witch');
+    clock.now += 300;
+
     let firstSpeaker: string | undefined;
     await until(async () => {
-      const views = await Promise.all(tokens.map(token => get(app.url, '/v1/rooms/lobby/table', token)));
-      const index = views.findIndex(({ body }) => (body.tablePrivate as { myMove?: string; speechKind?: string } | null)?.myMove === 'speak');
+      const views = await Promise.all(tokens.map(privOf));
+      const index = views.findIndex(view => view?.myMove === 'speak');
       if (index < 0) return false;
       firstSpeaker = tokens[index];
       return true;
@@ -454,12 +467,12 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
       }, signal, 'lobby').catch((error: unknown) => { if (!controller.signal.aborted) throw error; });
       return replayed;
     };
-    clock.now = chatOpenedAt + 29_000;
+    clock.now = chatOpenedAt + 89_000;
     expect(await replayTurns(chats)).toEqual(chats.map(event => ({
       ...event, wakeText: expect.stringContaining('还剩 1 秒'),
     })));
 
-    clock.now = chatOpenedAt + 30_000;
+    clock.now = chatOpenedAt + 90_000;
     await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
     expect(await wolfActions()).toEqual(['wolf_kill']);
     expect(await chatTurns()).toEqual(chats);

@@ -676,7 +676,7 @@ describe('狼人杀 · 宿主层', () => {
     // 快进两段夜，落到第一位发言者的窗口。
     fixture.clock.now += 16_000;
     await fixture.host.tickClock();
-    fixture.clock.now += 61_000;
+    fixture.clock.now += 121_000;
     await fixture.host.tickClock();
     fixture.clock.now += 61_000;
     await fixture.host.tickClock();
@@ -709,6 +709,14 @@ describe('狼人杀 · 宿主层', () => {
     await fixture.host.tickClock(); // 首夜
     expect((await privOf(fixture, COOS[0])).phase).toBe('night');
 
+    const wolves: string[] = [];
+    for (const cooId of COOS) {
+      if ((await privOf(fixture, cooId)).role === 'wolf') wolves.push(cooId);
+    }
+    // 最后 30 秒再开斗地主，推进到刀票窗口时地主的出牌时间还未用完。
+    fixture.clock.now = (await privOf(fixture, wolves[0])).deadline! - 30_000;
+    await fixture.host.tickClock();
+
     // 三位真人/Coo 坐满斗地主桌，按随机抽到的先手提交叫地主。
     const ddz = await fixture.host.openTable(EXTRA_COOS[0], { game: 'ddz' });
     const ddzId = ddz.tableId;
@@ -727,10 +735,6 @@ describe('狼人杀 · 宿主层', () => {
     expect(bidder).toBeDefined();
 
     // 交错走动作：狼聊暗号 → 斗地主叫地主 → 刀票 → 斗地主领出。每张回执都归属自己的桌。
-    const wolves: string[] = [];
-    for (const cooId of COOS) {
-      if ((await privOf(fixture, cooId)).role === 'wolf') wolves.push(cooId);
-    }
     const killTarget = await nonWolfSeatNo(fixture, wolves);
     const chat = await action(fixture, wolves[0], { move: 'wolf_chat', text: '夜里三更见' });
     expect(chat.error).toBeUndefined();
