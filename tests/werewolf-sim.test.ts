@@ -162,6 +162,7 @@ class Sim {
         let v = this.view(id);
         let slots = 0;
         while (v.canAct && v.myMove && slots < 2) {
+          if (v.myMove === 'wolf_chat' && v.submitted?.includes('wolf_chat')) break;
           const body = this.decide(v);
           if (!body) break;
           this.collect(this.table.act(id, { windowId: v.windowId, ...body }, this.clock.now));
@@ -181,9 +182,9 @@ class Sim {
     }
     const pub = this.table.public() as AnyView;
     if (pub.status !== 'playing') return;
-    const deadline = pub.deadline as number | undefined;
-    if (!deadline || deadline <= this.clock.now) throw new Error('公开截止缺失或不前进');
-    this.clock.now = deadline + 1;
+    const deadline = this.table.nextWakeAt();
+    if (!deadline || deadline <= this.clock.now) throw new Error('牌桌截止缺失或不前进');
+    this.clock.now = deadline;
     this.collect(this.table.tick(this.clock.now));
   }
 

@@ -38,7 +38,7 @@ export function roomPath(path: string): string {
   const room = currentRoom();
   if (!room) return path;
   const [base, query] = path.split('?');
-  const match = /^\/v1\/(room|table|action|mail|replay|history|stream)$/.exec(base || '');
+  const match = /^\/v1\/(room|table|action|mail|replay|history|stream|table-log)$/.exec(base || '');
   if (!match) return path;
   let q = query || '';
   if (match[1] === 'mail' && !/(^|&)all=/.test(q)) q = q ? q + '&all=1' : 'all=1';

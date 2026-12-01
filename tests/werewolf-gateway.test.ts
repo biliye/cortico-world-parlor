@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { gameById } from '../src/room/games/registry.ts';
 import { WEREWOLF_MIN_CLIENT } from '../src/room/games/werewolf-table.ts';
 import { ParlorClient, PARLOR_CLIENT_VERSION } from '../src/room/client.ts';
+import type { RoomEvent } from '../src/room/protocol.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 
 const CHILD = 'coo-parenttest1';
@@ -60,6 +61,81 @@ const get = async (base: string, path: string, token: string) => {
 const act = async (app: WorldServer, token: string, body: unknown, clientVersion?: string) => (
   post(app.url, '/v1/action', body, { authorization: `Bearer ${token}`, ...(clientVersion ? { 'x-parlor-client': clientVersion } : {}) })
 );
+
+it('短停机续局后，原截止已过的狼聊提醒仍用当前截止唤醒', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'parlor-wolf-resume-'));
+  const file = join(dir, 'parlor.db');
+  const clock = { now: 1_770_000_000_000 };
+  const boot = async () => {
+    server = await WorldServer.create({
+      ...(await pgServerStorage(file)), port: 0, inviteCode: 'inv', defaultRoomId: 'lobby',
+      now: () => clock.now,
+    });
+    await server.listen();
+    return server;
+  };
+  const app = await boot();
+  const tokens: string[] = [];
+  for (const [index, cooId] of PETS.slice(0, 6).entries()) {
+    const joined = await post(app.url, '/v1/rooms/lobby/join', { name: PET_NAMES[index] }, {
+      ...cooHeaders(cooId, PARLOR_CLIENT_VERSION), 'x-parlor-invite': 'inv',
+    });
+    expect(joined.status).toBe(200);
+    tokens.push(joined.body.token as string);
+  }
+  const opened = await act(app, tokens[0], { type: 'table_open', game: 'werewolf', seatCount: 6, requestId: 'resume-open' });
+  expect(opened.status).toBe(200);
+  const table = opened.body.tableId as string;
+  for (const [index, token] of tokens.slice(1).entries()) {
+    expect((await act(app, token, { type: 'table_join', table, requestId: `resume-join-${index}` }, PARLOR_CLIENT_VERSION)).status).toBe(200);
+  }
+  expect((await act(app, tokens[0], { type: 'table_start', table, requestId: 'resume-start' }, PARLOR_CLIENT_VERSION)).status).toBe(200);
+  const currentView = async (gateway: WorldServer, token: string) => {
+    const response = await get(gateway.url, '/v1/rooms/lobby/room?limit=1', token);
+    expect(response.status).toBe(200);
+    return response.body.tablePrivate as { phase: string; myMove?: string; windowId: string; deadline: number };
+  };
+  clock.now += 20_000;
+  await until(async () => (await currentView(app, tokens[0])).phase === 'night');
+  const views = await Promise.all(tokens.map(token => currentView(app, token)));
+  const wolfIndex = views.findIndex(view => view.myMove === 'wolf_chat');
+  const wolf = tokens[wolfIndex];
+  const before = views[wolfIndex];
+  const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', wolf);
+  const alert = (history.body.events as RoomEvent[]).find(event => {
+    const view = event.data?.table as { myMove?: string } | undefined;
+    return event.type === 'parlor.table.turn' && event.data?.decision !== false && view?.myMove === 'wolf_chat';
+  })!;
+  expect(alert).toBeDefined();
+
+  clock.now = before.deadline - 10_000;
+  const mateIndex = views.findIndex((view, index) => index !== wolfIndex && view.myMove === 'wolf_chat');
+  const lateChat = '队友在开窗后才发的消息';
+  expect((await act(app, tokens[mateIndex], {
+    type: 'werewolf_action', windowId: views[mateIndex].windowId, move: 'wolf_chat', text: lateChat, requestId: 'resume-mate',
+  })).status).toBe(200);
+  await app.close();
+  clock.now = before.deadline + 5_000;
+  const resumed = await boot();
+  const after = await currentView(resumed, wolf);
+  expect(after).toMatchObject({ myMove: 'wolf_chat', windowId: before.windowId, deadline: before.deadline + 15_000 });
+
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(3_000)]);
+  let replayed: RoomEvent | undefined;
+  await new ParlorClient(resumed.url).stream(wolf, alert.seq - 1, event => {
+    if (event.seq !== alert.seq) return;
+    replayed = event;
+    stop.abort();
+  }, signal, 'lobby').catch((error: unknown) => { if (!stop.signal.aborted) throw error; });
+  expect(replayed).toEqual({ ...alert, wakeText: expect.stringContaining('还剩 10 秒') });
+  expect(replayed?.wakeText).toContain(lateChat);
+  expect(replayed?.text).not.toContain(lateChat);
+  expect(replayed?.data?.table).toMatchObject({ windowId: before.windowId, deadline: before.deadline, wolfChat: [] });
+  expect((await act(resumed, wolf, {
+    type: 'werewolf_action', windowId: before.windowId, move: 'wolf_chat', text: '续局了', requestId: 'resume-chat',
+  })).status).toBe(200);
+});
 
 describe('狼人杀 · 网关与注册表', () => {
   it('注册表：werewolf 工具与 extraTools 齐全，toBody 校验 windowId/choice', () => {
@@ -311,40 +387,106 @@ describe('狼人杀 · 秘密出口矩阵', () => {  it('B1：狼聊暗号与身
 
     // 狼交暗号与刀票；正向对照：暗号真的进了狼自己的私视图。
     const wolfPriv = await privOf(wolfTokens[0]);
+    const chatOpenedAt = clock.now;
     expect(wolfPriv!.myMove).toBe('wolf_chat');
     const client = new ParlorClient(app.url);
     const wolfActions = async () => {
       const state = await client.games(wolfTokens[0], { op: 'state', table: tableId }, 'lobby');
       return (state.availableActions as Array<{ action: string }>).map((entry) => entry.action);
     };
-    expect(await wolfActions()).toEqual(['wolf_chat', 'wolf_kill']);
+    expect(await wolfActions()).toEqual(['wolf_chat']);
     const chat = await act(app, wolfTokens[0], {
       type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_chat', text: CODE, requestId: 'b1-chat',
     });
     expect(chat.status, JSON.stringify(chat.body)).toBe(200);
-    expect(await wolfActions()).toEqual(['wolf_chat', 'wolf_kill']);
-    const kill = await act(app, wolfTokens[0], {
-      type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_kill', target: killTarget, requestId: 'b1-kill',
-    });
-    expect(kill.status, JSON.stringify(kill.body)).toBe(200);
-    expect((await privOf(wolfTokens[0]))?.canAct).toBe(false);
     expect(await wolfActions()).toEqual(['wolf_chat']);
-    const secondCode = '交票之后再对一次暗号';
+    const tooEarly = await act(app, wolfTokens[0], {
+      type: 'werewolf_action', windowId: wolfPriv!.windowId, move: 'wolf_kill', target: killTarget, requestId: 'b1-early',
+    });
+    expect(tooEarly.status).toBeGreaterThanOrEqual(400);
+    const secondCode = '再对一次暗号';
     const secondBody = {
       type: 'game_action', table: tableId, action: 'wolf_chat',
       params: { windowId: wolfPriv!.windowId, text: secondCode }, requestId: 'b1-chat-2',
     };
+    const rapid = await act(app, wolfTokens[0], secondBody);
+    expect(rapid.status).toBe(429);
+    expect(rapid.headers.get('retry-after')).toBe('1');
+    expect(rapid.body).toMatchObject({ code: 'rate_limited', error: '这条狼聊未发送。请等一秒后重发' });
+    clock.now += 999;
+    expect((await act(app, wolfTokens[0], secondBody)).status).toBe(429);
+    clock.now += 1;
     const second = await act(app, wolfTokens[0], secondBody);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect((await act(app, wolfTokens[0], secondBody)).body).toEqual(second.body);
+    for (let index = 0; index < 10; index++) {
+      clock.now += 1_000;
+      const extra = await act(app, wolfTokens[0], {
+        ...secondBody, requestId: `b1-extra-${index}`,
+        params: { windowId: wolfPriv!.windowId, text: '嗷'.repeat(150) },
+      });
+      expect(extra.status, JSON.stringify(extra.body)).toBe(200);
+    }
+    expect((await privOf(wolfTokens[1]))!.wolfChat?.map(entry => entry.text)).toEqual(Array(8).fill('嗷'.repeat(150)));
+    const wolfLogPath = `/v1/rooms/lobby/table-log?table=${tableId}&day=1&wolfChat=1&limit=2`;
+    const older = await get(app.url, wolfLogPath + '&cursor=wolfChats%3A1', wolfTokens[1]);
+    expect(older.status).toBe(200);
+    expect((older.body.log as { wolfChats: Array<{ text: string }> }).wolfChats.map(entry => entry.text)).toEqual([CODE, secondCode]);
+
+    const mate = wolfTokens.find(token => token !== playerToken && token !== wolfTokens[0])!;
+    const wolfTurns = async () => {
+      const history = await get(app.url, '/v1/rooms/lobby/history?since=0&limit=200', mate);
+      return (history.body.events as RoomEvent[])
+        .filter(event => event.type === 'parlor.table.turn' && event.data?.decision !== false);
+    };
+    const moveOf = (event: RoomEvent) => (event.data?.table as { myMove?: string } | undefined)?.myMove;
+    const chatTurns = async () => (await wolfTurns()).filter(event => moveOf(event) === 'wolf_chat');
+    await until(async () => (await chatTurns()).length === 2);
+    const chats = await chatTurns();
+    const replayTurns = async (turns: RoomEvent[]): Promise<RoomEvent[]> => {
+      const controller = new AbortController();
+      const wanted = new Set(turns.map(event => event.seq));
+      const replayed: RoomEvent[] = [];
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]);
+      await client.stream(mate, turns[0].seq - 1, (event) => {
+        if (wanted.delete(event.seq)) replayed.push(event);
+        if (!wanted.size) controller.abort();
+      }, signal, 'lobby').catch((error: unknown) => { if (!controller.signal.aborted) throw error; });
+      return replayed;
+    };
+    clock.now = chatOpenedAt + 29_000;
+    expect(await replayTurns(chats)).toEqual(chats.map(event => ({
+      ...event, wakeText: expect.stringContaining('还剩 1 秒'),
+    })));
+
+    clock.now = chatOpenedAt + 30_000;
+    await until(async () => (await privOf(wolfTokens[0]))?.myMove === 'wolf_kill');
+    expect(await wolfActions()).toEqual(['wolf_kill']);
+    expect(await chatTurns()).toEqual(chats);
+    const voteTurn = (await wolfTurns()).find(event => moveOf(event) === 'wolf_kill')!;
+    expect(voteTurn).toBeDefined();
+    expect(await replayTurns([...chats, voteTurn])).toEqual([
+      ...chats.map(event => ({ ...event, data: { ...event.data, decision: false } })),
+      voteTurn,
+    ]);
+    const voteWindow = (await privOf(wolfTokens[0]))!.windowId;
+    expect(voteWindow).not.toBe(wolfPriv!.windowId);
+    const staleChat = await act(app, wolfTokens[0], { ...secondBody, requestId: 'b1-expired-chat' });
+    expect(staleChat.status).toBe(409);
+    const kill = await act(app, wolfTokens[0], {
+      type: 'werewolf_action', windowId: voteWindow, move: 'wolf_kill', target: killTarget, requestId: 'b1-kill',
+    });
+    expect(kill.status, JSON.stringify(kill.body)).toBe(200);
+    expect((await privOf(wolfTokens[0]))?.canAct).toBe(false);
     expect(await wolfActions()).toEqual([]);
-    expect((await privOf(wolfTokens[1]))!.wolfChat?.map((entry) => entry.text)).toEqual([CODE, secondCode]);
 
     // 非狼读者：优先村民。断言口径：暗号绝不出现；狼专属字段（狼聊/刀票/队友/锁定刀口）绝不出现；
     // role 字段只允许读者自己的身份——服务端把每个席位自己的身份写进它自己的唤醒事件，这是设计内行为。
     const reader = tokens.find((token) => roleOfToken.get(token) === 'villager')
       ?? tokens.find((token) => roleOfToken.get(token) !== 'wolf')!;
     const readerRole = roleOfToken.get(reader)!;
+    expect((await get(app.url, wolfLogPath, reader)).status).toBeGreaterThanOrEqual(400);
+    expect((await get(app.url, wolfLogPath, watcherToken)).status).toBeGreaterThanOrEqual(400);
     const assertNoSecret = (blob: string, label: string) => {
       expect(blob, `${label}：读到了狼聊暗号`).not.toContain(CODE);
       expect(blob, `${label}：读到了补发的狼聊`).not.toContain(secondCode);

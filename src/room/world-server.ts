@@ -118,7 +118,10 @@ function boundedGameJson(res: ServerResponse, body: unknown, tooLarge = '游戏�
 }
 
 function gameLogQuery(params: URLSearchParams): TableLogQuery {
-  const query: TableLogQuery = { review: ['true', '1'].includes(params.get('review') ?? '') };
+  const query: TableLogQuery = {
+    review: ['true', '1'].includes(params.get('review') ?? ''),
+    wolfChat: ['true', '1'].includes(params.get('wolfChat') ?? ''),
+  };
   for (const key of ['day', 'seatNo', 'limit'] as const) {
     if (!params.has(key)) continue;
     const value = Number(params.get(key));
@@ -177,6 +180,7 @@ const statusOf = (error: unknown): number => {
   // 账户表满 = 服务端容量问题，回 503（可等房主扩容后再试），不要报成 500「服务端出错」。
   if (error instanceof AccountLimitError) return 503;
   if (error instanceof HostError) {
+    if (error.code === 'rate_limited') return 429;
     if (error.code === 'not_found') return 404;
     if (error.code === 'gone') return 410;
     if (error.code === 'forbidden') return 403;
@@ -422,9 +426,10 @@ export class WorldServer {
         }
         const status = statusOf(error);
         if (status >= 500) console.error('parlor: 请求失败', { method: req.method, url: req.url?.split('?')[0], error: messageOf(error) });
-        const alreadySeated = (error instanceof HostError || error instanceof RoomSeatError) && error.code === 'already_seated';
+        const code = error instanceof HostError || error instanceof RoomSeatError ? error.code : undefined;
+        if (code === 'rate_limited') res.setHeader('Retry-After', '1');
         const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
-        json(res, status, { error: message, ...(alreadySeated ? { code: 'already_seated' } : {}) });
+        json(res, status, { error: message, ...(code === 'already_seated' || code === 'rate_limited' ? { code } : {}) });
       });
     });
     const bind = (): Promise<number> => new Promise<number>((resolve, reject) => {

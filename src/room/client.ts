@@ -507,6 +507,7 @@ export class ParlorClient {
     if (query.seatNo !== undefined) params.set('seatNo', String(query.seatNo));
     if (query.limit !== undefined) params.set('limit', String(query.limit));
     if (query.review) params.set('review', '1');
+    if (query.wolfChat) params.set('wolfChat', '1');
     if (query.cursor !== undefined) params.set('cursor', query.cursor);
     const response = await fetchParlor(`${this.path('table-log', roomId)}?${params}`, {
       headers: await this.headers({

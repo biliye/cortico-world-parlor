@@ -766,6 +766,10 @@ export class RoomHost {
     return this.tableHost.private(seatId);
   }
 
+  currentWolfChatWakeText(tableId: string, seatId: string, windowId: string, now: number) {
+    return this.tableHost.currentWolfChatWakeText(tableId, seatId, windowId, now);
+  }
+
   /** 被移出客厅的人：牌局里改成托管（结算仍归他）。 */
   markTableAuto(cooId: string): Promise<string[]> {
     return this.tableHost.markAuto(cooId);

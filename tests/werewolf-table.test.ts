@@ -79,8 +79,10 @@ const runNightA = (
   opts: { chat?: boolean; kill?: number | null; inspect?: number | null } = {},
 ): void => {
   const wolves = rig.ids.filter((id) => roleOf(rig, id) === 'wolf' && view(rig, id).alive);
+  if (opts.chat) {
+    for (const wolf of wolves) collect(rig, act(rig, wolf, { move: 'wolf_chat', text: '过路，别投我' }));
+  }
   for (const wolf of wolves) {
-    if (opts.chat) collect(rig, act(rig, wolf, { move: 'wolf_chat', text: '过路，别投我' }));
     const target = opts.kill === undefined ? undefined : opts.kill;
     collect(rig, act(rig, wolf, { move: 'wolf_kill', ...(target !== undefined ? { target } : {}) }));
   }
@@ -139,7 +141,14 @@ const runVote = (rig: Rig, votes: Record<number, number | '' | undefined>): void
 };
 
 const act = (rig: Rig, id: string, body: Record<string, unknown>): TableStep => {
+  // Rule scenarios submit knife votes in the voting window. Boundary tests use table.act directly.
+  if (body.move === 'wolf_kill') openWolfVote(rig, id);
   return rig.table.act(id, { windowId: view(rig, id).windowId, ...body }, rig.clock.now);
+};
+
+const openWolfVote = (rig: Rig, wolf: string): void => {
+  const own = view(rig, wolf);
+  if (own.wolfNightAction === 'chat') advance(rig, own.deadline - rig.clock.now);
 };
 
 const advance = (rig: Rig, ms: number): void => {
@@ -252,6 +261,8 @@ describe('狼人杀引擎', () => {
     const target = rig.ids.find(id => roleOf(rig, id) !== 'wolf' && view(rig, id).alive)!;
     for (const wolf of wolves) {
       collect(rig, act(rig, wolf, { move: 'wolf_chat', text: '出局之后才讨论的新暗号' }));
+    }
+    for (const wolf of wolves) {
       collect(rig, act(rig, wolf, { move: 'wolf_kill', target: seatNo(target) }));
     }
     const check = (table: WerewolfTable) => {
@@ -385,9 +396,13 @@ describe('狼人杀引擎', () => {
     expect(nightEvents[0].data).toEqual({ game: 'werewolf', day: 1, tableId: nightEvents[0].data?.tableId });
   });
 
-  it('夜A：狼聊每人两条、每条 150 字，刀票与狼聊仅狼可见', () => {
+  it('升级前的夜 A 存档继续接受两条狼聊和同窗口刀票', () => {
     const rig = makeRig(11, 1);
     startGame(rig);
+    const legacy = rig.table.exportState() as { phase: { wolfChatUntil?: number }; night: { wolfChatReminders?: unknown } };
+    delete legacy.phase.wolfChatUntil;
+    delete legacy.night.wolfChatReminders;
+    rig.table.restoreState(legacy);
     const wolves = rig.ids.filter((id) => roleOf(rig, id) === 'wolf');
     const nonWolfAlive = aliveIds(rig).filter((id) => roleOf(rig, id) !== 'wolf');
     const seer = idWithRole(rig, 'seer');
@@ -412,7 +427,7 @@ describe('狼人杀引擎', () => {
     expect(vote.views).toEqual([]);
     collect(rig, vote);
     expect(view(rig, wolves[0])).toMatchObject({ canAct: false, wolfChatRemaining: 1, deadline });
-    expect(rig.table.privateText(wolves[0], rig.clock.now)).toContain('不发也会到点锁刀');
+    expect(rig.table.privateText(wolves[0], rig.clock.now)).toContain('交刀票后也可发');
     expect(() => act(rig, wolves[0], { move: 'wolf_kill' })).toThrow(/已经交过/);
     const extra = act(rig, wolves[0], { move: 'wolf_chat', text: '刀票交了' });
     expect(extra.views).toEqual([]);
@@ -441,6 +456,63 @@ describe('狼人杀引擎', () => {
     expect(view(rig, witch).knownKill).toBe(wolfTargetNo);
     expect(view(rig, mate).wolfChatRemaining).toBeUndefined();
     expect(() => act(rig, mate, { move: 'wolf_chat', text: '已锁刀' })).toThrow(/女巫/);
+  });
+
+  it('夜聊不限条数、合并提醒可恢复，刀票换窗口而查验与守护不失效', () => {
+    const rig = makeRig(11, 1, false, 12);
+    startGame(rig);
+    const wolves = rig.ids.filter(id => roleOf(rig, id) === 'wolf');
+    const [wolf, mate] = wolves;
+    const seer = idWithRole(rig, 'seer');
+    const guard = idWithRole(rig, 'guard');
+    const chat = view(rig, wolf);
+    const originalDeadline = (rig.table.public() as AnyView).deadline;
+    const seerWindow = view(rig, seer).windowId;
+    const guardWindow = view(rig, guard).windowId;
+    expect(view(rig, guard).deadline - chat.deadline).toBe(T / 2);
+    expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: chat.windowId, pending: false });
+    expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/聊天结束后/);
+    expect(act(rig, wolf, { move: 'wolf_chat', text: '夜聊 0' }).views).toEqual([]);
+    const restored = makeRig(11, 1, false, 12);
+    restored.table.restoreState(JSON.parse(JSON.stringify(rig.table.exportState())));
+    rig.table = restored.table;
+    expect(() => act(rig, wolf, { move: 'wolf_chat', text: '同一时间重发' })).toThrow(/未发送/);
+    rig.clock.now = rig.table.nextWakeAt()!;
+    const peers = wolves.filter(id => id !== wolf && view(rig, id).kind === 'pet');
+    expect(rig.table.tick(rig.clock.now)?.views).toEqual(peers);
+    expect(rig.table.tick(rig.clock.now)).toBeNull();
+    for (let index = 1; index < 12; index++) {
+      expect(act(rig, wolf, { move: 'wolf_chat', text: `夜聊 ${index}` }).views).toEqual([]);
+      rig.clock.now += 1; // The shortened test window uses a one-millisecond gap.
+    }
+    expect(view(rig, mate).wolfChat).toHaveLength(8);
+    expect(view(rig, mate).wolfChatBefore).toBe('wolfChats:3');
+    const logQuery = { wolfChat: true, day: 1, cursor: 'wolfChats:3', limit: 2 };
+    expect(rig.table.tableLog(logQuery, { seatId: mate, onTable: true })).toMatchObject({
+      wolfChats: [{ text: '夜聊 2' }, { text: '夜聊 3' }], nextCursor: 'wolfChats:1',
+    });
+    expect(() => rig.table.tableLog(logQuery, { seatId: seer, onTable: true })).toThrow(/存活狼人/);
+    expect(rig.table.nextWakeAt()).toBe(chat.deadline);
+    expect(() => rig.table.act(wolf, { move: 'wolf_chat', windowId: chat.windowId, text: '超时' }, chat.deadline)).toThrow(/已结束/);
+    openWolfVote(rig, wolf);
+    const voteWindow = view(rig, wolf).windowId;
+    expect(voteWindow).not.toBe(chat.windowId);
+    expect(rig.table.offlineReminder(wolf)).toEqual({ windowId: voteWindow, pending: true });
+    expect(view(rig, wolf)).toMatchObject({ myMove: 'wolf_kill', deadline: chat.deadline + T / 2 });
+    expect(() => rig.table.act(wolf, { move: 'wolf_chat', windowId: voteWindow, text: '超时' }, rig.clock.now)).toThrow(/已结束/);
+    expect(() => rig.table.act(wolf, { move: 'wolf_kill', windowId: chat.windowId }, rig.clock.now)).toThrow(/窗口已经结束/);
+    expect(() => rig.table.act(seer, { move: 'inspect', windowId: seerWindow }, rig.clock.now)).not.toThrow();
+    expect(() => rig.table.act(guard, { move: 'guard', windowId: guardWindow }, rig.clock.now)).not.toThrow();
+    expect((rig.table.public() as AnyView).deadline).toBe(originalDeadline);
+    expect(rig.steps.at(-1)?.views).toEqual(wolves);
+    advance(rig, T / 2);
+    runNightB(rig);
+    runSpeeches(rig, () => '');
+    runVote(rig, {});
+    expect(view(rig, mate)).toMatchObject({ day: 2, phase: 'night' });
+    expect(rig.table.tableLog({ wolfChat: true, day: 1 }, { seatId: mate, onTable: true })).toMatchObject({
+      wolfChats: [], hasMore: false,
+    });
   });
 
   it('自刀和投狼队友能锁定同一个刀口，女巫可救，最后一狼自刀后好人胜利', () => {
@@ -1105,6 +1177,7 @@ describe('狼人杀·硬截止边界(A6)', () => {
     const rig = makeRig(23, 1);
     startGame(rig);
     const wolves = rig.ids.filter((id) => roleOf(rig, id) === 'wolf');
+    openWolfVote(rig, wolves[0]);
     const prey = aliveIds(rig).filter((id) => roleOf(rig, id) !== 'wolf').map(seatNo);
     const deadline = view(rig, wolves[0]).deadline as number;
     // 恰好到点:拒绝。
@@ -1193,10 +1266,13 @@ describe('狼人杀·真实时长(A2:不传 turnMs 用正式默认)', () => {
     const wolf = rig.ids.find((id) => roleOf(rig, id) === 'wolf')!;
     const ordinary = rig.ids.find((id) => roleOf(rig, id) === 'villager')!;
     // 夜 A:行动者看 A 段截止,普通人看天亮(= A 段截止 + 一个夜长)。
-    expect(view(rig, wolf).deadline).toBe(rig.clock.now + 60000);
+    expect(view(rig, wolf).deadline).toBe(rig.clock.now + 30000);
+    expect(view(rig, idWithRole(rig, 'seer')).deadline).toBe(rig.clock.now + 60000);
     expect(view(rig, ordinary).deadline).toBe(rig.clock.now + 120000);
     expect((rig.table.public() as AnyView).deadline).toBe(rig.clock.now + 120000);
-    rig.clock.now += 60000;
+    openWolfVote(rig, wolf);
+    expect(view(rig, wolf).deadline).toBe(rig.clock.now + 30000);
+    rig.clock.now += 30000;
     collect(rig, rig.table.tick(rig.clock.now));
     // 夜 B:女巫 60s,对外天亮时刻 = 60s。
     const witch = idWithRole(rig, 'witch');
@@ -1421,7 +1497,7 @@ describe('狼人杀·猎人确定性(A7)', () => {
 });
 
 describe('狼人杀·女巫早死与票保密(B3)', () => {
-  it('女巫早死:次夜 A→B 不给任何视图,夜长不变,照常天亮', () => {
+  it('女巫早死:次夜 A→B 不发行动提醒,夜长不变,照常天亮', () => {
     const rig = makeRig(167, 1);
     startGame(rig);
     runNightA(rig, { kill: null });
@@ -1435,6 +1511,7 @@ describe('狼人杀·女巫早死与票保密(B3)', () => {
     expect(view(rig, 's1').day).toBe(2);
     // 夜 A 到点:closeNightA 不给任何视图(女巫已死,夜 B 没人需要行动)。
     const wolf = rig.ids.find((id) => roleOf(rig, id) === 'wolf')!;
+    openWolfVote(rig, wolf);
     const aDeadline = view(rig, wolf).deadline as number;
     rig.clock.now = aDeadline;
     const stepA = rig.table.tick(aDeadline);
@@ -1548,8 +1625,10 @@ describe('狼人杀·引擎面与恢复(B4/D1/D2)', () => {
               if (!view(rig, id).canAct) continue;
               const myMove = view(rig, id).myMove as string;
               acted = true;
-              if (myMove === 'wolf_chat') {
+              if (myMove === 'wolf_chat' && !view(rig, id).submitted?.includes('wolf_chat')) {
                 collect(rig, act(rig, id, { move: 'wolf_chat', text: '过路,别投我' }));
+              } else if (myMove === 'wolf_chat') {
+                continue;
               } else if (myMove === 'wolf_kill') {
                 collect(rig, act(rig, id, { move: 'wolf_kill', ...(killTarget !== undefined ? { target: killTarget } : {}) }));
               } else if (myMove === 'witch') {
@@ -1563,7 +1642,7 @@ describe('狼人杀·引擎面与恢复(B4/D1/D2)', () => {
             if (!acted) break;
           }
           hooks?.night?.();
-          advance(rig, T + 1);
+          advance(rig, (rig.table.nextWakeAt() ?? rig.clock.now + T + 1) - rig.clock.now);
           continue;
         }
         if (phase.phase === 'speech') {
@@ -1636,13 +1715,12 @@ describe('狼人杀·引擎面与恢复(B4/D1/D2)', () => {
     const wolf = rig.ids.find((id) => roleOf(rig, id) === 'wolf')!;
     const base = rig.clock.now;
     const d0 = view(rig, wolf).deadline as number;
-    expect(d0 - base).toBe(T); // 夜 A 截止 = 入夜时刻 + T
+    expect(d0 - base).toBe(T / 2);
     rig.table.rearm(base, 100, 10);
-    expect(view(rig, wolf).deadline as number).toBe(base + T + 100); // 第一次:平移 100ms
+    expect(view(rig, wolf).deadline as number).toBe(d0 + 100);
     rig.table.rearm(base, 50, 10);
     const d2 = view(rig, wolf).deadline as number;
-    expect(d2).toBe(base + T + 150); // 第二次:在第一次结果上只按 50ms 平移
-    expect(d2).not.toBe(base + T + 250); // 不是把第一次的 100ms 再叠一遍
+    expect(d2).toBe(d0 + 150);
   });
 
   it('白天放逐+遗言之后入夜:day 递增、夜晚事件出现,不再原地开第二轮白天发言(流程 X→A)', () => {

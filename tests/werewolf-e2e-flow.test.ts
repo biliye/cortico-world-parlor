@@ -79,8 +79,14 @@ const collect = (rig: Rig, step: TableStep | null): void => {
   rig.events.push(...step.events);
 };
 
-const act = (rig: Rig, id: string, body: Record<string, unknown>): TableStep =>
-  rig.table.act(id, { windowId: view(rig, id).windowId, ...body }, rig.clock.now);
+const act = (rig: Rig, id: string, body: Record<string, unknown>): TableStep => {
+  const own = view(rig, id);
+  if (body.move === 'wolf_kill' && own.wolfNightAction === 'chat') {
+    rig.clock.now = own.deadline;
+    collect(rig, rig.table.tick(rig.clock.now));
+  }
+  return rig.table.act(id, { windowId: view(rig, id).windowId, ...body }, rig.clock.now);
+};
 
 const startGame = (rig: Rig): void => {
   collect(rig, rig.table.start('s1', rig.clock.now));
@@ -107,6 +113,8 @@ const nightA = (
       const text = typeof opts.chat === 'function' ? opts.chat(id) : opts.chat;
       collect(rig, act(rig, id, { move: 'wolf_chat', text }));
     }
+  }
+  for (const id of aliveWolves(rig)) {
     if (opts.killVotes && id in opts.killVotes) {
       const target = opts.killVotes[id];
       collect(rig, act(rig, id, { move: 'wolf_kill', ...(target === null ? {} : { target }) }));

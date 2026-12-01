@@ -7,13 +7,16 @@
  * /play/assets/assets/werewolf/roles/*.jpg（双层 assets/，与 coo-chip.png 同形）；
  * 少写一层 assets 的 /play/assets/werewolf/... 会落在 src/web/werewolf/ 上，404。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reactive } from 'vue';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ParlorServer } from '../src/room/server.ts';
+import { WerewolfTable } from '../src/room/games/werewolf-table.ts';
+import { gameComponent } from './helpers/game-component.ts';
 
 const ROLES = ['wolf', 'villager', 'seer', 'witch', 'hunter', 'guard'] as const;
 const MIN_ROLE_JPG_BYTES = 10 * 1024;
@@ -93,4 +96,93 @@ describe('狼人杀网页：素材与打包完整性', () => {
     expect(vue).toContain('/play/assets/assets/werewolf/roles/${role}.jpg');
     expect(vue).toContain('new Image()');
   });
+});
+
+it('狼队网页先显示私聊输入，换窗后保留聊天并显示刀票，非狼看不到私聊', async () => {
+  const ids = ['s1', 's2', 's3', 's4', 's5', 's6'];
+  const start = 1000;
+  const table = new WerewolfTable({
+    host: { id: ids[0], name: ids[0], kind: 'pet', clientVersion: '0.55.0' }, now: start, seatCount: 6,
+  });
+  for (const id of ids.slice(1)) table.join({ id, name: id, kind: 'pet', clientVersion: '0.55.0' });
+  table.start(ids[0], start);
+  const night = table.nextWakeAt()!;
+  table.tick(night);
+  const role = (id: string) => (table.view(id) as { role: string }).role;
+  const wolf = ids.find(id => role(id) === 'wolf')!;
+  const villager = ids.find(id => role(id) === 'villager')!;
+  const chatWindow = (table.view(wolf) as { windowId: string }).windowId;
+  table.act(wolf, { windowId: chatWindow, move: 'wolf_chat', text: '等同伴商量' }, night);
+
+  const game = gameComponent('WerewolfGame.vue');
+  const render = (id: string) => game.html({
+    view: {
+      table: table.public(), priv: table.view(id), me: { id, name: id }, now: night, seats: [],
+      names: new Map(), classes: new Map(), online: [], endEvent: null, recent: [],
+    },
+    ctx: { serverNow: () => night },
+  });
+  const chat = await render(wolf);
+  expect(chat).toContain('聊天结束后交刀票');
+  expect(chat).toContain('等同伴商量');
+  expect(chat).not.toContain('>弃刀</button>');
+  const deadline = (table.view(wolf) as { deadline: number }).deadline;
+  table.tick(deadline);
+  const vote = await render(wolf);
+  expect(vote).toContain('>弃刀</button>');
+  expect(vote).toContain('等同伴商量');
+  expect(vote).not.toContain('>交狼聊</button>');
+  expect(await render(villager)).not.toContain('等同伴商量');
+});
+
+it('狼聊网页随快照更新八条预览，向前翻页再合并较早消息', async () => {
+  const entries = Array.from({ length: 11 }, (_, index) => ({ index, seatNo: 1, name: '小鲸', text: `消息 ${index}` }));
+  const fetcher = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[1]] } }))
+    .mockResolvedValueOnce(Response.json({ log: { wolfChats: [entries[0]] } }));
+  const game = gameComponent('WerewolfGame.vue');
+  const props = {
+    view: reactive({
+      table: { tableId: 't-wolf', status: 'playing', phase: 'night', day: 2 },
+      priv: { role: 'wolf', alive: true, wolfChat: entries.slice(0, 8) },
+      me: { id: 's1', name: '小鲸' }, seats: [], names: new Map(), classes: new Map(), online: [], recent: [],
+    }),
+    ctx: { toast: vi.fn(), serverNow: () => 0 },
+  };
+  const { state, stop } = game.logic(props);
+  try {
+    expect(state.wolfChatBefore.value).toBeNull();
+    props.view.priv.wolfChat = entries.slice(1, 9);
+    expect(state.wolfChat.value).toEqual(entries.slice(1, 9));
+    expect(state.wolfChatBefore.value).toBe(0);
+    expect(await game.html(props)).toContain('查看更早的狼聊');
+    props.view.priv.wolfChat = entries.slice(2, 10);
+    expect(state.wolfChatBefore.value).toBe(1);
+    await state.loadWolfChat();
+    expect(state.wolfChat.value).toEqual(entries.slice(1, 10));
+    expect(state.wolfChatBefore.value).toBe(0);
+    await state.loadWolfChat();
+    expect(state.wolfChat.value).toEqual(entries.slice(0, 10));
+    expect(state.wolfChatBefore.value).toBeNull();
+    props.view.priv.wolfChat = entries.slice(3);
+    expect(state.wolfChat.value).toEqual(entries);
+    expect(state.wolfChatBefore.value).toBeNull();
+    props.view.table.day = 3;
+    const newNight = [{ ...entries[0], text: '新的一夜' }];
+    props.view.priv.wolfChat = newNight;
+    expect(state.wolfChat.value).toEqual(newNight);
+    expect(fetcher.mock.calls.map(([request]) => {
+      const { searchParams, pathname } = new URL(String(request), 'http://parlor.test');
+      return {
+        pathname, table: searchParams.get('table'), day: searchParams.get('day'),
+        chat: searchParams.get('wolfChat'), cursor: searchParams.get('cursor'),
+      };
+    })).toEqual([
+      { pathname: '/v1/table-log', table: 't-wolf', day: '2', chat: '1', cursor: 'wolfChats:1' },
+      { pathname: '/v1/table-log', table: 't-wolf', day: '2', chat: '1', cursor: 'wolfChats:0' },
+    ]);
+  } finally {
+    stop();
+    fetcher.mockRestore();
+  }
 });

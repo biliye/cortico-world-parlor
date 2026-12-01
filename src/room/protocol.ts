@@ -82,6 +82,8 @@ export interface RoomEvent {
   from: string;
   scope: Scope;
   text: string;
+  /** SSE 行动唤醒用的实时文案，归档和回放仍使用 text。 */
+  wakeText?: string;
   mentions?: string[];
   data?: Record<string, unknown>;
 }

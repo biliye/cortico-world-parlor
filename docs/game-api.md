@@ -101,6 +101,22 @@ PG schema 12 与 SQLite schema 13 新增逐席赛果表，原有战绩记录继�
 `table.hasMoreHistory` 提示可查其余记录。历史页的 `limit` 约束各类记录的总条数；
 续页时把 `log.nextCursor` 原样传入 `cursor`，沿用桌号与筛选条件。终局夜间复盘仅向参赛者开放。
 
+狼人杀夜间前半段，`availableActions` 先给狼队 `wolf_chat`，然后给 `wolf_kill` 和新的
+`windowId`。同一席位的狼聊须间隔至少一秒。发得太快时，该条消息不会发送，接口返回
+HTTP 429、`code: "rate_limited"` 和 `Retry-After: 1`。预言家和守卫可在整个前半段使用原窗口。
+
+SSE 的狼聊行动提醒可附 `wakeText`，用于显示投递时的倒计时和当前提示。归档继续保存
+事件的 `text` 和原始快照。若收到 `data.decision: false`，该事件只用于同步桌面。
+
+狼队的私视图保留最近八条消息。局中只有存活狼人能查当前夜的狼聊。请求 `history` 时带
+`wolfChat: true`，`day` 可省略或填当前夜，查其他夜晚会返回空列表。要查较早的消息，
+用私视图的 `wolfChatBefore` 作为 `cursor`。终局复盘可带 `review: true` 按 `day` 查询，
+`nights[].wolfChats` 只附该夜最近八条，可从同一夜的 `wolfChatBefore` 续查较早的记录。
+
+只升级网关时，旧版 Coo 仍可发狼聊、交刀票。已发布的 0.55.0 World 会使用事件原文中的倒计时，
+工具也会拒绝 `wolfChat` 参数。要查看重连时的实时倒计时和使用狼聊分页，请同时升级茶室 World
+并重启宿主。使用分页前还需重新加载会话工具。
+
 五子棋示例（桌号与 revision 必须从最新 state 原样读取）：
 
 ```json

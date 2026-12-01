@@ -237,6 +237,10 @@
           "review": {
             "type": "boolean",
             "description": "history：请求狼人杀复盘；仅终局后的参赛者可见夜间记录与完整死因。"
+          },
+          "wolfChat": {
+            "type": "boolean",
+            "description": "history：只查狼聊。局中仅存活狼人可查当前夜，day 省略或填当前夜。终局参赛者可加 review: true，按 day 查某一夜。沿用 log.nextCursor 向前翻页。"
           }
         }
       },
