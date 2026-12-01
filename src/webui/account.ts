@@ -68,7 +68,7 @@ export async function mountAccount(ctx: WebUiPanelContext): Promise<void> {
   const mobileActions = ui.actions();
   mobileActions.append(generate, mobileStatus);
   mobileControls.append(ui.h('p', null, info.parentAvailable
-    ? '用手机相机扫码，在浏览器确认即可进入家长页。二维码 5 分钟内可用一次。'
+    ? '请用自己的手机扫码，勿转发二维码。二维码 5 分钟内可用一次。浏览器确认后即可进入家长页。'
     : '连接会馆网关后可以扫码登录。'), mobileActions);
   mobileBody.append(mobileControls, qr);
   mobile.body.append(mobileBody);

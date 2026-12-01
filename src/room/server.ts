@@ -327,7 +327,7 @@ export class ParlorServer {
     }
     if (req.method === 'POST' && url.pathname === '/v1/me/rename') {
       const { seat, role } = this.auth(req, url);
-      if (role !== 'pet') throw new HttpError(403, '请用席位令牌改名');
+      if (role !== 'pet') throw new HttpError(403, '请在 Coo 的茶室账户面板修改 Coo 昵称');
       const body = await readJson(req);
       try {
         const name = this.kernel.renameSeat(seat, body.name);

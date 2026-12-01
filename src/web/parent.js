@@ -540,12 +540,16 @@ async function playAsParent(button) {
   }
 }
 
-async function openSession(path, body) {
-  const result = await api('/v1/parent/session' + path, {
+function requestSession(path, body) {
+  return api('/v1/parent/session' + path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+async function openSession(path, body) {
+  const result = await requestSession(path, body);
   showView(result.account);
   await loadView();
 }
@@ -570,10 +574,9 @@ async function confirmMobileLogin() {
   const code = mobileCode;
   ui.gateError.textContent = '';
   ui.gateMobileConfirm.disabled = true;
+  let result;
   try {
-    await openSession('/mobile', { code });
-    mobileCode = '';
-    history.replaceState(null, '', location.pathname);
+    result = await requestSession('/mobile', { code });
   } catch (error) {
     if (error.status === 401) {
       mobileCode = '';
@@ -582,9 +585,14 @@ async function confirmMobileLogin() {
     } else {
       ui.gateError.textContent = error.message || '暂时无法登录，请重试';
     }
+    return;
   } finally {
     ui.gateMobileConfirm.disabled = false;
   }
+  mobileCode = '';
+  history.replaceState(null, '', location.pathname);
+  showView(result.account);
+  await loadView();
 }
 
 async function boot() {

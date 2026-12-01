@@ -2108,7 +2108,7 @@ async function v(t) {
 	let u = n.sheet({ title: "手机扫码登录" }), d = n.h("div", "parlor-account-mobile"), f = n.h("div"), p = n.button("生成登录二维码", { variant: "primary" }), m = a(), h = n.h("img", "parlor-account-qr");
 	h.alt = "手机浏览器登录二维码", h.hidden = !0;
 	let g = n.actions();
-	g.append(p, m), f.append(n.h("p", null, l.parentAvailable ? "用手机相机扫码，在浏览器确认即可进入家长页。二维码 5 分钟内可用一次。" : "连接会馆网关后可以扫码登录。"), g), d.append(f, h), u.body.append(d), p.disabled = !l.parentAvailable;
+	g.append(p, m), f.append(n.h("p", null, l.parentAvailable ? "请用自己的手机扫码，勿转发二维码。二维码 5 分钟内可用一次。浏览器确认后即可进入家长页。" : "连接会馆网关后可以扫码登录。"), g), d.append(f, h), u.body.append(d), p.disabled = !l.parentAvailable;
 	let _;
 	function v() {
 		h.hidden = !0, h.removeAttribute("src");

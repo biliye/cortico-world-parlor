@@ -234,7 +234,7 @@ export async function serveParentRoute(
     if (!web || !account || account.status !== 'active') throw new HttpError(401, '请先登录绑定了家长身份的会馆账号');
     const token = ctx.cookieOf(req, 'parlor_parent');
     const existing = token ? await ctx.coo.verifySession(token) : null;
-    // 同一账号重复点击无需增加会话。不同账号则按这次所选的会馆账号打开。
+    // 保留同账号已有的独立家长登录；会馆派生的会话仅在来源相同时复用。
     if (existing?.account.id === account.id && (!existing.webSessionHash || existing.webSessionHash === web.token_hash)) {
       res.setHeader('cache-control', 'no-store');
       json(res, 200, { account: { id: account.id, cooId: account.cooId, displayName: account.displayName }, expiresAt: existing.expiresAt });

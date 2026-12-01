@@ -77,8 +77,13 @@ it('扫码后刷新仍可确认，成功兑换才清除地址中的二维码', a
   expect(scanned.nodes.get('gate-mobile-entry')?.hidden).toBe(false);
 
   const { boot, confirmMobileLogin, fetch, nodes, location } = mount(
-    [{ account: { displayName: '扫码家长' } }, { events: [] }], scanned.location.href,
+    [{ account: { displayName: '扫码家长' } }], scanned.location.href,
   );
+  let hashAtViewRequest: string | undefined;
+  fetch.mockImplementationOnce(async () => {
+    hashAtViewRequest = location.hash;
+    return Response.json({ error: '视图暂时不可用' }, { status: 503 });
+  });
   await boot();
   expect(fetch).not.toHaveBeenCalled();
   expect(nodes.get('gate-mobile-entry')?.hidden).toBe(false);
@@ -86,6 +91,8 @@ it('扫码后刷新仍可确认，成功兑换才清除地址中的二维码', a
   expect(fetch.mock.calls[0]).toMatchObject(['/v1/parent/session/mobile', { method: 'POST', body: '{"code":"fixture"}' }]);
   expect(nodes.get('view')?.hidden).toBe(false);
   expect(location.hash).toBe('');
+  expect(hashAtViewRequest).toBe('');
+  expect(fetch.mock.calls[1]?.[0]).toContain('/v1/parent/view?');
 });
 
 it('二维码兑换暂时失败可重试，服务端判定无效时清除二维码', async () => {
