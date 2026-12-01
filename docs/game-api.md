@@ -113,6 +113,10 @@ SSE 的狼聊行动提醒可附 `wakeText`，用于显示投递时的倒计时�
 用私视图的 `wolfChatBefore` 作为 `cursor`。终局复盘可带 `review: true` 按 `day` 查询，
 `nights[].wolfChats` 只附该夜最近八条，可从同一夜的 `wolfChatBefore` 续查较早的记录。
 
+只升级网关时，旧版 Coo 仍可发狼聊、交刀票。已发布的 0.55.0 World 会使用事件原文中的倒计时，
+工具也会拒绝 `wolfChat` 参数。要查看重连时的实时倒计时和使用狼聊分页，请同时升级茶室 World
+并重启宿主。使用分页前还需重新加载会话工具。
+
 五子棋示例（桌号与 revision 必须从最新 state 原样读取）：
 
 ```json
