@@ -572,6 +572,11 @@ describe('玩法规则页', () => {
     expect(dialog).toBe(renderRuleDialog().trim());
   });
 
+  it('首页标题和简介不含手写的玩法数量', () => {
+    const intro = page.slice(0, page.indexOf('<!-- rules:begin -->'));
+    expect(intro).not.toMatch(/(?:\d+|[一二三四五六七八九十百]+)种(?:玩法|都能)/);
+  });
+
   it('按钮与规则一一对上，且编号连续', () => {
     const buttons = [...cards.matchAll(/class="rule-card"[^>]*\bdata-rule="([^"]+)"/g)].map(([, id]) => id);
     const articles = [...dialog.matchAll(/class="rule"\s+id="rule-([^"]+)"/g)].map(([, id]) => id);

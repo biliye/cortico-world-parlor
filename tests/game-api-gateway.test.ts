@@ -54,7 +54,10 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
       return events;
     };
     const notification = (await eventsFor(black)).find(event => event.type === 'parlor.table.turn')!;
-    expect(notification.data.table).toMatchObject({ tableId: table, revision: blackState.table.revision });
+    expect(notification.data.table).toMatchObject({
+      tableId: table, revision: blackState.table.revision, turnNo: 1, color: 1,
+      deadline: blackState.table.deadline, hintPoint: blackState.tablePrivate.hint.point,
+    });
     expect(notification.data.table).not.toHaveProperty('board');
     expect((await eventsFor(spectator)).some(event => event.type === 'parlor.table.turn')).toBe(false);
     const action = { type: 'game_action', ...JSON.parse(notification.text.split('parlor_game_action ')[1]), requestId: 'go-hint' };

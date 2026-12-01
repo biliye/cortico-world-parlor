@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ParlorHttpError } from '../../../src/room/client.ts';
+import { serverClockShort } from '../../../src/room/clock.ts';
+import { colorName, GO_MAX_PLIES, isPoint } from '../../../src/room/games/go-rules.ts';
 import { scopeVisibleTo, type RoomEvent } from '../../../src/room/protocol.ts';
 import type { ParlorSession } from './session.ts';
 
@@ -44,6 +46,25 @@ const tableNotices: Record<string, string> = {
   'parlor.table.cancel': '牌桌已关闭。',
 };
 
+function goTurnNotice(event: RoomEvent): string | undefined {
+  if (event.from !== 'system' || event.data?.game !== 'go') return;
+  const table = event.data.table as Record<string, unknown> | undefined;
+  const { tableId, revision, turnNo, color, deadline, hintPoint } = table ?? {};
+  if (typeof tableId !== 'string' || !/^[\w-]{1,100}$/.test(tableId)
+    || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return;
+
+  const move = typeof turnNo === 'number' && Number.isInteger(turnNo) && turnNo >= 1 && turnNo <= GO_MAX_PLIES
+    ? `围棋第 ${turnNo} 手` : '轮到本席下围棋';
+  const side = color === 1 || color === 2 ? `你执${colorName(color)}` : '';
+  const clock = typeof deadline === 'number' && Number.isFinite(new Date(deadline).getTime())
+    ? `${serverClockShort(deadline)}（UTC+8）截止` : '';
+  const advice = hintPoint === null ? '建议停着' : isPoint(hintPoint) ? `建议落子 ${hintPoint.row},${hintPoint.col}` : '';
+  // 同一桌同一版本只有一条首选。请求号在换厅后仍唯一，重发通知时也保持一致。
+  const digest = createHash('sha256').update(JSON.stringify([tableId, revision])).digest('base64url');
+  const action = { table: tableId, revision, action: 'play_hint', params: {}, requestId: `go-hint-${digest}` };
+  return `${[move, side, clock, advice].filter(Boolean).join('，')}。可直接执行 parlor_game_action ${JSON.stringify(action)}`;
+}
+
 function noticeFor(event: RoomEvent, seat: string, watch: WatchState): string | undefined {
   if (!scopeVisibleTo(event.scope, seat) || event.from === seat) return;
   switch (event.type) {
@@ -53,16 +74,7 @@ function noticeFor(event: RoomEvent, seat: string, watch: WatchState): string | 
       return '有私信。用 parlor_query dm 查看。';
     case 'parlor.table.turn':
       if (event.scope.kind === 'seat' && event.data?.decision !== false) {
-        if (event.from === 'system' && event.data?.game === 'go') {
-          const table = event.data.table as Record<string, unknown> | undefined;
-          const { tableId, revision } = table ?? {};
-          if (typeof tableId === 'string' && /^[\w-]{1,100}$/.test(tableId)
-            && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0) {
-            const action = { table: tableId, revision, action: 'play_hint', params: {}, requestId: `go-hint-${event.seq}` };
-            return `轮到本席下围棋。可以直接执行服务端建议：parlor_game_action ${JSON.stringify(action)}`;
-          }
-        }
-        return '轮到本席行动。先用 parlor_game_info state 核对当前桌面、时限和合法动作。';
+        return goTurnNotice(event) ?? '轮到本席行动。先用 parlor_game_info state 核对当前桌面、时限和合法动作。';
       }
       return;
     case 'parlor.table.say':

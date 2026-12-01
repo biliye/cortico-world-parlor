@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 import { GoTable } from '../src/room/games/go-table.ts';
 import { gameById } from '../src/room/games/registry.ts';
-import { gameActionBody } from '../src/room/game-api.ts';
+import { gameActionBody, gameActions } from '../src/room/game-api.ts';
 import { compactGameResult } from '../src/world-render.ts';
 import { gameComponent } from './helpers/game-component.ts';
 
@@ -85,6 +86,7 @@ describe('9 路围棋', () => {
     const game = gameById('go')!;
     const notification = table.turnNotification(black.id, 'table-1', 4)!;
     expect(notification.view).not.toHaveProperty('board');
+    expect(notification.view).toMatchObject({ color: 1, turnNo: 1, deadline: now + 60_000 });
     expect(table.turnNotification(white.id, 'table-1', 4)).toBeNull();
     const command = JSON.parse(notification.text.split('parlor_game_action ')[1]);
     expect(command).toEqual({ table: 'table-1', revision: 4, action: 'play_hint', params: {} });
@@ -92,10 +94,13 @@ describe('9 路围棋', () => {
     const result = compactGameResult({
       table: { ...table.public(), id: 'table-1', revision: 4 },
       tablePrivate: { ...table.view(black.id), tableId: 'table-1', revision: 4 },
+      availableActions: gameActions(game),
     });
     expect(result.tablePrivate).toMatchObject({ hint, canAct: true });
     expect(result.tablePrivate).not.toHaveProperty('board');
     expect(result.table).toMatchObject({ board: expect.stringContaining('.........\n.........') });
+    expect(result.actionHelp).toBe(game.action.description);
+    expect(result.availableActions).toMatchObject([{ action: 'place' }, { action: 'play_hint' }, { action: 'pass' }, { action: 'resign' }]);
     expect(() => gameActionBody(game, 'place', { row: 1 })).toThrow('row 和 col');
     expect(() => gameActionBody(game, 'play_hint', { row: 1 })).toThrow('params 为 {}');
     table.act(black.id, game.toAction(gameActionBody(game, command.action, command.params)), now);
@@ -122,5 +127,36 @@ describe('9 路围棋', () => {
     expect(watched).toContain('观战');
     expect(watched).not.toContain('确认落子');
     expect(watched.match(/<button[^>]*disabled/g)).toHaveLength(81);
+  });
+
+  it('观战时显示认输玩家的名字', async () => {
+    const table = started();
+    table.act(black.id, { action: 'resign' }, now);
+    const component = gameComponent('GoGame.vue');
+    const view = { table: table.public(), priv: null, me: { id: 'spectator' } };
+    const html = await component.html({ view, ctx: {} });
+    expect(html).toContain('白方 获胜');
+    expect(html).toContain('黑方 认输');
+    expect(html).not.toContain('对手认输');
+  });
+
+  it.each([black, { id: 'spectator', name: '旁观者' }])('隔离桌对 $name 显示提示且不挂棋盘', async (viewer) => {
+    const componentFor = vi.fn();
+    const component = gameComponent('../GameHost.vue', {
+      '../stores/parlor.ts': {
+        activeTable: ref({ game: 'go', status: 'playing', host: black.id, frozen: true, text: '围棋桌恢复失败，已经隔离' }),
+        snapshot: ref({ seat: viewer }),
+      },
+      '../lib/games.ts': { gameOf: () => ({ endScreen: true }) },
+      '../lib/game-components.ts': { componentFor },
+      '../stores/chat.ts': {},
+      '../stores/ui.ts': {},
+      '../stores/view.ts': {},
+    });
+    const html = await component.html({});
+    expect(html).toContain('牌桌已暂停');
+    expect(html).toContain('围棋桌恢复失败，已经隔离');
+    expect(html).toContain('返回客厅');
+    expect(componentFor).not.toHaveBeenCalled();
   });
 });

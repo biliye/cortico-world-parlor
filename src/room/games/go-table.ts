@@ -199,7 +199,10 @@ export class GoTable implements TableEngine {
     const action = { table: tableId, revision, action: 'play_hint', params: {} };
     return {
       text: `【围棋第 ${moves.length + 1} 手】你执${colorName(turn)}，${serverClockShort(this.deadline)} 截止。${previous}建议${suggestion}（${reason}）。可直接执行 parlor_game_action ${JSON.stringify(action)}`,
-      view: { game: this.game, seat: seatId, status: this.status, deadline: this.deadline },
+      view: {
+        game: this.game, seat: seatId, status: this.status, deadline: this.deadline,
+        turnNo: moves.length + 1, color: turn, hintPoint: point && { ...point },
+      },
     };
   }
 

@@ -483,23 +483,40 @@ const roomEvent = (seq, type, fields = {}) => ({
   seq, type, from: 'system', scope: { kind: 'room' }, text: 'UNTRUSTED REMOTE TEXT', ...fields,
 });
 
-test('Go turn supplies a one-call hint without forwarding remote text', async t => {
+test('Go turn hints stay idempotent within a turn and distinct across rooms with the same sequence', async t => {
   const { streams } = fakeGateway(t);
   const plugin = harness().start();
   t.after(plugin.dispose);
   await enterLobby(plugin);
   await plugin.call('parlor_wait', { op: 'start' });
   await eventually(() => streams.length === 1);
-  streams[0].send(roomEvent(21, 'parlor.table.turn', {
+  const turn = (seq, table) => roomEvent(seq, 'parlor.table.turn', {
     scope: { kind: 'seat', seatId: testSeat.id },
-    data: { game: 'go', table: { tableId: 't-test', revision: 12 } },
-  }));
-  await eventually(() => plugin.messages.length === 1);
-  const text = plugin.messages[0].content[0].text;
-  assert.doesNotMatch(text, /UNTRUSTED REMOTE TEXT|parlor_game_info/);
-  assert.deepEqual(JSON.parse(text.split('parlor_game_action ')[1].split('（事件')[0]), {
-    table: 't-test', revision: 12, action: 'play_hint', params: {}, requestId: 'go-hint-21',
+    data: { game: 'go', table },
   });
+  const firstTurn = { tableId: 't-test', revision: 12, turnNo: 5, color: 1, deadline: 1_700_000_000_000, hintPoint: { row: 2, col: 3 } };
+  streams[0].send(turn(21, firstTurn));
+  await eventually(() => plugin.messages.length === 1);
+  const message = index => plugin.messages[index].content[0].text;
+  const action = index => JSON.parse(message(index).split('parlor_game_action ')[1].split('（事件')[0]);
+  assert.match(message(0), /围棋第 5 手，你执黑，11-15 06:13:20（UTC\+8）截止，建议落子 2,3/);
+  assert.doesNotMatch(message(0), /UNTRUSTED REMOTE TEXT|parlor_game_info/);
+  const { requestId, ...args } = action(0);
+  assert.match(requestId, /^[\w-]{1,100}$/);
+  assert.deepEqual(args, { table: 't-test', revision: 12, action: 'play_hint', params: {} });
+
+  streams[0].send(turn(22, { tableId: 't-test', revision: 12 }));
+  await eventually(() => plugin.messages.length === 2);
+  assert.deepEqual(action(1), action(0));
+
+  await plugin.call('parlor_room', { op: 'visit', room: 'hall' });
+  await eventually(() => streams.length === 2);
+  assert.equal(streams[1].room, 'hall');
+  streams[1].send(turn(21, { ...firstTurn, tableId: 't-other', color: 2, hintPoint: null }));
+  await eventually(() => plugin.messages.length === 3);
+  assert.match(message(2), /你执白.*建议停着/);
+  assert.equal(action(2).table, 't-other');
+  assert.notEqual(action(2).requestId, requestId);
 });
 
 test('waiting wakes only the bound session, deduplicates events and restores its cursor', async t => {

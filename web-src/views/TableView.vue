@@ -30,7 +30,7 @@ const canJoin = computed(() => table.value?.status === 'open' && !seated.value &
 const startReady = computed(() => !!table.value && canStartTable(table.value));
 const canStart = computed(() => table.value?.status === 'open' && seated.value && host.value && startReady.value);
 const startBlockers = computed(() => table.value ? tableStartBlockers(table.value) : []);
-const activeStage = computed(() => table.value?.status === 'bidding' || table.value?.status === 'playing');
+const activeStage = computed(() => !table.value?.frozen && (table.value?.status === 'bidding' || table.value?.status === 'playing'));
 
 const names = computed(() => {
   const map = new Map<string, string>();
@@ -139,7 +139,7 @@ async function run(task: () => Promise<unknown>): Promise<void> {
     <div v-else-if="table" class="table-head-host">
       <div class="lobby-head">
         <div>
-          <span class="eyebrow">{{ gameLabel(table.game) }} · {{ STATUS_LABELS[table.status] || table.status }}</span>
+          <span class="eyebrow">{{ gameLabel(table.game) }} · {{ table.frozen ? '已隔离' : STATUS_LABELS[table.status] || table.status }}</span>
           <h1>{{ table.label || gameLabel(table.game) }}</h1>
           <p>桌号 {{ tableIdOf(table) || '—' }}</p>
         </div>
@@ -154,7 +154,7 @@ async function run(task: () => Promise<unknown>): Promise<void> {
       <button class="btn primary" type="button" @click="backToRoom">回到客厅</button>
     </section>
 
-    <template v-else-if="table.status === 'open'">
+    <template v-else-if="!table.frozen && table.status === 'open'">
       <section class="panel">
         <div class="panel-head">
           <h2>桌上的人</h2>

@@ -98,6 +98,8 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
     const { tableId, revision, seat, canAct, hint } = view;
     output.tablePrivate = { tableId, revision, seat, canAct, hint };
     if (Array.isArray(result.availableActions)) {
+      const description = result.availableActions[0]?.description;
+      if (typeof description === 'string') output.actionHelp = description;
       output.availableActions = result.availableActions.map(({ action, parameters }) => ({ action, parameters }));
     }
   } else if (view && isBoardGame(view.game) && Array.isArray(view.board)) {

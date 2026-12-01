@@ -23,6 +23,11 @@ const table = computed(() => props.view.table as GoView);
 const mine = computed(() => props.view.priv as { canAct?: boolean; hint?: GoHint } | null);
 const mySeat = computed(() => table.value.seats.find(seat => seat.id === props.view.me.id));
 const winner = computed(() => table.value.seats.find(seat => seat.id === table.value.winner));
+const resignText = computed(() => {
+  const resigned = table.value.seats.find(seat => seat.id !== table.value.winner);
+  if (mySeat.value) return resigned?.id === mySeat.value.id ? '你认输了' : '对手认输';
+  return resigned ? `${resigned.name} 认输` : '本局因认输结束';
+});
 const canPlay = computed(() => Boolean(mySeat.value && mine.value?.canAct && table.value.status === 'playing'));
 const selected = ref<number | null>(null);
 const showHint = ref(false);
@@ -69,7 +74,7 @@ async function submit(action: Action): Promise<void> {
     <div v-if="table.status === 'ended'" class="go-result" role="status">
       <strong>{{ mySeat ? (winner?.id === mySeat.id ? '你赢了' : '你输了') : winner?.name + ' 获胜' }}</strong>
       <span v-if="table.score">{{ table.cause === 'limit' ? '达到手数上限 · ' : '' }}黑 {{ table.score.black }} · 白 {{ table.score.whiteTotal }}（含贴目）</span>
-      <span v-else-if="table.cause === 'resign'">{{ mySeat && winner?.id !== mySeat.id ? '你认输了' : '对手认输' }}</span>
+      <span v-else-if="table.cause === 'resign'">{{ resignText }}</span>
       <button v-if="mySeat" class="btn primary" type="button" @click="ctx.rematch()">再来一局</button>
       <button class="btn ghost" type="button" @click="ctx.showLobby()">返回客厅</button>
     </div>
