@@ -220,6 +220,11 @@ async function parentPlay(): Promise<void> {
   busy.value = true;
   try {
     const body = await requestParentPlay('', wantedRoom());
+    if (body.useWebSession) {
+      await loadWebPlayer();
+      error.value = '请通过会馆账号入口下场。';
+      return;
+    }
     removeEntryMode();
     if (body.globalEntry) {
       beginGlobalEntry(body.globalEntry, { room: body.room, parent: true });
@@ -274,6 +279,7 @@ async function parentPlay(): Promise<void> {
         <p v-if="props.inviteCode" class="note">要使用这张新邀请，请先退出当前会馆登录。</p>
         <div v-if="player.guest && !player.seated" class="field"><label for="resume-guest-name">游客昵称</label><input id="resume-guest-name" v-model="guestName" maxlength="24" autocomplete="nickname"></div>
         <button class="btn primary" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="play">{{ player.seated ? (player.guest ? '继续试玩' : '接管席位') : (player.guest ? '进入试玩客厅' : '进入所选客厅') }}</button>
+        <a v-if="!player.guest" class="btn ghost" href="/parent?from=play">家长页</a>
         <button class="btn ghost" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="logout">{{ player.guest ? '结束试玩' : '退出登录' }}</button>
         <WebInvites v-if="!player.guest" />
       </template>
@@ -286,7 +292,7 @@ async function parentPlay(): Promise<void> {
           <div class="field"><label for="login-name">登录名</label><input id="login-name" v-model="loginName" maxlength="48" autocomplete="username" required></div>
           <div class="field"><label for="login-password">密码</label><input id="login-password" v-model="password" type="password" autocomplete="current-password" required></div>
           <button class="btn primary" type="submit" :disabled="busy || checkingPlayer || !!statusError">登录</button>
-          <p class="note">可从 Coo 的家长页设置登录名和密码。</p>
+          <p class="note">可在 Coo 的「鲸语茶室 → 账户」或家长页设置登录名和密码。</p>
         </form>
         <button v-else-if="redeemRecovery === 'accepted'" class="btn ghost" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="useAnotherInvite">使用另一张邀请</button>
         <form v-else @submit.prevent="redeem">

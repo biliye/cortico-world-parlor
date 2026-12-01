@@ -325,6 +325,20 @@ export class ParlorServer {
       this.stream(req, res, url);
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/v1/me/rename') {
+      const { seat, role } = this.auth(req, url);
+      if (role !== 'pet') throw new HttpError(403, '请用席位令牌改名');
+      const body = await readJson(req);
+      try {
+        const name = this.kernel.renameSeat(seat, body.name);
+        this.schedulePersist();
+        json(res, 200, { name });
+      } catch (error) {
+        if (error instanceof RoomError) throw new HttpError(roomStatus(error), error.message);
+        throw error;
+      }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/v1/room') {
       const auth = this.auth(req, url);
       const since = Number(url.searchParams.get('since') ?? 0) || 0;

@@ -6,6 +6,10 @@ const ui = {
   account: document.getElementById('account'),
   gate: document.getElementById('gate'),
   gateForm: document.getElementById('gate-form'),
+  gateKeyEntry: document.getElementById('gate-key-entry'),
+  gateMobileEntry: document.getElementById('gate-mobile-entry'),
+  gateMobileForm: document.getElementById('gate-mobile-form'),
+  gateMobileConfirm: document.getElementById('gate-mobile-confirm'),
   gateKey: document.getElementById('key'),
   gateError: document.getElementById('gate-error'),
   view: document.getElementById('view'),
@@ -166,6 +170,8 @@ function showGate(message = '') {
   lastSignature = '';
   ui.backToTea.hidden = true;
   ui.gate.hidden = false;
+  ui.gateKeyEntry.hidden = false;
+  ui.gateMobileEntry.hidden = true;
   ui.view.hidden = true;
   ui.stories.replaceChildren();
   ui.invites.replaceChildren();
@@ -510,6 +516,10 @@ async function playAsParent(button) {
       headers: { 'content-type': 'application/json' },
       body: '{}',
     });
+    if (result.useWebSession) {
+      location.href = '/play';
+      return;
+    }
     if (result.globalEntry) {
       beginGlobalEntry(result.globalEntry, { room: result.room, parent: true }, location.origin + '/play');
       return;
@@ -530,18 +540,22 @@ async function playAsParent(button) {
   }
 }
 
+async function openSession(path, body) {
+  const result = await api('/v1/parent/session' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  showView(result.account);
+  await loadView();
+}
+
 async function openWithKey(key) {
   ui.gateError.textContent = '';
   const button = ui.gateForm.querySelector('button');
   button.disabled = true;
   try {
-    const result = await api('/v1/parent/session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ key }),
-    });
-    showView(result.account);
-    await loadView();
+    await openSession('', { key });
   } catch (error) {
     showGate(error.message || '打不开这个家长链接');
   } finally {
@@ -549,20 +563,71 @@ async function openWithKey(key) {
   }
 }
 
+let mobileCode = '';
+
+async function confirmMobileLogin() {
+  if (!mobileCode || ui.gateMobileConfirm.disabled) return;
+  const code = mobileCode;
+  ui.gateError.textContent = '';
+  ui.gateMobileConfirm.disabled = true;
+  try {
+    await openSession('/mobile', { code });
+    mobileCode = '';
+  } catch (error) {
+    if (error.status === 401) {
+      mobileCode = '';
+      showGate(error.message);
+    } else {
+      ui.gateError.textContent = error.message || '暂时无法登录，请重试';
+    }
+  } finally {
+    ui.gateMobileConfirm.disabled = false;
+  }
+}
+
 async function boot() {
-  const hash = location.hash.replace(/^#/, '');
-  if (hash.startsWith('key=')) {
-    const key = decodeURIComponent(hash.slice(4));
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const key = hash.get('key');
+  const code = hash.get('code');
+  const fromPlay = new URLSearchParams(location.search).get('from') === 'play';
+  if (key !== null || code !== null || fromPlay) {
     history.replaceState(null, '', location.pathname);
+  }
+  if (key !== null) {
     await openWithKey(key);
     return;
+  }
+  if (code !== null) {
+    mobileCode = code;
+    showGate();
+    if (!code) {
+      showGate('二维码无效，请在电脑端重新生成');
+      return;
+    }
+    ui.gateKeyEntry.hidden = true;
+    ui.gateMobileEntry.hidden = false;
+    ui.gateMobileConfirm.focus();
+    return;
+  }
+  if (fromPlay) {
+    try {
+      await openSession('/web', {});
+      return;
+    } catch (error) {
+      if (![401, 404].includes(error.status)) {
+        showGate(error.message || '暂时无法登录家长页');
+        return;
+      }
+    }
   }
   try {
     const me = await api('/v1/parent/me');
     showView(me.account);
     await loadView();
   } catch (error) {
-    showGate(error.status === 401 ? '' : (error.message || '连不上客厅'));
+    showGate(error.status === 401
+      ? (fromPlay ? '请使用绑定了家长身份的会馆账号登录，或从 Coo 扫码。' : '')
+      : (error.message || '连不上客厅'));
   }
 }
 
@@ -935,6 +1000,10 @@ ui.gateForm.addEventListener('submit', (event) => {
     return;
   }
   void openWithKey(key);
+});
+ui.gateMobileForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void confirmMobileLogin();
 });
 
 ui.refresh?.addEventListener('click', async () => {

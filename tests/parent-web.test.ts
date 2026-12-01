@@ -24,7 +24,7 @@ class TestNode {
   close() { this.open = false; }
 }
 
-const mount = (responses: unknown[] = []) => {
+const mount = (responses: unknown[] = [], address = '/parent') => {
   const nodes = new Map<string, TestNode>();
   const fetch = vi.fn();
   for (const body of responses) fetch.mockResolvedValueOnce(Response.json(body));
@@ -47,17 +47,39 @@ const mount = (responses: unknown[] = []) => {
   const renderer = runInNewContext(source + `
     mountGuestInvites = () => {};
     render = captureRender;
-    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory })
+    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
     mountStoryArchive: vi.fn(),
-    location: { origin: 'https://parlor.test' },
+    location: new URL(address, 'https://parlor.test'),
+    history: { replaceState: vi.fn() },
   }) as { renderMail(view: unknown): void; renderLog(view: unknown): void; loadView(): Promise<boolean>;
     playAsParent(button: { disabled: boolean }): Promise<void>;
     showView(account: { displayName: string }): void;
-    saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void> };
+    saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
+    boot(): Promise<void>; confirmMobileLogin(): Promise<void> };
   return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry };
 };
+
+it('从会馆进入家长页时先换会话，再读家长视图', async () => {
+  const { boot, fetch, nodes } = mount([{ account: { displayName: '家长' } }, { events: [] }], '/parent?from=play');
+  await boot();
+  expect(fetch.mock.calls[0]).toMatchObject(['/v1/parent/session/web', { method: 'POST', body: '{}' }]);
+  expect(fetch.mock.calls[1]?.[0]).toContain('/v1/parent/view?');
+  expect(nodes.get('view')?.hidden).toBe(false);
+});
+
+it('扫码链接在用户确认之前不兑换；确认后进入家长页', async () => {
+  const { boot, confirmMobileLogin, fetch, nodes } = mount(
+    [{ account: { displayName: '扫码家长' } }, { events: [] }], '/parent#code=fixture',
+  );
+  await boot();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(nodes.get('gate-mobile-entry')?.hidden).toBe(false);
+  await confirmMobileLogin();
+  expect(fetch.mock.calls[0]).toMatchObject(['/v1/parent/session/mobile', { method: 'POST', body: '{"code":"fixture"}' }]);
+  expect(nodes.get('view')?.hidden).toBe(false);
+});
 
 const deferredResponse = () => {
   let resolve!: (response: Response) => void;

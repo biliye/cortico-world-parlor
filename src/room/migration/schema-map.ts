@@ -113,6 +113,7 @@ const pgOnlyColumns: Readonly<Record<string, readonly string[]>> = {
   rooms: ['business_active_at', 'archive_reason'],
   room_seats: ['business_active_at', 'location_capable'],
   coo_sessions: ['return_room_id'],
+  account_sessions: ['web_session_hash'],
 };
 
 export const addedSourceColumns: Readonly<Record<string, Readonly<Record<string, number>>>> = {

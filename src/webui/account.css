@@ -1,0 +1,47 @@
+.parlor-account {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.parlor-account p {
+  margin: 0 0 12px;
+  line-height: 1.65;
+}
+
+.parlor-account .msgline:empty {
+  display: none;
+}
+
+.parlor-account-mobile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.parlor-account-mobile > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.parlor-account-mobile .actionbar {
+  justify-content: flex-start;
+}
+
+.parlor-account-qr {
+  width: min(200px, 100%);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.parlor-account-form:not([hidden]) {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.parlor-account-form + .parlor-account-form {
+  margin-top: 20px;
+}

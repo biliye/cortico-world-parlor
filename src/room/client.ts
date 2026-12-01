@@ -24,6 +24,17 @@ export interface ReplayResponse {
   older: boolean;
 }
 
+export interface ParlorParentProfile {
+  parentName: string;
+  loginName: string | null;
+}
+
+export interface ParlorMobileLogin {
+  url: string;
+  expiresAt: number;
+  expiresInMs: number;
+}
+
 /**
  * 客户端协议能力版本：World 每次动作都自报，服务端据此判断这只 Coo
  * 能不能玩需要新能力的游戏（狼人杀要 ≥ 0.29.0）。
@@ -54,7 +65,7 @@ async function fetchParlor(url: string, init: RequestInit): Promise<Response> {
 }
 
 export class ParlorClient {
-  private async storyRequest<T>(token: string, path: string, body?: Record<string, unknown>): Promise<T> {
+  private async requestJson<T>(token: string, path: string, body?: Record<string, unknown>): Promise<T> {
     const response = await fetchParlor(this.url(path), {
       method: body ? 'POST' : 'GET',
       headers: await this.headers({
@@ -71,23 +82,23 @@ export class ParlorClient {
     const params = new URLSearchParams();
     if (round) params.set('round', round);
     if (after !== undefined) params.set('after', String(after));
-    return this.storyRequest(token, '/v1/story/live?' + params);
+    return this.requestJson(token, '/v1/story/live?' + params);
   }
 
   async storyAction(token: string, action: Record<string, unknown>): Promise<StoryState> {
     if (!token) throw new ParlorHttpError(401, '请先入座，再操作说书厅');
-    return this.storyRequest(token, '/v1/story/action', action);
+    return this.requestJson(token, '/v1/story/action', action);
   }
 
   storyNotice(token: string): Promise<StoryNotice> {
-    return this.storyRequest(token, '/v1/story/notice');
+    return this.requestJson(token, '/v1/story/notice');
   }
 
   storyDiscussion(token: string, round?: string, before?: number): Promise<StoryChatPage> {
     const params = new URLSearchParams();
     if (round) params.set('round', round);
     if (before !== undefined) params.set('before', String(before));
-    return this.storyRequest(token, '/v1/story/chat?' + params);
+    return this.requestJson(token, '/v1/story/chat?' + params);
   }
 
   storyHistory(token: string, cursor?: StoryCursor, personal = false, forward = false): Promise<StoryPage> {
@@ -97,11 +108,11 @@ export class ParlorClient {
       params.set('cursorId', cursor.id);
     }
     if (forward) params.set('forward', '1');
-    return this.storyRequest(token, (personal ? '/v1/me/story/archive?' : '/v1/story/archive?') + params);
+    return this.requestJson(token, (personal ? '/v1/me/story/archive?' : '/v1/story/archive?') + params);
   }
 
   storyArchive(token: string, id: string, personal = false): Promise<StoryArchive> {
-    return this.storyRequest(token, (personal ? '/v1/me/story/archive?id=' : '/v1/story/archive?id=') + encodeURIComponent(id));
+    return this.requestJson(token, (personal ? '/v1/me/story/archive?id=' : '/v1/story/archive?id=') + encodeURIComponent(id));
   }
 
   async support(token: string, action: 'feedback' | 'announcements', body?: { text: string; requestId: string }): Promise<{ feedback?: Feedback[] | Feedback; announcements?: Announcement[] }> {
@@ -255,6 +266,29 @@ export class ParlorClient {
     void response.body?.cancel().catch(() => {});
     if (response.ok) return 'valid';
     return response.status === 401 ? 'invalid' : 'unknown';
+  }
+
+  parentProfile(): Promise<ParlorParentProfile> {
+    return this.requestJson('', '/v1/web/desktop/credentials');
+  }
+
+  saveParentCredentials(loginName: string, password: string): Promise<{ loginName: string }> {
+    return this.requestJson('', '/v1/web/desktop/credentials', { loginName, password });
+  }
+
+  renameParent(name: string): Promise<{ account: { displayName: string } }> {
+    return this.requestJson('', '/v1/parent/desktop/rename', { name });
+  }
+
+  mobileLogin(): Promise<ParlorMobileLogin> {
+    return this.requestJson('', '/v1/parent/desktop/login-code', {});
+  }
+
+  async setIdentityName(name: string): Promise<void> {
+    if (!this.global || this.global.name === name) return;
+    await this.refreshing?.catch(() => {});
+    this.global.name = name;
+    this.ticket = undefined;
   }
 
   /** 只改当前令牌所属席位的名字，不重新入座。 */
