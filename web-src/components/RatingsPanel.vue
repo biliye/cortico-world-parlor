@@ -50,10 +50,14 @@ async function loadBoard(gameId: string, selectedView: Board['view'], signal: Ab
   if (selectedView === 'recent') {
     query.set('view', 'recent');
     const data = await api<RecentRatingBoard>(path + '?' + query, { signal });
-    if (!data?.activity || !data.mine) throw new Error('五子棋近期榜暂不可用。');
+    if (!data?.mine || !Array.isArray(data.groups) || !Array.isArray(data.activity?.tiers)) {
+      throw new Error('五子棋近期榜暂不可用。');
+    }
     return { view: 'recent', data };
   }
-  return { view: 'rating', data: await api<RatingBoard>(path + '?' + query, { signal }) };
+  const data = await api<RatingBoard>(path + '?' + query, { signal });
+  if (!data?.mine || !Array.isArray(data.groups)) throw new Error('等级分榜暂不可用。');
+  return { view: 'rating', data };
 }
 
 watch([() => props.open, game, view, () => seat.value?.token, reload], async ([open, gameId, selectedView, token], previous, onCleanup) => {
