@@ -147,7 +147,7 @@ describe('网页玩家', () => {
     expect(chip.status).toBe(200);
     expect(chip.headers.get('content-type')).toContain('image/png');
 
-    expect(page.headers.get('content-security-policy')).toContain("media-src 'self'");
+    expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'");
     const roll = await call('/play/assets/vue/vue-monopoly-roll.mp3');
     expect(roll.status).toBe(200);
     expect(roll.headers.get('content-type')).toBe('audio/mpeg');

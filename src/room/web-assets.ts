@@ -30,7 +30,6 @@ export const PLAY_CSP = [
   "style-src 'self'",
   "connect-src 'self'",
   "img-src 'self'",
-  "media-src 'self'",
   "font-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

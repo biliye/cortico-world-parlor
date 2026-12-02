@@ -6,12 +6,13 @@
  * 所以地图升版后旧局也能照原样画出来。动作只发 `move` 与桌面上的 `turnNo`，
  * 规则、租金额、事件结果都在服务器算。
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import districtArt from '../../assets/monopoly-neighborhood/monopoly-neighborhood.webp';
 import districtIcons from '../../assets/monopoly-neighborhood/monopoly-icons.svg';
 import rollAudio from '../../assets/monopoly-neighborhood/monopoly-roll.mp3';
 import buyAudio from '../../assets/monopoly-neighborhood/monopoly-buy.mp3';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
+import { createMonopolySound } from '../../lib/monopoly-sound.ts';
 import { initialOf } from '../../lib/text.ts';
 import ClockText from './ClockText.vue';
 import Icon from '../Icon.vue';
@@ -133,6 +134,8 @@ function cellIcon(cell: M2dCell): string {
 
 const soundKey = 'parlor.monopoly2d.sound';
 const soundEnabled = ref(false);
+const sound = createMonopolySound(() => soundEnabled.value);
+onBeforeUnmount(sound.dispose);
 try {
   soundEnabled.value = localStorage.getItem(soundKey) === 'on';
 } catch {
@@ -263,13 +266,9 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   const current = priv.value;
   if (!current || !yourTurn.value) return;
   submitting.value = true;
+  const playSound = move === 'pass' ? undefined : sound.prepare(move === 'roll' ? rollAudio : buyAudio);
   void props.ctx.act({ type: 'monopoly2d_action', move, turnNo: current.turnNo ?? turnNo.value })
-    .then((receipt) => {
-      if (!receipt || !soundEnabled.value || move === 'pass') return;
-      const audio = new Audio(move === 'roll' ? rollAudio : buyAudio);
-      audio.volume = 0.28;
-      void audio.play().catch(() => { /* 音频不可用时继续走棋。 */ });
-    })
+    .then((receipt) => { if (receipt) playSound?.(); })
     .catch(() => { /* 失败提示由发送层给，按钮随后恢复 */ })
     .finally(() => { submitting.value = false; });
 }
