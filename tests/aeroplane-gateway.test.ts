@@ -3,15 +3,14 @@ import { WorldServer } from '../src/room/world-server.ts';
 import { ParlorClient } from '../src/room/client.ts';
 import { AeroplaneTable } from '../src/room/games/aeroplane-table.ts';
 import { gameById } from '../src/room/games/registry.ts';
+import { PgDb } from '../src/room/storage/postgres.ts';
 import { pgServerStorage } from './helpers/pg.ts';
 
 let app: WorldServer | undefined;
 afterEach(async () => { await app?.close(); app = undefined; });
 
-async function start(clock?: { now: number }) {
-  app = await WorldServer.create({ ...(await pgServerStorage(':memory:')), port: 0,
-    inviteCode: 'inv', ...(clock ? { now: () => clock.now } : {}),
-  });
+async function start(storage?: Awaited<ReturnType<typeof pgServerStorage>>) {
+  app = await WorldServer.create({ ...(storage ?? await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv' });
   await app.listen();
   const players = await Promise.all(['a', 'b', 'c'].map(async suffix => {
     const client = new ParlorClient(app!.url, { cooId: `coo-generic-${suffix}`, cooSecret: `secret-generic-${suffix}-0123456789` });
@@ -30,11 +29,20 @@ async function post(token: string, body: unknown) {
 }
 
 describe('飞行棋 HTTP 网关（真实 PG）', () => {
-  it('未开等级榜的飞行棋也为实际对战的双方累计会馆活跃', async () => {
+  it.each([
+    { label: '正常赛果累计会馆活跃', malformed: false },
+    { label: '无效赛果保留战绩和跳过原因', malformed: true },
+  ])('未开等级榜的飞行棋 $label', async ({ malformed }) => {
     const create = vi.spyOn(gameById('aeroplane')!, 'create').mockImplementation(({ host, turnMs }) =>
       new AeroplaneTable({ host, turnMs, rollDie: () => 1, firstSeat: () => 0 }));
+    const act = AeroplaneTable.prototype.act;
+    const malformedResult = malformed ? vi.spyOn(AeroplaneTable.prototype, 'act').mockImplementation(function (this: AeroplaneTable, ...args) {
+      const step = act.apply(this, args);
+      return step.ended ? { ...step, seatResults: [] } : step;
+    }) : undefined;
     try {
-      const [a, b, spectator] = await start();
+      const storage = await pgServerStorage(':memory:');
+      const [a, b, spectator] = await start(storage);
       const all = (player: typeof a) => player.client.games(player.token, { op: 'ratings', view: 'activity' });
       expect(await all(a)).toMatchObject({ rows: [], mine: { games: 0 } });
       const opened = await a.client.action(a.token, { type: 'table_open', game: 'aeroplane', requestId: 'activity-open' }, 'lobby');
@@ -48,10 +56,23 @@ describe('飞行棋 HTTP 网关（真实 PG）', () => {
           type: 'game_action', action, params: {}, table, requestId: `activity-action-${index}`, revision,
         })).status).toBe(200);
       }
+      if (malformed) {
+        expect(await all(a)).toMatchObject({ rows: [], mine: { games: 0 } });
+        const db = await PgDb.open({ url: storage.databaseUrl! });
+        try {
+          expect(await db.prepare(`SELECT f.kind, f.payload_json, l.kind AS ledger_kind
+            FROM table_finalizations f JOIN ledger_entries l ON l.id = f.entry_id WHERE f.table_id = ?`).get(table))
+            .toMatchObject({ kind: 'result', ledger_kind: 'game', payload_json: { activitySkipped: 'invalid_seat_results' } });
+        } finally {
+          await db.close();
+        }
+        return;
+      }
       expect(await all(a)).toMatchObject({ mine: { games: 1, position: 1 }, rows: [{ name: 'a' }, { name: 'b' }] });
       expect(await all(b)).toMatchObject({ mine: { games: 1, position: 1 } });
       expect(await all(spectator)).toMatchObject({ mine: { games: 0, position: null } });
     } finally {
+      malformedResult?.mockRestore();
       create.mockRestore();
     }
   });

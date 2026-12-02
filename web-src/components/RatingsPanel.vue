@@ -43,14 +43,14 @@ async function loadBoard(gameId: string, selectedView: Board['view'], signal: Ab
   const path = '/v1/hall/ratings';
   if (selectedView === 'activity') {
     const data = await api<ActivityBoard>(path + '?view=activity', { signal });
-    if (!Array.isArray(data?.rows)) throw new Error('会馆活跃榜暂不可用。');
+    if (!data?.mine || !Array.isArray(data.rows)) throw new Error('会馆活跃榜暂不可用。');
     return { view: 'activity', data };
   }
   const query = new URLSearchParams({ game: gameId });
   if (selectedView === 'recent') {
     query.set('view', 'recent');
     const data = await api<RecentRatingBoard>(path + '?' + query, { signal });
-    if (!data?.activity) throw new Error('五子棋近期榜暂不可用。');
+    if (!data?.activity || !data.mine) throw new Error('五子棋近期榜暂不可用。');
     return { view: 'recent', data };
   }
   return { view: 'rating', data: await api<RatingBoard>(path + '?' + query, { signal }) };

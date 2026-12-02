@@ -138,7 +138,7 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
       for (const tableId of unratedGo) {
         const finalization = await db.prepare(`SELECT f.kind, f.payload_json, l.kind AS ledger_kind
           FROM table_finalizations f JOIN ledger_entries l ON l.id = f.entry_id WHERE f.table_id = ?`).get(tableId);
-        expect(finalization).toMatchObject({ kind: 'result', ledger_kind: 'game', payload_json: { ratingExcluded: true } });
+        expect(finalization).toMatchObject({ kind: 'result', ledger_kind: 'game', payload_json: { ratingSkipped: 'no_actual_play' } });
       }
       const payload = await db.prepare('SELECT payload_json FROM table_finalizations WHERE table_id = ?')
         .get<{ payload_json: { activityPlayers: { cooId: string; team: string | null }[] } }>(go);

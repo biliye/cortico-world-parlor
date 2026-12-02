@@ -125,9 +125,10 @@ export async function settleTable(
   const rating = event.ratingExcluded ? 'off' : gameById(table.game)?.rating ?? 'off';
   const seatRanks = rating === 'off' ? null
     : ratedSeatResults(rating, seatResults, engine.seatIds(), winnerSeatIds, data.tie === true);
-  const ratingSkipped = rating !== 'off' && !seatRanks
+  const invalidRating = rating !== 'off' && !seatRanks
     ? (rating === 'winner' || seatResults?.length ? 'invalid_seat_results' : 'missing_seat_results') : undefined;
-  const activityResults = activityActions?.size && rating === 'off' && !event.ratingExcluded
+  const activityOnly = Boolean(activityActions?.size) && rating === 'off' && !event.ratingExcluded;
+  const activityResults = activityOnly
     ? ratedSeatResults(seatResults == null ? 'winner' : 'rank', seatResults, engine.seatIds(), winnerSeatIds, data.tie === true)
     : seatRanks;
   const activityPlayers = activityResults && activityActions && engine.status === 'ended'
@@ -136,19 +137,21 @@ export async function settleTable(
   // 围棋贴目会给空盘判胜。等级分也要求双方各主动落过一子。
   const goWithoutPlay = table.game === 'go' && seatRanks !== null && activityPlayers.length === 0;
   const rankedSeats = goWithoutPlay ? null : seatRanks;
+  const ratingSkipped = goWithoutPlay ? 'no_actual_play' : invalidRating;
   // 终态表靠主键挡第二次结算；写入保持普通 INSERT，冲突就是要它抛。
   await deps.db.prepare(
     `INSERT INTO table_finalizations(table_id, kind, entry_id, at, payload_json)
      VALUES (?, 'result', ?, ?, ?)`,
   ).run(table.id, entry.id, now, JSON.stringify({
     winners, participants,
-    ...(event.ratingExcluded || goWithoutPlay ? { ratingExcluded: true } : {}),
+    ...(event.ratingExcluded ? { ratingExcluded: true } : {}),
     ...(ratingSkipped ? { ratingSkipped } : {}),
+    ...(activityOnly && !activityResults ? { activitySkipped: 'invalid_seat_results' } : {}),
     ...(activityPlayers.length ? { activityPlayers } : {}),
   }));
   if (rankedSeats) {
     await writeSeatResults(deps.db, table.id, table.game, allSeats, rankedSeats, now);
-  } else if (ratingSkipped) {
+  } else if (invalidRating) {
     deps.db.afterCommit(() => console.error('parlor: 等级分赛果缺失或不一致', table.game, table.id));
   }
   if (rankedSeats || activityPlayers.length) deps.db.afterCommit(() => deps.onTableResult?.(table.game));
