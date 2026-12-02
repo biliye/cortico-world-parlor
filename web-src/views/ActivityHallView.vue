@@ -14,7 +14,7 @@ import {
 import { ApiError, timeoutSignal } from '../api/client.ts';
 import ActivitySurveyForm from '../components/ActivitySurveyForm.vue';
 import Icon from '../components/Icon.vue';
-import { activityRefreshDelay } from '../lib/activity-timing.ts';
+import { activityRefreshDelay, activityRetryDelay } from '../lib/activity-timing.ts';
 
 const props = defineProps<{ standalone?: boolean; fromParent?: boolean }>();
 
@@ -47,7 +47,8 @@ const periodTime = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23', timeZone: 'Asia/Shanghai',
 });
 let disposed = false;
-let periodTimer: number | undefined;
+let hallTimer: number | undefined;
+let hallRetryAttempt = 0;
 
 /** 家长问卷使用浏览器登录会话。入座身份有独立的 Coo 答卷。 */
 async function activityRequest<T>(path: string, body?: object): Promise<T> {
@@ -67,21 +68,31 @@ function requestError(cause: unknown): string {
 }
 
 async function refreshHall(): Promise<void> {
-  if (hallLoading.value) return;
+  if (disposed || hallLoading.value) return;
   hallLoading.value = true;
   hallError.value = '';
-  window.clearTimeout(periodTimer);
+  window.clearTimeout(hallTimer);
   const requestedAt = performance.now();
   try {
     const result = await activityRequest<ActivityHall>('hall');
     if (disposed) return;
     hall.value = result;
+    hallRetryAttempt = 0;
     const delay = activityRefreshDelay(result, Date.now(), performance.now() - requestedAt);
     if (delay !== undefined) {
-      periodTimer = window.setTimeout(() => void refreshHall(), delay);
+      hallTimer = window.setTimeout(() => void refreshHall(), delay);
     }
   } catch (cause) {
-    hallError.value = cause instanceof ApiError && cause.status === 404 ? '当前茶室未开放活动厅。' : requestError(cause);
+    if (disposed) return;
+    const status = cause instanceof ApiError ? cause.status : undefined;
+    hallError.value = status === 404 ? '当前茶室未开放活动厅。' : requestError(cause);
+    const delay = activityRetryDelay(status, hallRetryAttempt);
+    if (delay !== undefined) {
+      hallRetryAttempt++;
+      hallTimer = window.setTimeout(() => void refreshHall(), delay);
+    } else {
+      hallRetryAttempt = 0;
+    }
   } finally {
     hallLoading.value = false;
   }
@@ -210,13 +221,15 @@ async function sendFeedback(): Promise<void> {
 onMounted(() => {
   refreshForeground();
   window.addEventListener('focus', refreshForeground);
+  window.addEventListener('online', refreshForeground);
   window.addEventListener('pageshow', refreshForeground);
   document.addEventListener('visibilitychange', refreshForeground);
 });
 onBeforeUnmount(() => {
   disposed = true;
-  window.clearTimeout(periodTimer);
+  window.clearTimeout(hallTimer);
   window.removeEventListener('focus', refreshForeground);
+  window.removeEventListener('online', refreshForeground);
   window.removeEventListener('pageshow', refreshForeground);
   document.removeEventListener('visibilitychange', refreshForeground);
 });

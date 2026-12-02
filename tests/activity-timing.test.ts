@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ActivityHall, ActivityPeriod } from '../src/room/activity-survey-protocol.ts';
-import { activityRefreshDelay } from '../web-src/lib/activity-timing.ts';
+import { activityRefreshDelay, activityRetryDelay } from '../web-src/lib/activity-timing.ts';
 
 const period: ActivityPeriod = {
   id: 'activity-0', title: '第 0 期', description: '', status: 'upcoming', opensAt: 10_000, closesAt: 20_000,
@@ -28,4 +28,16 @@ it('无档期和已收卷不安排刷新，长档期限制定时器范围', () =
   expect(activityRefreshDelay({ ...hall, current: { ...period, opensAt: null } }, 1, 0)).toBeUndefined();
   expect(activityRefreshDelay({ ...hall, current: { ...period, status: 'closed' } }, 1, 0)).toBeUndefined();
   expect(activityRefreshDelay({ ...hall, current: { ...period, opensAt: 3_000_000_000 } }, 1, 0)).toBe(2_000_000_000);
+});
+
+it('开收卷请求临时失败会重试，退避上限为 30 秒', () => {
+  expect(activityRetryDelay(502, 0)).toBe(2_000);
+  expect(activityRetryDelay(undefined, 1)).toBe(4_000);
+  expect(activityRetryDelay(408, 2)).toBe(8_000);
+  expect(activityRetryDelay(503, 6)).toBe(30_000);
+});
+
+it('明确未开放和权限错误不自动重试', () => {
+  expect(activityRetryDelay(404, 0)).toBeUndefined();
+  expect(activityRetryDelay(403, 0)).toBeUndefined();
 });
