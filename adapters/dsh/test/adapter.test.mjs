@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { apply, inject } from '../src/host.ts';
+import { ACTIVITY_SURVEY_ID, getActivitySurvey } from '../../../src/room/activity-survey-protocol.ts';
 
 const origin = 'http://127.0.0.1:8790';
 const ownerKey = 'test-parent-owner-key';
@@ -116,6 +117,7 @@ function fakeGateway(t, { hallCrowd = [] } = {}) {
   let profileIdentity;
   const streams = [];
   let mode = 'ok';
+  let response = null;
   t.mock.method(globalThis, 'fetch', async (value, init = {}) => {
     const url = new URL(value);
     assert.equal(url.origin, origin);
@@ -133,6 +135,26 @@ function fakeGateway(t, { hallCrowd = [] } = {}) {
         return Response.json({
           token: 'test-identity-ticket', expiresAt: Date.now() + 600_000, person: { handle: '#dsh' },
         });
+      case '/v1/activity/hall':
+        assert.equal(headers.get('x-parlor-identity'), null);
+        return Response.json({ current: { status: 'open', surveyId: ACTIVITY_SURVEY_ID }, past: [], feedbackOpen: true });
+      case '/v1/activity/identity':
+        assert.equal(headers.get('x-parlor-identity'), 'test-identity-ticket');
+        return Response.json({ respondentKey: 'coo-respondent' });
+      case `/v1/activity/survey/${ACTIVITY_SURVEY_ID}`:
+        assert.equal(headers.get('x-parlor-identity'), 'test-identity-ticket');
+        assert.equal(token, null);
+        if (init.method === 'POST') {
+          assert.equal(body.respondentKey, 'coo-respondent');
+          if (mode === 'unknown') throw new Error('connection closed');
+          response = { answers: body.answers, submittedAt: 12345 };
+          return Response.json({ response });
+        }
+        return Response.json({ survey: getActivitySurvey('coo'), response, respondentKey: 'coo-respondent' });
+      case '/v1/activity/feedback':
+        assert.equal(headers.get('x-parlor-identity'), 'test-identity-ticket');
+        assert.deepEqual(body, { respondentKey: 'coo-respondent', message: '想试试猜歌' });
+        return Response.json({ ok: true });
       case '/v1/rooms/hall/join':
       case '/v1/rooms/lobby/join':
         joins++;
@@ -280,8 +302,47 @@ function fakeGateway(t, { hallCrowd = [] } = {}) {
         assert.fail('Unexpected request ' + url.pathname);
     }
   });
-  return { setMode: value => { mode = value; }, joins: () => joins, actions: () => actions, streams };
+  return { setMode: value => { mode = value; }, joins: () => joins, actions: () => actions, streams,
+    surveyResponse: () => response };
 }
+
+test('activity hall keeps one-question drafts local and uses identity without seating', async t => {
+  const gateway = fakeGateway(t);
+  const plugin = harness().start();
+  const activity = (params, sessionId) => plugin.call('parlor_room', { op: 'activity', params }, sessionId);
+  assert.equal((await activity()).current.surveyId, ACTIVITY_SURVEY_ID);
+  const first = await activity({ action: 'start' });
+  assert.equal(first.question.id, 'activity-choice');
+  assert.equal(first.respondentKey, undefined);
+  await assert.rejects(activity({ action: 'question' }, 'other-conversation'), /先用 start/);
+  const gate = await activity({ action: 'answer', questionId: first.question.id, choices: ['speech'] });
+  assert.equal(gate.question.id, 'speech-intro');
+  const speech = await activity({ action: 'answer', questionId: gate.question.id, choices: ['start'] });
+  assert.equal(speech.question.id, 'speech-where');
+  assert.equal(speech.title, '你喜欢 Coo 怎么接话？');
+  assert.equal(gate.total + 10, speech.total);
+  await activity({ action: 'back' });
+  await activity({ action: 'back' });
+  const drawing = await activity({ action: 'answer', questionId: first.question.id, choices: ['drawing'], note: '每轮先约定规则' });
+  assert.equal(drawing.question.id, 'drawing-method');
+  await assert.rejects(activity({ action: 'answer', questionId: first.question.id, choices: ['drawing'] }), /题号已变化/);
+  await assert.rejects(activity({ action: 'submit' }), /继续逐题填写/);
+  const participation = await activity({ action: 'answer', questionId: drawing.question.id, choices: ['by-coo'] });
+  const availability = await activity({ action: 'answer', questionId: participation.question.id });
+  assert.equal((await activity({ action: 'answer', questionId: availability.question.id })).readyToSubmit, true);
+  assert.equal(gateway.surveyResponse(), null);
+  gateway.setMode('unknown');
+  await assert.rejects(activity({ action: 'submit' }), /connection closed/);
+  assert.equal((await activity({ action: 'question' })).readyToSubmit, true);
+  gateway.setMode('ok');
+  assert.deepEqual(await activity({ action: 'submit' }), { ok: true, submittedAt: 12345 });
+  assert.deepEqual(gateway.surveyResponse().answers, {
+    'activity-choice': { choices: ['drawing'], note: '每轮先约定规则' },
+    'drawing-method': { choices: ['by-coo'] },
+  });
+  assert.deepEqual(await activity({ action: 'feedback', text: '想试试猜歌' }), { ok: true });
+  assert.equal(gateway.joins(), 0);
+});
 
 async function enterLobby(plugin) {
   const list = await plugin.call('parlor_room', { op: 'list' });

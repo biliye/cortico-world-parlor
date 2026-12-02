@@ -1,6 +1,8 @@
 import { RoomLifecycle } from './lifecycle.ts';
 import { personalHistory, type AccountHistoryQuery } from './personal-account.ts';
 import { EventDb } from './event-db.ts';
+import { ActivityHallDb, type ActivityActor, type ActivitySchedule } from './activity-hall-db.ts';
+import { ACTIVITY_HALL_CAPABILITY } from './activity-survey-protocol.ts';
 import { DivinationDb } from './divination-db.ts';
 import { DIVINATION_CAPABILITY, DIVINATION_NAME, DIVINATION_ROOM, isDivinationRoom } from './divination-protocol.ts';
 import { historySyncEvent } from './history-sync.ts';
@@ -52,6 +54,7 @@ import { isStoryPath, serveStoryRoute, StoryPresence } from './story-routes.ts';
 import { WebPlayerDb, isWebSeatToken } from './web-player-db.ts';
 import { SseHub } from './gateway-sse.ts';
 import { serveSupportRoute } from './gateway-support.ts';
+import { serveActivityRoute } from './gateway-activity.ts';
 import { serveDivinationRoute } from './gateway-divination.ts';
 import { serveWebPlayerRoute } from './gateway-web-player.ts';
 import { serveLegacyOwnerRoute, serveParentRoute, type ParentRouteContext } from './gateway-parent.ts';
@@ -94,6 +97,8 @@ export interface WorldServerOptions {
   tableTurnMs?: number;
   /** 闲置 RoomHost 缓存淘汰时长（毫秒）；默认 15 分钟，0 = 关。 */
   hostIdleEvictMs?: number;
+  /** 活动厅第 0 期的收卷窗口。省略时展示筹备状态。 */
+  activityPeriod?: ActivitySchedule;
   now?: () => number;
 }
 
@@ -248,6 +253,7 @@ const roomSummary = async (db: Db, room: RoomRow) => {
 
 export class WorldServer {
   private readonly story: StoryDb;
+  private readonly activity: ActivityHallDb;
   private readonly divination: DivinationDb;
   private readonly storyPresence: StoryPresence;
   private readonly db: Db;
@@ -264,6 +270,7 @@ export class WorldServer {
   private readonly webPlayers: WebPlayerDb;
   private readonly peopleConcurrency: number;
   private readonly peopleRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 60 }, PUBLIC_RATE_OVERFLOW);
+  private readonly activityFeedbackRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: HOUR_MS, limit: 5 }, PUBLIC_RATE_OVERFLOW);
   private peopleInFlight = 0;
   private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
   private readonly webLoginIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
@@ -332,6 +339,7 @@ export class WorldServer {
     this.db = db;
     if (options.operatorKey) this.operatorHash = createHash('sha256').update(options.operatorKey).digest();
     this.now = options.now ?? Date.now;
+    this.activity = new ActivityHallDb(db, this.now);
     this.webPlayers = new WebPlayerDb(this.db, this.now);
     this.sseHub = new SseHub(this.db, this.webPlayers, this.now);
     this.story = new StoryDb(db, this.now, () => this.hallId);
@@ -395,6 +403,7 @@ export class WorldServer {
     });
     await migrate(db);
     const server = new WorldServer(db, options);
+    await server.activity.configure(options.activityPeriod);
     await server.init();
     return server;
   }
@@ -974,6 +983,25 @@ export class WorldServer {
     }
   }
 
+  private async activityActor(req: IncomingMessage, asParent: boolean): Promise<ActivityActor> {
+    if (asParent) return { role: 'parent', id: (await this.parentSession(req)).account.id };
+    if (this.verifiedPeople.has(req) || headerValue(req, 'x-parlor-coo') || headerValue(req, 'x-parlor-coo-secret')) {
+      const id = await this.identify(req);
+      const coo = id ? await this.coo.findCoo(id) : undefined;
+      if (coo?.kind === 'pet' && coo.status === 'active') return { role: 'coo', id: coo.id };
+      throw new HttpError(401, '请先用 Coo 身份连接茶室');
+    }
+    const web = cookieOf(req, 'parlor_web');
+    const session = web ? await this.webPlayers.session(web) : undefined;
+    if (session) {
+      const account = session.account_id ? await this.coo.byId(session.account_id) : undefined;
+      if (account?.status === 'active') return { role: 'parent', id: account.id };
+      throw new HttpError(401, '请先用家长账号登录茶室');
+    }
+    const { account } = await this.parentSession(req);
+    return { role: 'parent', id: account.id };
+  }
+
   private async leaveOwnSeat(cooId: string, body: Record<string, unknown>): Promise<{ ok: true; left: boolean }> {
     const expectedSeatId = body.seatId;
     if (typeof expectedSeatId !== 'string' || !expectedSeatId) throw new HttpError(400, '请先获取当前席位');
@@ -1184,6 +1212,20 @@ export class WorldServer {
       });
     }
 
+    if (url.pathname.startsWith('/v1/activity/')) {
+      await serveActivityRoute(req, res, url, {
+        activity: this.activity,
+        actor: () => this.activityActor(req, url.searchParams.get('as') === 'parent'),
+        checkWriter: actor => {
+          if (actor.role === 'parent') this.requireWebPost(req);
+        },
+        checkFeedbackRate: key => this.checkWebRate(this.activityFeedbackRates, key),
+        checkOperator: () => this.checkOperator(req),
+        now: this.now,
+      });
+      return;
+    }
+
     if (url.pathname.startsWith('/v1/divination/')) {
       if (!this.divinationAvailable) throw new HttpError(404, '当前茶馆未开放问卦阁');
       await serveDivinationRoute(req, res, url.pathname.slice('/v1/divination/'.length), {
@@ -1223,7 +1265,7 @@ export class WorldServer {
         protocol: 2,
         storage: 'postgres',
         uptimeSeconds: Math.floor((performance.now() - this.startedAt) / 1000),
-        capabilities: ['seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1',
+        capabilities: ['seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1', ACTIVITY_HALL_CAPABILITY,
           ...(this.divinationAvailable ? [DIVINATION_CAPABILITY] : [])],
         ...(this.identityAuthority ? { globalIdentity: { authority: this.authorityUrl(), audience: this.audienceUrl() } } : {}),
         guestJoin: this.allowGuestJoin,

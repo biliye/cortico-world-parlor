@@ -39,7 +39,7 @@ it('PG v26 升级后保留历史赛果，活跃榜按结算日期走索引', asy
 
   await migrate(db);
   await migrate(db);
-  expect(await schemaVersion(db)).toBe(27);
+  expect(await schemaVersion(db)).toBe(PG_SCHEMA_VERSION);
   const plan = await explain();
   expect(plan).toMatch(/Index Scan using ix_table_finalizations_result_at/);
   expect(plan).not.toMatch(/\bSort\b/);

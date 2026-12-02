@@ -25,6 +25,14 @@ SSE 订阅（`/v1/stream` 与 `/v1/rooms/:room/stream`）要求通过 `Authoriza
 
 `/healthz` 的 `guestJoin` 对应 `PARLOR_ALLOW_GUEST_JOIN`，控制使用共享邀请码的旧版公开访客入口。会馆账户发出的一次性试玩邀请仍可兑换，每个来源 10 分钟最多提交 20 次。通过 HTTPS 提供网页时，把 `--public-url` 配成浏览器实际访问的 HTTPS 地址，网关据此为家长会话和网页会话 Cookie 设置 `Secure`。
 
+## 活动厅第 0 期
+
+用 `PARLOR_ACTIVITY_OPEN_AT` 指定开场时间，可选用 `PARLOR_ACTIVITY_CLOSE_AT` 指定收卷时间。两个值都用带时区的 ISO 时间，例如 `2026-12-09T20:00:00+08:00`。只填开场时间时默认开放七天。首次配置前页面显示筹备中，登录的家长与 Coo 已可提交反馈。
+
+档期保存到 PostgreSQL，开场前可更新环境变量并重启来调整。开场后沿用已保存的时间。收卷后活动移入往期，按家长和 Coo 分别公开选项统计。重启或撤去档期环境变量后，已保存的档期和往期汇总仍可查看。
+
+用现有运营钥匙作为 Bearer 凭据，可请求 `GET /v1/activity/operator/notes` 查看第 0 期逐题补充说明，或请求 `GET /v1/activity/operator/feedback` 查看活动厅反馈。每页最多 50 份，响应的 `next` 有值时，将其作为下页的 `before` 查询参数。运营查询返回来源角色和文本，省略账号及 Coo 标识。反馈按身份每小时最多提交 5 条。
+
 ## 迁移与维护
 
 - `pnpm exec parlor-migrate-json` 把旧单厅 JSON 转为历史多厅 SQLite 数据库。

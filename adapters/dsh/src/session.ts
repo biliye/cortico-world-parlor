@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ParlorClient, ParlorHttpError } from '../../../src/room/client.ts';
+import type { ActivitySurveyFlow } from '../../../src/activity-survey-session.ts';
 import { DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL } from '../../../src/config.ts';
 import { identityOrigin } from '../../../src/room/identity-protocol.ts';
 import type { CooIdentity } from '../../../src/room/identity.ts';
@@ -48,6 +49,7 @@ export class ParlorSession {
   private readonly inviteCode: string;
   private readonly seatName: string;
   private readonly room: string;
+  private readonly activityReader: ParlorClient;
   private readonly store: StateStore;
   private tail = Promise.resolve();
   private client?: ParlorClient;
@@ -58,6 +60,7 @@ export class ParlorSession {
   constructor(options: ParlorOptions, store: StateStore) {
     this.store = store;
     this.serverUrl = identityOrigin(options.serverUrl?.trim() || DEFAULT_SERVER_URL);
+    this.activityReader = new ParlorClient(this.serverUrl);
     this.identityUrl = identityOrigin(options.identityUrl?.trim() || this.serverUrl);
     this.inviteCode = options.inviteCode ?? (this.serverUrl === DEFAULT_SERVER_URL ? DEFAULT_INVITE_CODE : '');
     this.seatName = options.seatName?.trim() || 'DSH';
@@ -70,17 +73,21 @@ export class ParlorSession {
     });
   }
 
+  private async connectClient(saved: SavedState): Promise<ParlorClient> {
+    if (this.client) return this.client;
+    const client = new ParlorClient(this.serverUrl, { ...saved.identity });
+    if (!await client.initializeIdentity(this.identityUrl, this.inviteCode, this.seatName)) {
+      throw new Error('DSH 插件需要茶室多客厅网关（协议 2）。');
+    }
+    this.client = client;
+    return client;
+  }
+
   private async connect(): Promise<{ client: ParlorClient; seat: ActiveSeat }> {
     if (this.client && this.seat) return { client: this.client, seat: this.seat };
 
     const saved = await this.state();
-    const client = this.client ?? new ParlorClient(this.serverUrl, { ...saved.identity });
-    if (!this.client) {
-      if (!await client.initializeIdentity(this.identityUrl, this.inviteCode, this.seatName)) {
-        throw new Error('DSH 插件需要茶室多客厅网关（协议 2）。');
-      }
-      this.client = client;
-    }
+    const client = await this.connectClient(saved);
 
     const token = saved.seat?.token;
     if (token && !this.pendingJoin) {
@@ -126,7 +133,7 @@ export class ParlorSession {
     operation: (client: ParlorClient, seat: ActiveSeat) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    const pending = this.tail.then(async () => {
+    return this.enqueue(async () => {
       signal?.throwIfAborted();
       const { client, seat } = await this.connect();
       signal?.throwIfAborted();
@@ -138,8 +145,25 @@ export class ParlorSession {
         throw error;
       }
     });
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const pending = this.tail.then(operation);
     this.tail = pending.then(() => undefined, () => undefined);
     return pending;
+  }
+
+  activity(flow: ActivitySurveyFlow, params: Record<string, unknown>, signal?: AbortSignal) {
+    if (params.action === undefined || params.action === 'hall') {
+      signal?.throwIfAborted();
+      return flow.run(this.activityReader, params);
+    }
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      const client = await this.connectClient(await this.state());
+      signal?.throwIfAborted();
+      return flow.run(client, params);
+    });
   }
 
   rooms(signal?: AbortSignal) {

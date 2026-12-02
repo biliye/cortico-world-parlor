@@ -7,6 +7,7 @@ import type { ReplayEventView } from './replay.ts';
 import type { HistorySyncPage } from './history-sync.ts';
 import type { StoryArchive, StoryChatPage, StoryCursor, StoryNotice, StoryPage, StoryState } from './story-protocol.ts';
 import type { Announcement, Feedback } from './support-protocol.ts';
+import type { ActivityAnswers, ActivityHall, ActivitySurveyResponse, ActivitySurveySession } from './activity-survey-protocol.ts';
 import type { TableEntryInput, TableEntryResponse } from './table-discovery-protocol.ts';
 import type { GameQuery } from './game-api.ts';
 import type {
@@ -76,6 +77,24 @@ export class ParlorClient {
       signal: AbortSignal.timeout(15_000),
     });
     return this.parse(response);
+  }
+
+  async activityHall(): Promise<ActivityHall> {
+    const response = await fetchParlor(this.url('/v1/activity/hall'), { signal: AbortSignal.timeout(15_000) });
+    return this.parse(response);
+  }
+
+  activitySurvey(surveyId: string): Promise<ActivitySurveySession> {
+    return this.requestJson('', `/v1/activity/survey/${encodeURIComponent(surveyId)}`);
+  }
+
+  activitySubmit(surveyId: string, respondentKey: string, answers: ActivityAnswers): Promise<{ response: ActivitySurveyResponse }> {
+    return this.requestJson('', `/v1/activity/survey/${encodeURIComponent(surveyId)}`, { respondentKey, answers });
+  }
+
+  async activityFeedback(message: string): Promise<{ ok: true }> {
+    const { respondentKey } = await this.requestJson<{ respondentKey: string }>('', '/v1/activity/identity');
+    return this.requestJson('', '/v1/activity/feedback', { respondentKey, message });
   }
 
   storyLive(token: string, round?: string, after?: number): Promise<StoryState> {

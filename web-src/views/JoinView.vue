@@ -11,7 +11,7 @@ import { detectGateway, gateway } from '../stores/server.ts';
 
 /** `retry` 只在入场失败时出现（`initialError`），由根组件重新走一次 boot。 */
 const emit = defineEmits<{ entered: []; retry: []; redeemed: [] }>();
-const props = defineProps<{ initialError?: string; canRetry?: boolean; inviteCode?: string }>();
+const props = defineProps<{ initialError?: string; canRetry?: boolean; inviteCode?: string; showActivity?: boolean }>();
 
 const name = ref('');
 const invite = ref('');
@@ -324,7 +324,7 @@ async function parentPlay(): Promise<void> {
         <button class="btn primary" type="button" :disabled="busy" @click="parentPlay">以家长身份下场</button>
       </div>
       <!-- 从聊天软件点错的链接多半落在这一页；给一条明确的退路，不指望人记得域名。 -->
-      <p v-if="gateway" class="note home-note"><a href="/">← 回会馆首页</a></p>
+      <p v-if="gateway" class="note home-note"><a href="/">← 回会馆首页</a><template v-if="showActivity"> · <a href="/play?view=activity">活动厅</a></template></p>
     </section>
   </div>
 </template>

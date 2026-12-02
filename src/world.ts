@@ -10,6 +10,7 @@ import type { EventOrigin, StoragePart, ToolDef, ToolOutcome, World, WorldHost, 
 import { nowIso } from 'cortico/core/util.ts';
 import type { WorldContext } from 'cortico/world.ts';
 import { PARLOR_CONFIG_GROUP, DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL, type ParlorConfigSection } from './config.ts';
+import { ActivitySurveyFlow } from './activity-survey-session.ts';
 import { ParlorClient, ParlorHttpError } from './room/client.ts';
 import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
@@ -97,6 +98,7 @@ export class ParlorWorld implements World {
   private host?: WorldHost;
   private server?: ParlorServer;
   private client?: ParlorClient;
+  private readonly activity = new ActivitySurveyFlow();
   private baseUrl = '';
   private inviteCode = '';
   private token = '';
@@ -236,6 +238,10 @@ export class ParlorWorld implements World {
     const byName = new Map(OPERATION_DECLS.map((decl) => [decl.name, decl]));
     const tool = (name: string, handler: ToolDef['handler']): ToolDef => ({ ...byName.get(name)!, handler });
     return [
+      tool('parlor_activity', async (args) => {
+        if (!this.client || !this.multiRoom) return this.failed('活动厅需要连接多客厅服务器');
+        return JSON.stringify(await this.activity.run(this.client, args));
+      }),
       tool('parlor_story_view', (args) => this.storyView(args)),
       tool('parlor_story_action', (args) => this.storyAction(args)),
       tool('parlor_game_info', (args) => this.gameInfo(args)),

@@ -21,14 +21,14 @@ import { activeTable, connection, goRoom, hallSeats, leaveRoom, snapshot, tableC
 import { seat } from '../stores/session.ts';
 import { gateway } from '../stores/server.ts';
 import { toastKind, toastText } from '../stores/ui.ts';
-import { backToRoom, enterDivination, enterStory, view, watchTableId } from '../stores/view.ts';
+import { backToRoom, enterActivity, enterDivination, enterStory, view, watchTableId } from '../stores/view.ts';
 
-defineProps<{ showStory: boolean; showDivination: boolean }>();
+defineProps<{ showStory: boolean; showDivination: boolean; showActivity: boolean }>();
 
 const name = computed(() => seat.value?.name || '');
 const roomLabel = computed(() => (snapshot.value?.id === 'hall' ? '大厅' : snapshot.value?.name || '客厅'));
 const inHall = computed(() => snapshot.value?.id === 'hall');
-const specialView = computed(() => view.value === 'story' || view.value === 'divination');
+const specialView = computed(() => view.value === 'story' || view.value === 'divination' || view.value === 'activity');
 const onWerewolf = computed(() => view.value === 'table' && !inHall.value && activeTable.value?.game === 'werewolf');
 const onMahjong = computed(() => view.value === 'table'
   && MAHJONG_GAMES.some(game => game === activeTable.value?.game));
@@ -156,6 +156,10 @@ onBeforeUnmount(() => {
         <button v-if="showDivination && !seat?.guest" class="rail-btn" type="button" :class="{ 'is-on': view === 'divination' }" @click="enterDivination">
           <Icon name="spark" /><span>问卦阁</span>
         </button>
+        <button v-if="showActivity" class="rail-btn" type="button" :class="{ 'is-on': view === 'activity' }"
+          :aria-current="view === 'activity' ? 'page' : undefined" @click="enterActivity">
+          <Icon name="board" /><span>活动厅</span>
+        </button>
         <a class="rail-btn rail-support" href="/support" target="_blank" rel="noopener" title="反馈与公告" aria-label="反馈与公告">
           <Icon name="chat" />
           <span>反馈</span>
@@ -178,6 +182,7 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <a class="brand" href="/play"><b>鲸语</b><span>PARLOR CLUB</span></a>
         <span v-if="view === 'divination'" class="room-pill"><span class="room-pill-name">问卦阁</span></span>
+        <span v-else-if="view === 'activity'" class="room-pill"><span class="room-pill-name">活动厅</span></span>
         <span v-else-if="seat?.guest" class="room-pill"><span class="room-pill-name">{{ roomLabel }}</span></span>
         <button v-else class="room-pill" type="button" :title="'换客厅 · ' + roomLabel" :aria-label="'换客厅，当前在' + roomLabel" @click="switcherOpen = true">
           <i class="live-dot" :class="{ off: !connected }" />
@@ -199,7 +204,7 @@ onBeforeUnmount(() => {
               <span v-if="!toolsOpen && dmUnread" class="tool-badge" aria-hidden="true">{{ dmUnread }}</span>
             </button>
             <div id="extra-tools" class="extra-tools-list">
-              <button v-if="gateway && seat && view !== 'divination'" class="tool" type="button" title="离开客厅" aria-label="离开客厅"
+              <button v-if="gateway && seat && view !== 'divination' && view !== 'activity'" class="tool" type="button" title="离开客厅" aria-label="离开客厅"
                 :disabled="leavingRoom" @click="closeTools(true); confirmLeaveRoom()">
                 <Icon name="arrow" /><span class="tool-label">退厅</span>
               </button>

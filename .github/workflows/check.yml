@@ -53,6 +53,8 @@ jobs:
             filter: tests/owner-key-recovery.test.ts
           - suite: divination
             filter: tests/divination.test.ts
+          - suite: activity-hall
+            filter: tests/activity-hall.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
