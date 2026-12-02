@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
-  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, destination, positionText, trackIndex,
+  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, destination, positionText, trackIndex, visitCollisions,
   type AeroplaneMove, type AeroplaneSeat,
 } from '../../../src/room/games/aeroplane-rules.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
@@ -11,7 +11,7 @@ const props = defineProps<{ view: GameView; ctx: GameCtx }>();
 type Point = [number, number];
 type Seat = AeroplaneSeat & { colour: number };
 type Token = { key: string; seat: Seat; number: number };
-type Flight = { key: string; colour: number; number: number; route: Point[]; duration: number; delay: number };
+type Flight = { key: string; colour: number; number: number; route: Point[]; duration: number; delay: number; stacked?: boolean };
 const colours = COLOURS.map((name, id) => ({ name, id, className: `colour-${id}` }));
 const headings = ['→', '↓', '←', '↑'];
 const quarter: Point[] = [[1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0], [7, 0], [8, 0]];
@@ -43,13 +43,28 @@ function pointFor(colour: number, progress: number, plane: number): Point {
   return circuit[trackIndex(colour, progress)];
 }
 
+function planeStacks(seats: readonly Seat[]) {
+  const groups = new Map<string, { point: Point; tokens: Token[] }>();
+  for (const seat of seats) {
+    if (seat.resigned) continue;
+    seat.planes.forEach((progress, index) => {
+      const point = pointFor(seat.colour, progress, index);
+      const cell = point.join(',');
+      const group = groups.get(cell) ?? { point, tokens: [] };
+      group.tokens.push({ key: `${seat.id}-${index}`, seat, number: index + 1 });
+      groups.set(cell, group);
+    });
+  }
+  return groups;
+}
+
 const table = computed(() => props.view.table as Omit<GameView['table'], 'seats'> & {
   seats?: Seat[];
   winners?: string[];
   endReason?: 'resign';
   last?: { seat: string; text: string; die: number } | null;
   phase?: 'await_roll' | 'await_move';
-  die?: number;
+  die?: number | null;
 });
 const seats = computed(() => table.value.seats ?? []);
 const mySeat = computed(() => seats.value.find(seat => seat.id === props.view.me.id));
@@ -100,14 +115,24 @@ watch(table, (current, previous) => {
     return;
   }
   if (current.revision === previous.revision) return;
-  // Observer and player views both publish the confirmed positions. Skip gaps after a reconnect.
-  if (previous.status !== 'playing' || current.revision !== (previous.revision ?? -2) + 1
-    || !current.last || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const gap = (current.revision ?? -1) - (previous.revision ?? -1);
+  // Parent polling only receives public snapshots and can group one move with a roll.
+  const rollThenMove = gap === 2 && previous.phase === 'await_roll' && current.phase !== 'await_move';
+  const moveThenRoll = gap === 2 && previous.phase === 'await_move' && current.phase === 'await_move';
+  const die = previous.phase === 'await_move' ? previous.die : current.last?.die;
+  if (previous.status !== 'playing' || (gap !== 1 && !rollThenMove && !moveThenRoll)
+    || typeof die !== 'number' || (!moveThenRoll && current.last?.seat !== previous.turn)
+    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    flights.value = [];
+    return;
+  }
+  const previousSeats = previous.seats ?? [];
+  if (current.seats?.some(seat => seat.resigned && !previousSeats.find(entry => entry.id === seat.id)?.resigned)) {
     flights.value = [];
     return;
   }
   const changes = (current.seats ?? []).flatMap(seat => {
-    const before = previous.seats?.find(entry => entry.id === seat.id);
+    const before = previousSeats.find(entry => entry.id === seat.id);
     if (!before || seat.resigned || before.colour !== seat.colour) return [];
     return seat.planes.flatMap((to, plane) => {
       const from = before.planes[plane];
@@ -116,35 +141,57 @@ watch(table, (current, previous) => {
   });
   const landings = changes.filter(change => change.to !== HANGAR);
   if (landings.length !== 1) {
-    const resigned = current.seats?.some(seat => seat.resigned && !previous.seats?.find(entry => entry.id === seat.id)?.resigned);
-    if (changes.length || resigned) flights.value = [];
+    if (changes.length || gap > 1) flights.value = [];
     return;
   }
   const { seat, plane, from, to } = landings[0];
-  const { die, seat: lastSeat } = current.last;
   const move = destination(from, die, seat.colour);
-  if (seat.id !== lastSeat || !move || move.to !== to) {
+  if (seat.id !== previous.turn || !move || move.to !== to) {
+    flights.value = [];
+    return;
+  }
+  if (rollThenMove) {
+    // Consecutive automatic moves can share a turn only after a six.
+    const bonus = destination(from, 6, seat.colour);
+    if (bonus && bonus.to !== from && destination(bonus.to, die, seat.colour)?.to === to) {
+      flights.value = [];
+      return;
+    }
+  }
+  const captures = changes.filter(change => change.to === HANGAR);
+  const expected = new Set<string>();
+  visitCollisions(previousSeats, previousSeats.findIndex(entry => entry.id === seat.id), to,
+    (opponent, index) => expected.add(`${opponent.id}-${index}`));
+  if (captures.length !== expected.size || captures.some(({ seat, plane }) => !expected.has(`${seat.id}-${plane}`))) {
     flights.value = [];
     return;
   }
   const duration = from === HANGAR ? 430 : Math.min(680, 300 + die * 42 + (move.jumped ? 90 : 0));
   flightControlHeight.value = flightControl.value?.getBoundingClientRect().height ?? 0;
+  const previousStacks = planeStacks(previousSeats);
   flights.value = [{
     key: `${seat.id}-${plane}`, colour: seat.colour, number: plane + 1, duration, delay: 0,
     route: flightRoute(seat.colour, plane, from, to, die, move.jumped),
-  }, ...changes.filter(change => change.to === HANGAR).map(({ seat, plane, from, to }, index) => ({
-    key: `${seat.id}-${plane}`, colour: seat.colour, number: plane + 1, duration: 290, delay: duration - 35 + index * 32,
-    route: flightRoute(seat.colour, plane, from, to, 1, false),
-  }))];
+  }, ...captures.map(({ seat, plane, from, to }, index) => {
+    const key = `${seat.id}-${plane}`;
+    const route = flightRoute(seat.colour, plane, from, to, 1, false);
+    const [x, y] = route[0];
+    const stack = previousStacks.get(route[0].join(','));
+    const slot = stack && stack.tokens.length > 1 ? stack.tokens.findIndex(token => token.key === key) : -1;
+    if (slot >= 0) route[0] = [x + (slot % 2 - .5) / 2, y + (Math.floor(slot / 2) - .5) / 2];
+    return { key, colour: seat.colour, number: plane + 1, route, duration: 290, delay: duration + index * 32, stacked: slot >= 0 };
+  })];
 });
 
 watch(flights, (active, _previous, onCleanup) => {
   const travellers = flightLayer.value?.querySelectorAll<HTMLElement>('.flight-traveller');
   if (!active.length || !travellers) return;
-  const animations = active.map(({ route, duration, delay }, index) =>
+  const animations = active.map(({ route, duration, delay, stacked }, index) =>
     travellers[index].animate(route.map(([x, y], step) => {
-      const parked = step === 0 || step === route.length - 1;
-      return { transform: `translate(${x * 100}%, ${y * 100}%) scale(${parked ? 1 : 1.15})` };
+      const landed = step === route.length - 1;
+      const fullSize = stacked ? .86 / .5 : 1;
+      const size = step === 0 ? 1 : fullSize * (landed ? 1 : 1.15);
+      return { transform: `translate(${x * 100}%, ${y * 100}%) scale(${size})` };
     }), { duration, delay, easing: 'cubic-bezier(.28,.08,.22,1)', fill: 'both' }),
   );
   onCleanup(() => { animations.forEach(animation => animation.cancel()); });
@@ -168,19 +215,7 @@ const turnDetail = computed(() => {
   return '';
 });
 
-const stacks = computed(() => {
-  const groups = new Map<string, { point: Point; tokens: Token[] }>();
-  for (const seat of flyingSeats.value) {
-    seat.planes.forEach((progress, index) => {
-      const point = pointFor(seat.colour, progress, index);
-      const cell = point.join(',');
-      const group = groups.get(cell) ?? { point, tokens: [] };
-      group.tokens.push({ key: `${seat.id}-${index}`, seat, number: index + 1 });
-      groups.set(cell, group);
-    });
-  }
-  return groups;
-});
+const stacks = computed(() => planeStacks(seats.value));
 
 const target = computed(() => {
   const move = moves.value.find(entry => entry.plane === preview.value);
@@ -281,7 +316,8 @@ function resign(): void {
               :style="{ animationDuration: `${flights[0].duration}ms` }">
               <polyline :points="flights[0].route.map(([x, y]) => `${x + .5},${y + .5}`).join(' ')" />
             </svg>
-            <div v-for="flight in flights" :key="flight.key" class="flight-traveller" :class="colours[flight.colour].className">
+            <div v-for="flight in flights" :key="flight.key" class="flight-traveller"
+              :class="[colours[flight.colour].className, { stacked: flight.stacked }]">
               <span class="plane"><span>{{ flight.number }}</span></span>
             </div>
           </template>
@@ -506,6 +542,7 @@ function resign(): void {
   height: calc(100% / 15);
 }
 .flight-traveller .plane { filter: drop-shadow(0 3px 3px #51322460); }
+.flight-traveller.stacked .plane { width: 50%; }
 .flight-trail {
   position: absolute;
   inset: 0;

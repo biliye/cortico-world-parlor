@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { nextTick, reactive } from 'vue';
 import { AeroplaneTable } from '../src/room/games/aeroplane-table.ts';
+import type { AeroplaneSeat } from '../src/room/games/aeroplane-rules.ts';
 import { gameComponent } from './helpers/game-component.ts';
 
 it('飞行棋交棒后标记上一掷并保留行动说明，下一次掷骰更新点数', async () => {
@@ -52,4 +54,85 @@ it('只给当手玩家显示认输按钮，认输后清掉棋子并显示实际�
   expect(ended).toContain('>已认输<');
   expect(ended).not.toContain('阿红的 1 号机');
   expect(ended).not.toContain('>认输</button>');
+});
+
+function observation(dice: number[], startingPlanes?: number[][]) {
+  const table = new AeroplaneTable({
+    host: { id: 'red', name: '阿红' }, firstSeat: () => 0, rollDie: () => dice.shift()!,
+  });
+  table.join({ id: 'green', name: '阿绿' });
+  table.start('red', 1000);
+  if (startingPlanes) {
+    const saved = table.exportState() as { seats: AeroplaneSeat[] };
+    startingPlanes.forEach((planes, index) => { saved.seats[index].planes = planes; });
+    table.restoreState(saved);
+  }
+  const snapshot = (revision: number) => ({ ...table.public(), id: 'flight-test', revision });
+  const view = reactive({ table: snapshot(10), priv: null, me: { id: '' } });
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+  const game = gameComponent('AeroplaneGame.vue').logic({ view, ctx: {} });
+  return {
+    table,
+    async poll(revision: number) {
+      view.table = snapshot(revision);
+      await nextTick();
+      return game.state.flights.value as Array<{ key: string; stacked?: boolean; delay: number; duration: number; route: number[][] }>;
+    },
+    stop() { game.stop(); vi.unstubAllGlobals(); },
+  };
+}
+
+it('家长观战跨过掷骰快照时仍播放起飞，跨过两手代打时直接同步', async () => {
+  const observer = observation([6, 6, 6]);
+  try {
+    observer.table.act('red', { action: 'roll' }, 1001);
+    observer.table.act('red', { action: 'move', plane: 1 }, 1002);
+    expect(await observer.poll(12)).toMatchObject([{ key: 'red-0', route: [[2, 2], [1.5, 3.75], [1, 6]] }]);
+
+    observer.table.autoPlay('red', 1003);
+    observer.table.autoPlay('red', 1004);
+    expect(await observer.poll(14)).toEqual([]);
+  } finally {
+    observer.stop();
+  }
+});
+
+it('连续代打的终点折返可与单手同点时直接同步', async () => {
+  const observer = observation([6, 4], [[49, 56, 56, 56]]);
+  try {
+    observer.table.autoPlay('red', 1001);
+    observer.table.autoPlay('red', 1002);
+    expect(observer.table.public().seats[0].planes[0]).toBe(53);
+    expect(await observer.poll(12)).toEqual([]);
+  } finally {
+    observer.stop();
+  }
+});
+
+it('一轮观战同时读到走子与下一家掷骰时使用上一手的点数', async () => {
+  const observer = observation([3, 6], [[1, -1, -1, -1]]);
+  try {
+    observer.table.act('red', { action: 'roll' }, 1001);
+    expect(await observer.poll(11)).toEqual([]);
+    observer.table.act('red', { action: 'move', plane: 1 }, 1002);
+    observer.table.act('green', { action: 'roll' }, 1003);
+    expect(await observer.poll(13)).toMatchObject([{ key: 'red-0', route: [[2, 6], [3, 6], [4, 6], [5, 6], [6, 2]] }]);
+  } finally {
+    observer.stop();
+  }
+});
+
+it('两架被撞的叠放飞机留在各自的小格直到撞击', async () => {
+  const observer = observation([3], [[1, -1, -1, -1], [34, 34, -1, -1]]);
+  try {
+    observer.table.act('red', { action: 'roll' }, 1001);
+    observer.table.act('red', { action: 'move', plane: 1 }, 1002);
+    const [attacker, first, second] = await observer.poll(12);
+    expect([first, second]).toMatchObject([{ key: 'green-0', stacked: true }, { key: 'green-1', stacked: true }]);
+    expect([first.route[0], second.route[0]]).toEqual([[5.75, 1.75], [6.25, 1.75]]);
+    expect(first.delay).toBe(attacker.duration);
+    expect(second.delay).toBeGreaterThan(first.delay);
+  } finally {
+    observer.stop();
+  }
 });
