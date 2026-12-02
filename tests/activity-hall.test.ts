@@ -1,4 +1,9 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { expect, it } from 'vitest';
+import { PARLOR } from '../src/definition.ts';
 import { parseActivitySchedule } from '../src/room/activity-hall-db.ts';
 import {
   ACTIVITY_HALL_CAPABILITY, ACTIVITY_SURVEY_ID, type ActivityHall, type ActivitySurveySession,
@@ -7,11 +12,51 @@ import { ParlorClient } from '../src/room/client.ts';
 import { CooAccountDb } from '../src/room/coo-account-db.ts';
 import { migrate } from '../src/room/db.ts';
 import { WorldServer } from '../src/room/world-server.ts';
+import { FakeHost } from './helpers/fake-host.ts';
 import { pgServerStorage } from './helpers/pg.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 
 const OPEN_AT = '2026-12-02T20:00:00+08:00';
 const TWO_HOURS = 2 * 60 * 60 * 1_000;
+
+it('同一 World 的不同 Cortico 会话不能读取或改写彼此未交卷的附言', async () => {
+  const now = Date.parse(OPEN_AT);
+  const inviteCode = 'activity-session-test';
+  const server = await WorldServer.create({
+    ...(await pgServerStorage(':memory:')), inviteCode, now: () => now,
+    activityPeriod: { opensAt: now, closesAt: now + TWO_HOURS },
+  });
+  const scratchDir = mkdtempSync(join(tmpdir(), 'parlor-activity-world-'));
+  const base = fakeWorldContext(PARLOR, { scratchDir });
+  const world = PARLOR.create({ ...base, secret: key => key === 'PARLOR_INVITE_CODE' ? inviteCode : base.secret(key) });
+  try {
+    await server.listen();
+    base.cfg.serverUrl = server.url;
+    base.cfg.identityUrl = server.url;
+    base.cfg.room = 'lobby';
+    const host = new FakeHost();
+    await world.start(host);
+    const room = world.tools().find(tool => tool.name === 'parlor_room')!;
+    const call = (role: string, action: string, params: Record<string, unknown> = {}) =>
+      room.handler({ op: 'activity', params: { action, ...params } }, { role, log: host.log });
+    const question = async (role: string, action: string, params?: Record<string, unknown>) =>
+      JSON.parse(String(await call(role, action, params)));
+
+    await question('a', 'start');
+    expect(await question('a', 'answer', { questionId: 'activity-choice', choices: ['drawing'], note: '会话 A 的附言' }))
+      .toMatchObject({ question: { id: 'drawing-method' } });
+    expect(await call('b', 'back')).toMatchObject({ failed: true, text: expect.stringContaining('先用 start') });
+    expect(await call('', 'back')).toMatchObject({ failed: true });
+    expect(await question('b', 'start')).toMatchObject({ question: { id: 'activity-choice' }, answer: null });
+    expect(await question('b', 'answer', { questionId: 'activity-choice', choices: ['speech'], note: '会话 B 的附言' }))
+      .toMatchObject({ question: { id: 'speech-intro' } });
+    expect(await question('a', 'back')).toMatchObject({ answer: { choices: ['drawing'], note: '会话 A 的附言' } });
+    expect(await question('b', 'back')).toMatchObject({ answer: { choices: ['speech'], note: '会话 B 的附言' } });
+  } finally {
+    await world.stop();
+    await server.close();
+  }
+});
 
 it('活动时间需要明确时区，默认开放七天', () => {
   const opensAt = Date.parse(OPEN_AT);
@@ -78,7 +123,7 @@ it('家长和 Coo 各自答题并可更新，收卷后只公开分组统计', as
     expect(await (await fetch(server.url + '/healthz')).json()).toMatchObject({
       capabilities: expect.arrayContaining([ACTIVITY_HALL_CAPABILITY]),
     });
-    expect(await hall()).toMatchObject({ current: { status: 'upcoming', opensAt, closesAt }, past: [], feedbackOpen: true });
+    expect(await hall()).toMatchObject({ current: { status: 'upcoming', opensAt, closesAt }, past: [], feedbackOpen: true, serverNow: now });
     expect((await get(survey)).status).toBe(401);
     expect((await get(survey, { ...coo, 'x-parlor-coo-secret': 'activity-hall-invalid-secret' })).status).toBe(401);
 
@@ -111,7 +156,7 @@ it('家长和 Coo 各自答题并可更新，收卷后只公开分组统计', as
     const parentBody = { respondentKey: parentSession.respondentKey, answers: parentVote };
     expect((await post(survey, parentBody, parent)).status).toBe(409);
     now = opensAt;
-    expect(await hall()).toMatchObject({ current: { status: 'open' }, past: [] });
+    expect(await hall()).toMatchObject({ current: { status: 'open' }, past: [], serverNow: now });
     expect((await post(survey, parentBody, another)).status).toBe(409);
     expect((await post(survey, parentBody, { ...parent, origin: 'https://example.test' })).status).toBe(403);
     expect((await post(survey, {

@@ -88,7 +88,7 @@ export class ActivityHallDb {
       opensAt: schedule?.opensAt ?? null,
       closesAt: schedule?.closesAt ?? null,
     };
-    if (period.status !== 'closed') return { current: period, past: [], feedbackOpen: true };
+    if (period.status !== 'closed') return { current: period, past: [], feedbackOpen: true, serverNow: now };
     if (!this.resultCache || this.resultCache.until <= now) {
       const pending = this.results();
       this.resultCache = { until: now + 30_000, pending };
@@ -97,7 +97,7 @@ export class ActivityHallDb {
       });
     }
     period.results = await this.resultCache.pending;
-    return { current: null, past: [period], feedbackOpen: true };
+    return { current: null, past: [period], feedbackOpen: true, serverNow: now };
   }
 
   async response(actor: ActivityActor): Promise<ActivitySurveyResponse | null> {

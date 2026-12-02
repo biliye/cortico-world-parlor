@@ -14,6 +14,7 @@ import {
 import { ApiError, timeoutSignal } from '../api/client.ts';
 import ActivitySurveyForm from '../components/ActivitySurveyForm.vue';
 import Icon from '../components/Icon.vue';
+import { activityRefreshDelay } from '../lib/activity-timing.ts';
 
 const props = defineProps<{ standalone?: boolean; fromParent?: boolean }>();
 
@@ -70,14 +71,14 @@ async function refreshHall(): Promise<void> {
   hallLoading.value = true;
   hallError.value = '';
   window.clearTimeout(periodTimer);
+  const requestedAt = performance.now();
   try {
     const result = await activityRequest<ActivityHall>('hall');
     if (disposed) return;
     hall.value = result;
-    const period = result.current;
-    const next = period?.status === 'upcoming' ? period.opensAt : period?.closesAt;
-    if (next && next > Date.now()) {
-      periodTimer = window.setTimeout(() => void refreshHall(), Math.min(next - Date.now() + 1_000, 2_000_000_000));
+    const delay = activityRefreshDelay(result, Date.now(), performance.now() - requestedAt);
+    if (delay !== undefined) {
+      periodTimer = window.setTimeout(() => void refreshHall(), delay);
     }
   } catch (cause) {
     hallError.value = cause instanceof ApiError && cause.status === 404 ? '当前茶室未开放活动厅。' : requestError(cause);

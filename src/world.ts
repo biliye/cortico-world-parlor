@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { EventOrigin, StoragePart, ToolDef, ToolOutcome, World, WorldHost, WorldWebUiDecl } from 'cortico/core/types.ts';
+import type { EventOrigin, StoragePart, ToolCallContext, ToolDef, ToolOutcome, World, WorldHost, WorldWebUiDecl } from 'cortico/core/types.ts';
 import { nowIso } from 'cortico/core/util.ts';
 import type { WorldContext } from 'cortico/world.ts';
 import { PARLOR_CONFIG_GROUP, DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL, type ParlorConfigSection } from './config.ts';
@@ -98,7 +98,7 @@ export class ParlorWorld implements World {
   private host?: WorldHost;
   private server?: ParlorServer;
   private client?: ParlorClient;
-  private readonly activity = new ActivitySurveyFlow();
+  private readonly activityByRole = new Map<string, ActivitySurveyFlow>();
   private baseUrl = '';
   private inviteCode = '';
   private token = '';
@@ -194,53 +194,59 @@ export class ParlorWorld implements World {
   }
 
   tools(): ToolDef[] {
-    const handlers: Record<string, (args: Record<string, unknown>) => Promise<string | ToolOutcome> | string> = {
-      parlor_query: args => {
+    const handlers: Record<string, ToolDef['handler']> = {
+      parlor_query: async (args, ctx) => {
         const op = args.op === undefined ? 'room' : String(args.op);
         if (op === 'help') {
           const params = (args.params ?? {}) as Record<string, unknown>;
           validateParameters({ type: 'object', additionalProperties: false, properties: { topic: { type: 'string' } } }, params);
           return JSON.stringify(operationHelp(params.topic as string | undefined));
         }
-        return this.groupOperation('query', op, args.params);
+        return this.groupOperation('query', op, args.params, ctx);
       },
-      parlor_room: args => this.groupOperation('room', String(args.op), args.params),
-      parlor_table: args => this.groupOperation('table', String(args.op), args.params),
-      parlor_message: args => {
+      parlor_room: (args, ctx) => this.groupOperation('room', String(args.op), args.params, ctx),
+      parlor_table: (args, ctx) => this.groupOperation('table', String(args.op), args.params, ctx),
+      parlor_message: (args, ctx) => {
         const { scope, ...params } = args;
-        return this.groupOperation('message', String(scope), params);
+        return this.groupOperation('message', String(scope), params, ctx);
       },
       parlor_game_info: args => this.gameInfo(args),
       parlor_game_action: args => this.genericGameAct(args),
-      parlor_gift: args => this.groupOperation('gift', String(args.op), args.params),
+      parlor_gift: (args, ctx) => this.groupOperation('gift', String(args.op), args.params, ctx),
       parlor_set_tier: args => this.setTier(args),
       parlor_feedback: args => this.supportRequest('feedback', args),
     };
-    return PARLOR_TOOL_DECLS.map(decl => ({ ...decl, handler: async args => {
+    return PARLOR_TOOL_DECLS.map(decl => ({ ...decl, handler: async (args, ctx) => {
       try {
         validateParameters(decl.parameters, args);
-        return await handlers[decl.name](args);
+        return await handlers[decl.name](args, ctx);
       } catch (error) { return this.failed(messageOf(error)); }
     } }));
   }
 
-  private async groupOperation(group: string, op: string, input: unknown): Promise<string | ToolOutcome> {
+  private async groupOperation(group: string, op: string, input: unknown, ctx: ToolCallContext): Promise<string | ToolOutcome> {
     const operations = TOOL_OPERATIONS[group];
     if (!operations || !Object.hasOwn(operations, op)) return this.failed('未知操作，请先用 parlor_query help 查询参数');
     const operation = this.operationTools().find(tool => tool.name === operations[op])!;
     const args = input === undefined ? {} : input;
     if (group === 'query' && op === 'feedback') validateParameters({ type: 'object', additionalProperties: false }, args);
     validateParameters(operation.parameters, args);
-    return operation.handler(args as Record<string, unknown>, {} as never);
+    return operation.handler(args as Record<string, unknown>, ctx);
   }
 
   private operationTools(): ToolDef[] {
     const byName = new Map(OPERATION_DECLS.map((decl) => [decl.name, decl]));
     const tool = (name: string, handler: ToolDef['handler']): ToolDef => ({ ...byName.get(name)!, handler });
     return [
-      tool('parlor_activity', async (args) => {
+      tool('parlor_activity', async (args, ctx) => {
         if (!this.client || !this.multiRoom) return this.failed('活动厅需要连接多客厅服务器');
-        return JSON.stringify(await this.activity.run(this.client, args));
+        const role = ctx?.role;
+        if (!role) return this.failed('请在有会话标识的 Cortico 会话中使用活动厅');
+        const flow = this.activityByRole.get(role) ?? new ActivitySurveyFlow();
+        if (args.action === 'start') this.activityByRole.set(role, flow);
+        const result = await flow.run(this.client, args);
+        if (args.action === 'submit') this.activityByRole.delete(role);
+        return JSON.stringify(result);
       }),
       tool('parlor_story_view', (args) => this.storyView(args)),
       tool('parlor_story_action', (args) => this.storyAction(args)),
@@ -406,6 +412,7 @@ export class ParlorWorld implements World {
     this.cursorTimer = undefined;
     this.writeCursor();
     this.stopped = true;
+    this.activityByRole.clear();
     this.storyHintPending = undefined;
     if (this.historyTimer) clearInterval(this.historyTimer);
     this.historyTimer = undefined;
