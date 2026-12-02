@@ -66,7 +66,6 @@ export interface ActivityPeriod {
 export interface ActivityHall {
   current: ActivityPeriod | null;
   past: ActivityPeriod[];
-  feedbackOpen: boolean;
   /** 网关判断活动状态时的时刻。旧网关的响应可能没有此字段。 */
   serverNow?: number;
 }

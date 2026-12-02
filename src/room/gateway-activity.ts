@@ -10,6 +10,7 @@ import { HttpError, json, readJson } from './http.ts';
 export interface ActivityRouteContext {
   activity: ActivityHallDb;
   actor(): Promise<ActivityActor>;
+  checkHallRate(): void;
   checkWriter(actor: ActivityActor): void;
   checkFeedbackRate(key: string): void;
   checkOperator(): void;
@@ -25,6 +26,7 @@ export async function serveActivityRoute(
   const path = url.pathname.slice('/v1/activity/'.length);
   res.setHeader('cache-control', 'no-store');
   if (req.method === 'GET' && path === 'hall') {
+    ctx.checkHallRate();
     json(res, 200, await ctx.activity.hall());
     return;
   }

@@ -137,7 +137,7 @@ function fakeGateway(t, { hallCrowd = [] } = {}) {
         });
       case '/v1/activity/hall':
         assert.equal(headers.get('x-parlor-identity'), null);
-        return Response.json({ current: { status: 'open', surveyId: ACTIVITY_SURVEY_ID }, past: [], feedbackOpen: true });
+        return Response.json({ current: { status: 'open', surveyId: ACTIVITY_SURVEY_ID }, past: [] });
       case '/v1/activity/identity':
         assert.equal(headers.get('x-parlor-identity'), 'test-identity-ticket');
         return Response.json({ respondentKey: 'coo-respondent' });

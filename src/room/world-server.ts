@@ -270,6 +270,7 @@ export class WorldServer {
   private readonly webPlayers: WebPlayerDb;
   private readonly peopleConcurrency: number;
   private readonly peopleRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 60 }, PUBLIC_RATE_OVERFLOW);
+  private readonly activityHallRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 120 }, PUBLIC_RATE_OVERFLOW);
   private readonly activityFeedbackRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: HOUR_MS, limit: 5 }, PUBLIC_RATE_OVERFLOW);
   private peopleInFlight = 0;
   private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
@@ -993,8 +994,8 @@ export class WorldServer {
     }
     const web = cookieOf(req, 'parlor_web');
     const session = web ? await this.webPlayers.session(web) : undefined;
-    if (session) {
-      const account = session.account_id ? await this.coo.byId(session.account_id) : undefined;
+    if (session?.account_id) {
+      const account = await this.coo.byId(session.account_id);
       if (account?.status === 'active') return { role: 'parent', id: account.id };
       throw new HttpError(401, '请先用家长账号登录茶室');
     }
@@ -1216,6 +1217,7 @@ export class WorldServer {
       await serveActivityRoute(req, res, url, {
         activity: this.activity,
         actor: () => this.activityActor(req, url.searchParams.get('as') === 'parent'),
+        checkHallRate: () => this.checkWebRate(this.activityHallRates, this.requestIpRateKey(req)),
         checkWriter: actor => {
           if (actor.role === 'parent') this.requireWebPost(req);
         },

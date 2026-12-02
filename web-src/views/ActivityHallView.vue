@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
       <section class="activity-card activity-feedback" aria-labelledby="activity-feedback-title">
         <h2 id="activity-feedback-title">问卷与反馈</h2>
         <p>有想试的玩法，或者对上一期有想法？可以随时留言。</p>
-        <template v-if="hall.feedbackOpen && !identityError">
+        <template v-if="!identityError">
           <form v-if="respondentKey" class="activity-feedback-form" @submit.prevent="sendFeedback">
             <label for="activity-feedback-note">给活动厅留言</label>
             <textarea id="activity-feedback-note" v-model="feedback" rows="4" :maxlength="ACTIVITY_FEEDBACK_LIMIT * 2"
@@ -312,7 +312,6 @@ onBeforeUnmount(() => {
           </form>
           <a v-else-if="!identityLoading" class="btn ghost" href="/parent?from=play">登录家长页后留言</a>
         </template>
-        <p v-else-if="!hall.feedbackOpen" class="activity-muted">暂未开放留言。</p>
       </section>
 
       <section class="activity-card activity-archive" aria-labelledby="activity-archive-title">

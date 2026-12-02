@@ -5,7 +5,7 @@ import { activityRefreshDelay, activityRetryDelay } from '../web-src/lib/activit
 const period: ActivityPeriod = {
   id: 'activity-0', title: '第 0 期', description: '', status: 'upcoming', opensAt: 10_000, closesAt: 20_000,
 };
-const hall: ActivityHall = { current: period, past: [], feedbackOpen: true };
+const hall: ActivityHall = { current: period, past: [] };
 
 it.each([
   ['upcoming', period.opensAt!],
@@ -34,6 +34,7 @@ it('开收卷请求临时失败会重试，退避上限为 30 秒', () => {
   expect(activityRetryDelay(502, 0)).toBe(2_000);
   expect(activityRetryDelay(undefined, 1)).toBe(4_000);
   expect(activityRetryDelay(408, 2)).toBe(8_000);
+  expect(activityRetryDelay(429, 3)).toBe(16_000);
   expect(activityRetryDelay(503, 6)).toBe(30_000);
 });
 

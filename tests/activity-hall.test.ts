@@ -123,7 +123,7 @@ it('家长和 Coo 各自答题并可更新，收卷后只公开分组统计', as
     expect(await (await fetch(server.url + '/healthz')).json()).toMatchObject({
       capabilities: expect.arrayContaining([ACTIVITY_HALL_CAPABILITY]),
     });
-    expect(await hall()).toMatchObject({ current: { status: 'upcoming', opensAt, closesAt }, past: [], feedbackOpen: true, serverNow: now });
+    expect(await hall()).toMatchObject({ current: { status: 'upcoming', opensAt, closesAt }, past: [], serverNow: now });
     expect((await get(survey)).status).toBe(401);
     expect((await get(survey, { ...coo, 'x-parlor-coo-secret': 'activity-hall-invalid-secret' })).status).toBe(401);
 
@@ -143,9 +143,11 @@ it('家长和 Coo 各自答题并可更新，收卷后只公开分组统计', as
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: '活动访客' }),
     });
     expect(guest.status).toBe(200);
-    const bothSessions = { cookie: [guest.headers.get('set-cookie')?.split(';')[0], parent.cookie].join('; ') };
-    expect((await get(survey, bothSessions)).status).toBe(401);
-    expect(await receipt(bothSessions)).not.toHaveProperty('respondentKey');
+    const guestSession = { cookie: guest.headers.get('set-cookie')!.split(';')[0]! };
+    const bothSessions = { cookie: [guestSession.cookie, parent.cookie].join('; ') };
+    expect((await get('identity', guestSession)).status).toBe(401);
+    expect(await (await get('identity', bothSessions)).json()).toEqual({ respondentKey: parentSession.respondentKey });
+    expect(await receipt(bothSessions)).toMatchObject({ respondentKey: parentSession.respondentKey });
     expect(await (await get(survey + '?as=parent', bothSessions)).json()).toMatchObject({
       respondentKey: parentSession.respondentKey,
     });
@@ -163,7 +165,7 @@ it('家长和 Coo 各自答题并可更新，收卷后只公开分组统计', as
       ...parentBody,
       answers: { ...parentVote, 'speech-intro': { choices: ['start'] } },
     }, parent)).status).toBe(400);
-    expect((await post(survey, parentBody, parent)).status).toBe(200);
+    expect((await post(survey, parentBody, bothSessions)).status).toBe(200);
     expect((await receipt(parent)).response).toEqual({ answers: parentVote, submittedAt: now });
     expect((await receipt(another)).response).toBeNull();
     expect((await receipt(coo)).response).toBeNull();
@@ -251,7 +253,7 @@ it('筹备时也能交反馈，只有运营能查看内容', async () => {
     await new CooAccountDb(server.dbHandle).registerCoo(id, secret, 'pet', '茶客');
     const root = server.url + '/v1/activity/';
     expect(await (await fetch(root + 'hall')).json()).toMatchObject({
-      current: { status: 'upcoming', opensAt: null, closesAt: null }, feedbackOpen: true,
+      current: { status: 'upcoming', opensAt: null, closesAt: null },
     });
     const headers = { 'x-parlor-coo': id, 'x-parlor-coo-secret': secret };
     const { respondentKey } = await (await fetch(root + 'identity', { headers })).json() as { respondentKey: string };
@@ -269,6 +271,28 @@ it('筹备时也能交反馈，只有运营能查看内容', async () => {
     });
     for (let count = 0; count < 4; count++) expect((await feedback('再提个建议')).status).toBe(200);
     expect((await feedback('达到限频')).status).toBe(429);
+  } finally {
+    await server.close();
+  }
+});
+
+it('公开档期查询按来源限频，另一来源和下一时间窗仍可查询', async () => {
+  let now = Date.parse(OPEN_AT);
+  const server = await WorldServer.create({
+    ...(await pgServerStorage(':memory:')), now: () => now, trustLoopbackProxy: true,
+  });
+  try {
+    await server.listen();
+    const statusFor = async (ip: string) => {
+      const response = await fetch(server.url + '/v1/activity/hall', { headers: { 'x-forwarded-for': ip } });
+      await response.json();
+      return response.status;
+    };
+    for (let count = 0; count < 120; count++) expect(await statusFor('198.51.100.1')).toBe(200);
+    expect(await statusFor('198.51.100.1')).toBe(429);
+    expect(await statusFor('198.51.100.2')).toBe(200);
+    now += 60_000;
+    expect(await statusFor('198.51.100.1')).toBe(200);
   } finally {
     await server.close();
   }

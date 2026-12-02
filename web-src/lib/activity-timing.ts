@@ -17,6 +17,6 @@ export function activityRefreshDelay(hall: ActivityHall, clientNow: number, requ
 }
 
 export function activityRetryDelay(status: number | undefined, attempt: number): number | undefined {
-  if (status !== undefined && status !== 408 && status < 500) return undefined;
+  if (status !== undefined && status !== 408 && status !== 429 && status < 500) return undefined;
   return GATEWAY_RETRY_DELAYS[Math.min(attempt, GATEWAY_RETRY_DELAYS.length - 1)];
 }
