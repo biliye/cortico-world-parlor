@@ -8,7 +8,7 @@ const actionType = 'four-colour_action';
 export const FOUR_COLOUR_DEFINITION: GameDefinition = {
   id: 'four-colour',
   ...GAME_PRESENTATION['four-colour'],
-  rated: false,
+  rating: 'off',
   openHint: '2–4 人，由桌主开局。按颜色或点数接牌，先出完手牌者赢。',
   rules: FOUR_COLOUR_RULES,
   create: ({ host, turnMs }) => new FourColourTable(host, turnMs),

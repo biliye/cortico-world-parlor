@@ -73,6 +73,18 @@ const expectRevision = (revision: number) => vi.spyOn(ParlorClient.prototype, 'a
     return { ok: true, seq: ++seq, ts: Date.now(), at: '测试时刻', text: '出了牌。' };
   });
 
+it('通用查询工具转交活跃榜和五子棋近期榜参数', async () => {
+  const games = vi.spyOn(ParlorClient.prototype, 'games').mockResolvedValue({ rows: [] });
+  const tool = world.tools().find(tool => tool.name === 'parlor_game_info')!;
+  const activity = { op: 'ratings', view: 'activity' };
+  const recent = { op: 'ratings', view: 'recent', game: 'gomoku' };
+  expect(await tool.handler(activity, {} as ToolCallContext)).toBe(JSON.stringify({ rows: [] }));
+  expect(await tool.handler(recent, {} as ToolCallContext)).toBe(JSON.stringify({ rows: [] }));
+  const invalid = await tool.handler({ op: 'state', view: 'activity' }, {} as ToolCallContext);
+  expect(typeof invalid === 'string' ? invalid : invalid.text).toContain('op: ratings');
+  expect(games.mock.calls.map(([, query]) => query)).toEqual([activity, recent]);
+});
+
 describe('World 牌桌版本同步', () => {
   it('中国象棋给 Coo 一份文字棋盘和私有走棋建议，可按同一版桌面提交', async () => {
     const engine = new XiangqiTable({ id: 'mine', name: '小满' });

@@ -6,7 +6,8 @@ import type { MailDb } from './mail-db.ts';
 import type { RoomEvent } from './protocol.ts';
 import type { SeatRow } from './room-seat-db.ts';
 import type { TableEngine, TableEvent, TableSeatResult } from './table-engine.ts';
-import { validSeatResults, writeSeatResults } from './table-results.ts';
+import { tableActivityPlayers, type TableActivityActions } from './table-activity.ts';
+import { ratedSeatResults, writeSeatResults } from './table-results.ts';
 
 export interface LiveTable {
   id: string;
@@ -19,6 +20,7 @@ export interface LiveTable {
   openDeadlineAt: number;
   revision: number;
   stateJson: string;
+  activityActions?: TableActivityActions;
   frozen: boolean;
   /** 被托管（移除/掉线）的席位：轮到他们时脚本代打，不占他们的截止时间。 */
   autoSeats: Set<string>;
@@ -85,6 +87,7 @@ export async function settleTable(
   event: TableEvent,
   seatResults: readonly TableSeatResult[] | null | undefined,
   now: number,
+  activityActions?: TableActivityActions,
 ): Promise<void> {
   if (await deps.finalization(table.id)) return;
   const allSeats = await deps.tableSeatRows(table.id);
@@ -119,12 +122,22 @@ export async function settleTable(
       ...(landlordId !== undefined ? { landlord: landlordName } : {}),
     },
   });
-  const game = gameById(table.game);
-  const eligibleForRating = game?.rated === true && !event.ratingExcluded;
-  const rankedSeats = eligibleForRating && validSeatResults(seatResults, engine.seatIds(), winnerSeatIds, data.tie === true, game.ratingOrder)
-    ? seatResults : null;
-  const ratingSkipped = eligibleForRating && !rankedSeats
-    ? (seatResults?.length ? 'invalid_seat_results' : 'missing_seat_results') : undefined;
+  const rating = event.ratingExcluded ? 'off' : gameById(table.game)?.rating ?? 'off';
+  const seatRanks = rating === 'off' ? null
+    : ratedSeatResults(rating, seatResults, engine.seatIds(), winnerSeatIds, data.tie === true);
+  const invalidRating = rating !== 'off' && !seatRanks
+    ? (rating === 'winner' || seatResults?.length ? 'invalid_seat_results' : 'missing_seat_results') : undefined;
+  const activityOnly = Boolean(activityActions?.size) && rating === 'off' && !event.ratingExcluded;
+  const activityResults = activityOnly
+    ? ratedSeatResults(seatResults == null ? 'winner' : 'rank', seatResults, engine.seatIds(), winnerSeatIds, data.tie === true)
+    : seatRanks;
+  const activityPlayers = activityResults && activityActions && engine.status === 'ended'
+    ? tableActivityPlayers(table.game, allSeats, activityResults, activityActions)
+    : [];
+  // 围棋贴目会给空盘判胜。等级分也要求双方各主动落过一子。
+  const goWithoutPlay = table.game === 'go' && seatRanks !== null && activityPlayers.length === 0;
+  const rankedSeats = goWithoutPlay ? null : seatRanks;
+  const ratingSkipped = goWithoutPlay ? 'no_actual_play' : invalidRating;
   // 终态表靠主键挡第二次结算；写入保持普通 INSERT，冲突就是要它抛。
   await deps.db.prepare(
     `INSERT INTO table_finalizations(table_id, kind, entry_id, at, payload_json)
@@ -133,13 +146,15 @@ export async function settleTable(
     winners, participants,
     ...(event.ratingExcluded ? { ratingExcluded: true } : {}),
     ...(ratingSkipped ? { ratingSkipped } : {}),
+    ...(activityOnly && !activityResults ? { activitySkipped: 'invalid_seat_results' } : {}),
+    ...(activityPlayers.length ? { activityPlayers } : {}),
   }));
   if (rankedSeats) {
     await writeSeatResults(deps.db, table.id, table.game, allSeats, rankedSeats, now);
-    deps.db.afterCommit(() => deps.onTableResult?.(table.game));
-  } else if (ratingSkipped) {
+  } else if (invalidRating) {
     deps.db.afterCommit(() => console.error('parlor: 等级分赛果缺失或不一致', table.game, table.id));
   }
+  if (rankedSeats || activityPlayers.length) deps.db.afterCommit(() => deps.onTableResult?.(table.game));
   if (deps.db.kind === 'postgres') {
     await deps.db.prepare(`UPDATE room_seats SET business_active_at=? WHERE room_id=? AND coo_id IN
       (SELECT coo_id FROM table_seats WHERE table_id=? AND coo_id IS NOT NULL) AND released_at IS NULL`).run(now, deps.roomId, table.id);

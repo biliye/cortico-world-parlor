@@ -1427,17 +1427,29 @@ export class WorldServer {
       const cooId = await this.cooOrSeat(req);
       res.setHeader('Cache-Control', 'private, no-store');
       const gameId = url.searchParams.get('game');
-      if (gameId === null) {
-        json(res, 200, { games: GAME_LIST.filter(game => game.rated).map(({ id, label }) => ({ id, label })) });
+      const view = url.searchParams.get('view');
+      if (gameId === null && view === null) {
+        json(res, 200, { games: GAME_LIST.filter(game => game.rating !== 'off').map(({ id, label }) => ({ id, label })) });
         return;
       }
-      const game = gameById(gameId);
-      if (!game?.rated) throw new HttpError(400, '请选择已开榜的玩法');
       const inputLimit = url.searchParams.get('limit');
       const limit = inputLimit === null ? undefined : Number(inputLimit);
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)) {
         throw new HttpError(400, '榜单条数须为 1–200');
       }
+      if (view === 'activity') {
+        if (gameId !== null) throw new HttpError(400, '会馆活跃榜汇总全部玩法');
+        json(res, 200, await this.ratingBoards.getActivity(cooId, limit ?? 50));
+        return;
+      }
+      if (view === 'recent') {
+        if (gameId !== 'gomoku') throw new HttpError(400, '近期榜目前开放五子棋');
+        json(res, 200, await this.ratingBoards.getRecentGomoku(cooId, limit));
+        return;
+      }
+      if (view !== null) throw new HttpError(400, '请选择有效的榜单视图');
+      const game = gameId === null ? null : gameById(gameId);
+      if (!game || game.rating === 'off') throw new HttpError(400, '请选择已开榜的玩法');
       json(res, 200, await this.ratingBoards.get(game.id, cooId, limit));
       return;
     }

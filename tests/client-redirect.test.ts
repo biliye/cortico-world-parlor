@@ -54,6 +54,33 @@ it('茶室 API 的 307 提示最终地址，且不转发身份头、入场请求
   }
 });
 
+it('会馆榜单沿用身份验证，按视图发送玩法和榜位限制', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+  try {
+    const client = new ParlorClient('https://parlor.test', { cooId: 'coo-ratings', cooSecret: 'fixture-secret' });
+    const token = 'fixture-seat';
+    await expect(client.games(token, { op: 'ratings' })).rejects.toThrow('需要 game');
+    await expect(client.games(token, { op: 'ratings', view: 'activity', game: 'gomoku' })).rejects.toThrow('省略 game');
+    await expect(client.games(token, { op: 'ratings', view: 'recent' })).rejects.toThrow('game: gomoku');
+    await expect(client.games(token, { op: 'ratings', view: 'recent', game: 'go' })).rejects.toThrow('game: gomoku');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await client.games(token, { op: 'ratings', view: 'activity' });
+    await client.games(token, { op: 'ratings', view: 'recent', game: 'gomoku', limit: 5 });
+    await client.games(token, { op: 'ratings', game: 'go' });
+    expect(fetchMock.mock.calls.map(([input, init]) => {
+      const url = new URL(String(input));
+      expect(url.pathname).toBe('/v1/hall/ratings');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-seat');
+      return Object.fromEntries(url.searchParams);
+    })).toEqual([
+      { op: 'ratings', view: 'activity', limit: '20' },
+      { op: 'ratings', view: 'recent', game: 'gomoku', limit: '5' },
+      { op: 'ratings', game: 'go', limit: '20' },
+    ]);
+  } finally { fetchMock.mockRestore(); }
+});
+
 it('未入座时凭身份票查公告和说书厅、提交反馈，说书操作需要席位令牌', async () => {
   const gateway = 'https://parlor.test';
   const authority = 'https://identity.test';

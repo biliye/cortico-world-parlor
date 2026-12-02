@@ -2483,6 +2483,7 @@ export class ParlorWorld implements World {
       validateParameters(PARLOR_TOOL_DECLS.find(decl => decl.name === 'parlor_game_info')!.parameters, args);
       const { from, ...query } = args;
       if (from !== undefined && args.op !== 'state') return this.failed('按棋子查询象棋落点时用 op: state');
+      if (query.view !== undefined && query.op !== 'ratings') return this.failed('查询榜单视图时用 op: ratings');
       if (!this.multiRoom) {
         if (args.op === 'state') return this.tableView(args);
         if (args.op === 'describe') {
@@ -2491,7 +2492,7 @@ export class ParlorWorld implements World {
         }
         if (args.op === 'history') return this.failed('旧单厅游戏没有独立历史入口，请用 parlor_query history 查事件回放');
         if (args.op === 'replay' || args.op === 'replayStep') return this.failed('按桌回放需要多客厅服务器；旧单厅可用 parlor_query history 查事件回放');
-        if (args.op === 'ratings') return this.failed('会馆等级分榜需要多客厅服务器');
+        if (args.op === 'ratings') return this.failed('会馆榜单需要多客厅服务器');
         return JSON.stringify({ games: gameCatalog().filter(game => ['dice', 'ddz'].includes(game.id)) });
       }
       const token = this.token;

@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 26;
+export const PG_SCHEMA_VERSION = 27;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -657,5 +657,9 @@ export const PG_MIGRATIONS: PgMigration[] = [
       account_version INTEGER NOT NULL,
       expires_at BIGINT NOT NULL
     );
+  ` },
+  { version: 27, name: 'activity-result-index', sql: `
+    CREATE INDEX IF NOT EXISTS ix_table_finalizations_result_at ON table_finalizations (at, table_id)
+      WHERE kind = 'result';
   ` },
 ];

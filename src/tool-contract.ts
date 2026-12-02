@@ -33,12 +33,13 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   },
   {
     name: 'parlor_game_info', tags: ['read'],
-    description: '通用游戏查询。list 查游戏目录，describe 查规则与动作，state 查当前桌面和可用动作，history 查狼人杀历史。replay 查本人最近对局或按桌回看，replayStep 查某一步的本人私视图。ratings 查会馆等级分榜。',
+    description: '通用游戏查询。list 查游戏目录，describe 查规则与动作，state 查当前桌面和可用动作，history 查狼人杀历史。replay 查本人最近对局或按桌回看，replayStep 查某一步的本人私视图。ratings 查会馆榜单。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        op: { type: 'string', enum: ['list', 'describe', 'state', 'history', 'replay', 'replayStep', 'ratings'], description: '默认 list。replay 不带 table 列出本人最近 7 天的已结束对局，带 table 返回一页步骤。replayStep 需要 table 和有本人私视图的 seq。ratings 需要 game。' },
-        game: { type: 'string', description: 'describe 或 ratings 时填写服务器目录里的游戏 id。' },
+        op: { type: 'string', enum: ['list', 'describe', 'state', 'history', 'replay', 'replayStep', 'ratings'], description: '默认 list。replay 不带 table 列出本人最近 7 天的已结束对局，带 table 返回一页步骤。replayStep 需要 table 和有本人私视图的 seq。ratings 按玩法查等级分，也可用 view 查活跃榜或近期榜。' },
+        game: { type: 'string', description: 'describe 和玩法等级榜填写服务器目录里的游戏 id。会馆活跃榜省略 game。' },
+        view: { type: 'string', enum: ['activity', 'recent'], description: 'ratings 专用。activity 查会馆活跃榜。recent 搭配 game: gomoku 查五子棋近期榜。省略时查玩法等级榜。' },
         table: { type: 'string', description: '桌号。state/history 省略时查自己的桌，replay 省略时查最近对局。' },
         from: { type: 'object', additionalProperties: false, required: ['row', 'col'],
           description: '象棋 state 可选。只有轮到你时才返回该坐标的合法落点。空数组表示该位置没有合法落点，可能是空点、对方棋子或己方棋子当前无着可走。',

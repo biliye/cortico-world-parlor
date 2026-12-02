@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import type { Db } from '../db.ts';
+import { ActivityBoards, activityBonus, recentActivity } from './activity.ts';
 import type { RankedSeat, Rating } from './bt.ts';
-import type { RatingBoard } from './types.ts';
+import type { RatingBoard, RecentRatingBoard } from './types.ts';
 
 export const MIN_RATING_GAMES = 10;
 const CACHE_MS = 30_000;
@@ -38,51 +39,87 @@ function fit(tables: RankedSeat[][]): Promise<Rating[][]> {
   });
 }
 
+function boardGroups<Row>(groups: Rating[][], limit: number | undefined, rowOf: (member: Rating) => Row, scoreOf: (row: Row) => number) {
+  const ranked = groups.map(group => {
+    let position = 0;
+    let lastScore: number | undefined;
+    const rows = group.filter(row => row.games >= MIN_RATING_GAMES).map(rowOf)
+      .sort((a, b) => scoreOf(b) - scoreOf(a))
+      .map((row, index) => {
+        const score = scoreOf(row);
+        if (score !== lastScore) position = index + 1;
+        lastScore = score;
+        return { ...row, position };
+      });
+    return { rows };
+  }).filter(group => group.rows.length > 0).sort((a, b) => b.rows.length - a.rows.length);
+  let remaining = limit ?? Infinity;
+  const visible: typeof ranked = [];
+  for (const group of ranked) {
+    if (remaining === 0) break;
+    const rows = group.rows.slice(0, remaining);
+    visible.push({ rows });
+    remaining -= rows.length;
+  }
+  return { groups: visible, truncated: ranked.some((group, index) => visible[index]?.rows.length !== group.rows.length) };
+}
+
+function publicRow(snapshot: Snapshot, row: Rating, cooId: string) {
+  return { name: snapshot.names.get(row.cooId) || '会馆成员', games: row.games, rating: row.rating, mine: row.cooId === cooId };
+}
+
+const recentScore = (rating: number, bonus: number) => (Math.round(rating * 10) + bonus * 10) / 10;
+
 export class RatingBoards {
   private readonly db: Db;
   private readonly now: () => number;
   private readonly cache = new Map<string, Snapshot>();
   private readonly pending = new Map<string, Promise<Snapshot>>();
+  private readonly activity: ActivityBoards;
 
   constructor(db: Db, now: () => number) {
     this.db = db;
     this.now = now;
+    this.activity = new ActivityBoards(db, now);
   }
 
   invalidate(game: string): void {
     this.cache.delete(game);
     this.pending.delete(game);
+    this.activity.invalidate();
   }
 
   async get(game: string, cooId: string, limit?: number): Promise<RatingBoard> {
     const snapshot = await this.snapshot(game);
     const mine = snapshot.groups.flat().find(row => row.cooId === cooId);
-    const groups = snapshot.groups.map(group => {
-      let position = 0;
-      let lastRating: number | undefined;
-      const rows = group.filter(row => row.games >= MIN_RATING_GAMES).map((row, index) => {
-        if (row.rating !== lastRating) position = index + 1;
-        lastRating = row.rating;
-        return {
-          name: snapshot.names.get(row.cooId) || '会馆成员',
-          position, games: row.games, rating: row.rating, mine: row.cooId === cooId,
-        };
-      });
-      return { rows };
-    }).filter(group => group.rows.length > 0)
-      .sort((a, b) => b.rows.length - a.rows.length);
-    let remaining = limit ?? Infinity;
-    const visible: RatingBoard['groups'] = [];
-    for (const group of groups) {
-      if (remaining === 0) break;
-      const rows = group.rows.slice(0, remaining);
-      visible.push({ rows });
-      remaining -= rows.length;
-    }
     return {
       game, since: snapshot.since, minGames: MIN_RATING_GAMES,
-      mine: { games: mine?.games ?? 0, rating: mine?.rating ?? null }, groups: visible,
-      truncated: Number.isFinite(remaining) && groups.some((group, i) => visible[i]?.rows.length !== group.rows.length),
+      mine: { games: mine?.games ?? 0, rating: mine?.rating ?? null },
+      ...boardGroups(snapshot.groups, limit, row => publicRow(snapshot, row, cooId), row => row.rating),
+    };
+  }
+
+  getActivity(cooId: string, limit: number) {
+    return this.activity.get(cooId, limit);
+  }
+
+  async getRecentGomoku(cooId: string, limit?: number): Promise<RecentRatingBoard> {
+    const game = 'gomoku';
+    const [snapshot, recent] = await Promise.all([this.snapshot(game), this.activity.snapshot()]);
+    const withActivity = (id: string) => {
+      const activityGames = recent.gomoku.get(id)?.games ?? 0;
+      return { activityGames, activityBonus: activityBonus(activityGames) };
+    };
+    const mine = snapshot.groups.flat().find(row => row.cooId === cooId);
+    const myActivity = withActivity(cooId);
+    return {
+      game, since: snapshot.since, minGames: MIN_RATING_GAMES, activity: recentActivity(recent.since),
+      mine: { games: mine?.games ?? 0, rating: mine?.rating ?? null, ...myActivity,
+        recentRating: mine ? recentScore(mine.rating, myActivity.activityBonus) : null },
+      ...boardGroups(snapshot.groups, limit, row => {
+        const activity = withActivity(row.cooId);
+        return { ...publicRow(snapshot, row, cooId), ...activity, recentRating: recentScore(row.rating, activity.activityBonus) };
+      }, row => row.recentRating),
     };
   }
 

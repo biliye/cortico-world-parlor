@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
                 :disabled="leavingRoom" @click="closeTools(true); confirmLeaveRoom()">
                 <Icon name="arrow" /><span class="tool-label">退厅</span>
               </button>
-              <button class="tool" type="button" @click="closeTools(true); ratingsOpen = true" title="会馆等级分榜" aria-label="会馆等级分榜">
+              <button class="tool" type="button" @click="closeTools(true); ratingsOpen = true" title="会馆榜单" aria-label="会馆榜单">
                 <Icon name="board" /><span class="tool-label">榜单</span>
               </button>
               <button class="tool" type="button" @click="closeTools(true); giftOpen = true" title="茶点：送一份茶或小零食，也可以喝掉/吃掉">

@@ -7,7 +7,7 @@ import { ParlorClient } from '../src/room/client.ts';
 import { MAHJONG_GAMES, tileCounts, tileKinds } from '../src/room/games/mahjong-rules.ts';
 import { MahjongTable } from '../src/room/games/mahjong-table.ts';
 import { GAME_LIST } from '../src/room/games/registry.ts';
-import type { RatedGame, RatingBoard } from '../src/room/ratings/types.ts';
+import type { ActivityBoard, RatedGame, RatingBoard, RecentRatingBoard } from '../src/room/ratings/types.ts';
 import { PgDb } from '../src/room/storage/postgres.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { pgServerStorage } from './helpers/pg.ts';
@@ -18,7 +18,7 @@ type TableAction = Extract<Parameters<ParlorClient['action']>[1], {
 
 it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在重启后重建', async () => {
   const storage = await pgServerStorage(mkdtempSync(join(tmpdir(), 'parlor-ratings-')));
-  const clock = { now: Date.now() };
+  const clock = { now: Date.parse('2026-12-02T10:00:00+08:00') };
   const options = { ...storage, port: 0, inviteCode: 'inv', allowGuestJoin: true, now: () => clock.now };
   let server = await WorldServer.create(options);
   await server.listen();
@@ -38,7 +38,7 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
     const catalog = `${server.url}/v1/hall/ratings`;
     expect((await fetch(catalog)).status).toBe(401);
     expect(await (await fetch(catalog, { headers: auth })).json()).toEqual({
-      games: GAME_LIST.filter(game => game.rated).map(({ id, label }) => ({ id, label })),
+      games: GAME_LIST.filter(game => game.rating !== 'off').map(({ id, label }) => ({ id, label })),
     });
     expect((await fetch(endpoint('gomoku'))).status).toBe(401);
     expect((await fetch(endpoint('monopoly'), { headers: auth })).status).toBe(400);
@@ -47,7 +47,19 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
     }
     const read = async (token: string) => await new ParlorClient(server.url)
       .games(token, { op: 'ratings', game: 'gomoku' }) as unknown as RatingBoard;
+    const readView = async <T>(token: string, query: string): Promise<T> => {
+      const response = await fetch(`${server.url}/v1/hall/ratings?${query}`, { headers: { authorization: `Bearer ${token}` } });
+      expect(response.status).toBe(200);
+      return response.json() as Promise<T>;
+    };
+    const all = (token: string, extra = '') => readView<ActivityBoard>(token, 'view=activity' + extra);
+    const recent = (token: string) => readView<RecentRatingBoard>(token, 'game=gomoku&view=recent');
+    expect((await fetch(catalog + '?view=activity')).status).toBe(401);
+    for (const query of ['view=recent', 'view=recent&game=go', 'view=activity&game=go', 'view=unknown', 'view=activity&limit=0']) {
+      expect((await fetch(catalog + '?' + query, { headers: auth })).status).toBe(400);
+    }
     expect(await read(alice!.token)).toMatchObject({ since: null, groups: [], mine: { games: 0, rating: null } });
+    expect(await all(alice!.token)).toMatchObject({ rows: [], mine: { games: 0, activeDays: 0, position: null } });
 
     const send = (player: typeof alice, body: TableAction) =>
       client.action(player!.token, { ...body, requestId: body.requestId ?? randomUUID() }, room);
@@ -84,15 +96,57 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
       }
       if (n === 0) {
         expect(await read(alice!.token)).toMatchObject({ groups: [], mine: { games: 1, rating: expect.any(Number) } });
+        expect(await all(alice!.token)).toMatchObject({ mine: { games: 1, activeDays: 1, position: 1 } });
       }
     }
+    expect(await all(alice!.token)).toMatchObject({ mine: { games: 2, activeDays: 1, position: 1 } });
+    expect(await recent(alice!.token)).toMatchObject({ mine: { activityGames: 2, activityBonus: 0, recentRating: 264.4 } });
+
+    const playGo = async (actions: readonly string[]) => {
+      const go = (await send(alice, { type: 'table_open', game: 'go' })).tableId!;
+      await send(bob, { type: 'table_join', table: go });
+      await send(alice, { type: 'table_start', table: go });
+      const goView = await client.games(alice!.token, { op: 'state', table: go }, room);
+      const players = (goView.tablePrivate as { canAct: boolean }).canAct ? [alice, bob] : [bob, alice];
+      for (const [index, action] of actions.entries()) {
+        const player = players[index % 2];
+        const state = await client.games(player!.token, { op: 'state', table: go }, room);
+        await send(player, { type: 'game_action', table: go, action, params: action === 'place' ? { row: 0, col: index } : {},
+          revision: (state.table as { revision: number }).revision, requestId: randomUUID() });
+      }
+      return go;
+    };
+    const unratedGo = [];
+    for (const actions of [['pass', 'pass'], ['resign'], ['place', 'resign']]) {
+      unratedGo.push(await playGo(actions));
+      for (const player of [alice!, bob!]) {
+        expect(await readView<RatingBoard>(player.token, 'game=go')).toMatchObject({ mine: { games: 0, rating: null } });
+      }
+    }
+    const go = await playGo(['place', 'place', 'pass', 'pass']);
+    expect(await readView<RatingBoard>(alice!.token, 'game=go')).toMatchObject({ mine: { games: 1, rating: expect.any(Number) } });
+    // 跨玩法共用同一对手的每日上限。
+    expect(await all(alice!.token)).toMatchObject({ mine: { games: 2, activeDays: 1, position: 1 } });
+
     const db = await PgDb.open({ url: storage.databaseUrl! });
     try {
       const seats = await db.prepare('SELECT coo_id, rank FROM table_seat_results WHERE table_id = ? ORDER BY rank')
         .all(tableIds[0]);
       expect(seats).toEqual([{ coo_id: alice!.cooId, rank: 1 }, { coo_id: bob!.cooId, rank: 2 }]);
-      const count = await db.prepare('SELECT COUNT(*) AS n FROM table_seat_results').get<{ n: string }>();
+      const count = await db.prepare("SELECT COUNT(*) AS n FROM table_seat_results WHERE game = 'gomoku'").get<{ n: string }>();
       expect(Number(count?.n)).toBe(20);
+      for (const tableId of unratedGo) {
+        const finalization = await db.prepare(`SELECT f.kind, f.payload_json, l.kind AS ledger_kind
+          FROM table_finalizations f JOIN ledger_entries l ON l.id = f.entry_id WHERE f.table_id = ?`).get(tableId);
+        expect(finalization).toMatchObject({ kind: 'result', ledger_kind: 'game', payload_json: { ratingSkipped: 'no_actual_play' } });
+      }
+      const payload = await db.prepare('SELECT payload_json FROM table_finalizations WHERE table_id = ?')
+        .get<{ payload_json: { activityPlayers: { cooId: string; team: string | null }[] } }>(go);
+      expect(payload?.payload_json.activityPlayers).toEqual(expect.arrayContaining([
+        { cooId: alice!.cooId, team: null }, { cooId: bob!.cooId, team: null },
+      ]));
+      await db.prepare('UPDATE table_finalizations SET at = ? WHERE table_id = ?').run(Date.parse('2026-11-19T00:00:00+08:00'), tableIds[0]);
+      await db.prepare('UPDATE table_finalizations SET at = ? WHERE table_id = ?').run(Date.parse('2026-11-18T23:59:59+08:00'), tableIds[1]);
     } finally {
       await db.close();
     }
@@ -101,6 +155,15 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
     await server.close();
     server = await WorldServer.create(options);
     await server.listen();
+    expect(await recent(alice!.token)).toMatchObject({
+      activity: { since: Date.parse('2026-11-19T00:00:00+08:00'), days: 14 },
+      mine: { activityGames: 3, activityBonus: 5, recentRating: 269.4, rating: 264.4 },
+      groups: [{ rows: [{ name: 'Alice', rating: 264.4, activityBonus: 5, recentRating: 269.4 }, { name: 'Bob' }] }],
+    });
+    expect(await all(alice!.token, '&limit=1')).toMatchObject({
+      mine: { games: 3, activeDays: 2, position: 1 }, rows: [{ position: 1 }], truncated: true,
+    });
+    expect(await all(visitor!.token)).toMatchObject({ mine: { games: 0, position: null }, rows: [{ position: 1 }, { position: 1 }] });
     const board = await read(visitor!.token);
     expect(board).toMatchObject({
       minGames: 10, mine: { games: 0, rating: null },
