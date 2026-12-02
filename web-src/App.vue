@@ -17,7 +17,9 @@ import RoomView from './views/RoomView.vue';
 import TableView from './views/TableView.vue';
 import StoryView from './views/StoryView.vue';
 import DivinationView from './views/DivinationView.vue';
+import ActivityHallView from './views/ActivityHallView.vue';
 import DivinationNotice from './components/DivinationNotice.vue';
+import { ACTIVITY_HALL_CAPABILITY } from '../src/room/activity-survey-protocol.ts';
 import { DIVINATION_CAPABILITY, DIVINATION_ROOM } from '../src/room/divination-protocol.ts';
 import { parseGuestInvite, wantsWebEntry } from './lib/entry.ts';
 
@@ -35,9 +37,12 @@ function readInvite(): boolean {
 readInvite();
 const entryPage = ref(wantsWebEntry(location.search, location.hash));
 const failed = ref('');
+const activityAvailable = ref(false);
 /** 票据本身失效时不给「再试一次」——那只会重复同一句，得回上一页重新授权。 */
 const retryable = ref(false);
 const storyJoining = () => new URLSearchParams(location.search).get('join') === '1';
+const activityFromParent = () => new URLSearchParams(location.search).get('from') === 'parent';
+const standaloneActivity = () => view.value === 'activity' && activityFromParent();
 const storyAvailability = ref<'checking' | 'available' | 'unsupported' | 'unreachable'>('checking');
 let entering = false;
 const destination = computed(() => roomTransition.value?.name ||
@@ -52,6 +57,7 @@ async function checkStoryAvailability(): Promise<void> {
   }
   storyAvailability.value = health.capabilities?.includes('storyteller-v1') ? 'available' : 'unsupported';
   divinationAvailable.value = !!health.capabilities?.includes(DIVINATION_CAPABILITY);
+  activityAvailable.value = !!health.capabilities?.includes(ACTIVITY_HALL_CAPABILITY);
   if (divinationAvailable.value && seat.value?.room === DIVINATION_ROOM) readView();
 }
 
@@ -66,7 +72,7 @@ async function retry(): Promise<void> {
 
 async function enter(): Promise<void> {
   entryPage.value = wantsWebEntry(location.search, location.hash);
-  if (entryPage.value) return;
+  if (entryPage.value || standaloneActivity()) return;
   if (entering) return;
   inviteCode.value = '';
   entering = true;
@@ -99,18 +105,23 @@ function onHashChange(): void {
 /** 前进/后退改了 ?room= 或 ?view=：视图先跟上；客厅不一样就整页换过去。 */
 function onPopState(): void {
   readView();
-  void syncRouteRoom();
+  if (!standaloneActivity()) void syncRouteRoom();
 }
 
 function restoreForeground(): void {
-  if (document.visibilityState !== 'hidden' && seat.value) void syncLocation().then(() => {
+  if (document.visibilityState !== 'hidden' && seat.value && !standaloneActivity()) void syncLocation().then(() => {
     if (connection.value !== 'on') connect(); else scheduleRefresh(0);
   });
 }
+
+function syncSharedSeat(event: StorageEvent): void {
+  if (!standaloneActivity()) onSeatStorage(event);
+}
+
 onMounted(() => {
   readView();
   void checkStoryAvailability();
-  window.addEventListener('storage', onSeatStorage);
+  window.addEventListener('storage', syncSharedSeat);
   document.addEventListener('visibilitychange', restoreForeground);
   window.addEventListener('pageshow', restoreForeground);
   window.addEventListener('focus', restoreForeground);
@@ -120,7 +131,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('storage', onSeatStorage);
+  window.removeEventListener('storage', syncSharedSeat);
   document.removeEventListener('visibilitychange', restoreForeground);
   window.removeEventListener('pageshow', restoreForeground);
   window.removeEventListener('focus', restoreForeground);
@@ -153,12 +164,14 @@ watch(seat, (next) => {
   </main>
   <DivinationView v-else-if="!seat && view === 'divination'" standalone />
   <StoryView v-else-if="!seat && view === 'story' && !storyJoining()" />
+  <ActivityHallView v-else-if="view === 'activity' && (!seat || activityFromParent() || !!failed)" standalone :from-parent="activityFromParent()" />
   <JoinView v-else-if="entryPage || !seat" :initial-error="failed || entryNotice" :can-retry="!!failed && retryable"
-    :invite-code="inviteCode" @redeemed="inviteCode = ''" @entered="enter" @retry="enter" />
+    :invite-code="inviteCode" :show-activity="activityAvailable" @redeemed="inviteCode = ''" @entered="enter" @retry="enter" />
   <AppShell v-else-if="ready && !roomTransition" :show-story="storyAvailability === 'available' || storyAvailability === 'unreachable'"
-    :show-divination="divinationAvailable">
+    :show-divination="divinationAvailable" :show-activity="activityAvailable">
     <StoryView v-if="view === 'story'" />
     <DivinationView v-else-if="view === 'divination'" />
+    <ActivityHallView v-else-if="view === 'activity'" />
     <LobbyView v-else-if="snapshot && (snapshot.id === 'hall' || wantHall())" />
     <TableView v-else-if="view === 'table'" />
     <RoomView v-else />

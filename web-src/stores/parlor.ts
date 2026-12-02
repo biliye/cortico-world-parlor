@@ -79,7 +79,7 @@ function seatKey(cfg: SeatConfig | null = seat.value): string {
 function replaceRoomUrl(room: string, resetView = true): void {
   const params = new URLSearchParams(location.search);
   params.set('room', room);
-  if (resetView && !['story', 'divination'].includes(params.get('view') || '')) {
+  if (resetView && !['story', 'divination', 'activity'].includes(params.get('view') || '')) {
     params.delete('table');
     params.delete('view');
   }

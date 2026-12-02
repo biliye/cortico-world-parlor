@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { seat } from './session.ts';
 import { DIVINATION_ROOM } from '../../src/room/divination-protocol.ts';
 
-export type ViewName = 'hall' | 'lobby' | 'table' | 'story' | 'divination';
+export type ViewName = 'hall' | 'lobby' | 'table' | 'story' | 'divination' | 'activity';
 
 export const view = ref<ViewName>('hall');
 export const watchTableId = ref('');
@@ -26,7 +26,7 @@ export function readView(): void {
   /* `?viewhall=1` 强行看大厅：单厅本地服务没有 /switch 接口，进不去大厅，
      而大厅那半屏（茶馆 canvas）又最需要单独截图核对。只影响这一屏，不写回 URL。 */
   const selected = params.get('view');
-  view.value = selected === 'story' || selected === 'divination' ? selected : params.get('viewhall') === '1'
+  view.value = selected === 'story' || selected === 'divination' || selected === 'activity' ? selected : params.get('viewhall') === '1'
     ? 'hall'
     : params.get('view') === 'table'
       ? 'table'
@@ -39,7 +39,7 @@ export function writeView(replace = false): void {
     params.set('view', 'table');
     if (watchTableId.value) params.set('table', watchTableId.value);
     else params.delete('table');
-  } else if (view.value === 'story' || view.value === 'divination') {
+  } else if (view.value === 'story' || view.value === 'divination' || view.value === 'activity') {
     params.set('view', view.value);
     params.delete('table');
     params.delete('viewhall');
@@ -59,6 +59,12 @@ export function enterStory(): void {
 export function enterDivination(): void {
   if (view.value === 'divination') return;
   view.value = 'divination';
+  writeView();
+}
+
+export function enterActivity(): void {
+  if (view.value === 'activity') return;
+  view.value = 'activity';
   writeView();
 }
 

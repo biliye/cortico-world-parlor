@@ -8,10 +8,12 @@
  * --account-limit 5000 / PARLOR_ACCOUNT_LIMIT；家长账户（家人）容量上限，满了新的 Coo 进不来。
  * --trust-loopback-proxy true|false / PARLOR_TRUST_LOOPBACK_PROXY；只接受回环对端的转发地址。
  * --offline-release-hours / --coo-offline-release-hours 仍是独立的离线回收策略。
+ * PARLOR_ACTIVITY_OPEN_AT / PARLOR_ACTIVITY_CLOSE_AT 使用带时区的 ISO 时间。
  * Coo 本机消息档案继续使用 SQLite；本服务拒绝 --db/PARLOR_DB，不自动建库。
  */
 import { randomBytes } from 'node:crypto';
 import { DEFAULT_SERVER_URL } from '../src/config.ts';
+import { parseActivitySchedule } from '../src/room/activity-hall-db.ts';
 import { DEFAULT_ACCOUNT_LIMIT } from '../src/room/coo-account-db.ts';
 import { parseStorageKind } from '../src/room/storage/open.ts';
 import { WorldServer } from '../src/room/world-server.ts';
@@ -124,6 +126,7 @@ const shownDatabase = ((): string => {
 
 let server: WorldServer;
 try {
+  const activityPeriod = parseActivitySchedule(process.env.PARLOR_ACTIVITY_OPEN_AT, process.env.PARLOR_ACTIVITY_CLOSE_AT);
   server = await WorldServer.create({
     storage,
     databaseUrl,
@@ -142,6 +145,7 @@ try {
     offlineReleaseHours: offlineHours,
     cooOfflineReleaseHours: cooOfflineHours,
     cooIdleMinutes, roomArchiveHours,
+    activityPeriod,
     ...(tableTurnMs !== undefined ? { tableTurnMs } : {}),
   });
 } catch (error) {

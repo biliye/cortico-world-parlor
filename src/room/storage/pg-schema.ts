@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 27;
+export const PG_SCHEMA_VERSION = 28;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -661,5 +661,28 @@ export const PG_MIGRATIONS: PgMigration[] = [
   { version: 27, name: 'activity-result-index', sql: `
     CREATE INDEX IF NOT EXISTS ix_table_finalizations_result_at ON table_finalizations (at, table_id)
       WHERE kind = 'result';
+  ` },
+  { version: 28, name: 'activity-hall', sql: `
+    CREATE TABLE IF NOT EXISTS activity_periods (
+      id TEXT PRIMARY KEY,
+      opens_at BIGINT NOT NULL,
+      closes_at BIGINT NOT NULL CHECK (closes_at > opens_at)
+    );
+    CREATE TABLE IF NOT EXISTS activity_answers (
+      receipt_no BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+      survey_id TEXT NOT NULL REFERENCES activity_periods(id),
+      role TEXT NOT NULL CHECK (role IN ('parent','coo')),
+      respondent_id TEXT NOT NULL,
+      answers JSONB NOT NULL CHECK (jsonb_typeof(answers) = 'object'),
+      submitted_at BIGINT NOT NULL,
+      PRIMARY KEY (survey_id, role, respondent_id)
+    );
+    CREATE TABLE IF NOT EXISTS activity_feedback (
+      id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      role TEXT NOT NULL CHECK (role IN ('parent','coo')),
+      respondent_id TEXT NOT NULL,
+      message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 1000),
+      created_at BIGINT NOT NULL
+    );
   ` },
 ];

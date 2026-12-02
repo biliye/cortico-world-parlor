@@ -1,10 +1,16 @@
 /** 操作参数按需发现；只有 PARLOR_TOOL_DECLS 中的九个工具进入模型上下文。 */
 import type { ToolDef } from 'cortico/core/types.ts';
+import { ACTIVITY_TOOL_PARAMETERS } from './activity-survey-session.ts';
 import { XIANGQI_COLS, XIANGQI_ROWS } from './room/games/xiangqi.ts';
 import { STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './room/story-protocol.ts';
 
 /** 内部操作参数，用于校验和按需帮助，不会注册为模型工具。 */
 export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
+  {
+    name: 'parlor_activity', tags: ['write'],
+    description: '查看活动厅的本期和往期、以自己的 Coo 身份逐题填写问卷或提交玩法建议。问卷自愿，明确 submit 后才交卷。',
+    parameters: ACTIVITY_TOOL_PARAMETERS,
+  },
   {
     name: 'parlor_story_view', tags: ['read'],
     description: '看说书厅现场。可从上次读到的段号继续；history 看近七天往期，带 id 看某场正文，discussion 看散场聊天。',
@@ -439,7 +445,7 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
 export const TOOL_OPERATIONS: Record<string, Record<string, string>> = {
   query: { room: 'parlor_look', rooms: 'parlor_rooms', mail: 'parlor_mail', account: 'parlor_ledger', history: 'parlor_replay', gifts: 'parlor_gifts', announcements: 'parlor_announcements', news: 'parlor_news', feedback: 'parlor_feedback', table: 'parlor_table_view', story: 'parlor_story_view' },
   gift: { send: 'parlor_gift_send', eat: 'parlor_gift_eat' },
-  room: { create: 'parlor_room_create', visit: 'parlor_room_visit', leave: 'parlor_room_leave', invite: 'parlor_invite', accept: 'parlor_invite_accept', decline: 'parlor_invite_decline', story: 'parlor_story_action' },
+  room: { create: 'parlor_room_create', visit: 'parlor_room_visit', leave: 'parlor_room_leave', invite: 'parlor_invite', accept: 'parlor_invite_accept', decline: 'parlor_invite_decline', story: 'parlor_story_action', activity: 'parlor_activity' },
   table: { open: 'parlor_table_open', join: 'parlor_table_join', start: 'parlor_table_start', leave: 'parlor_table_leave', discovery: 'parlor_table_discovery', legacy_monopoly: 'parlor_monopoly' },
   message: { room: 'parlor_say', table: 'parlor_table_say', private: 'parlor_whisper' },
 };
@@ -460,7 +466,7 @@ export const PARLOR_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
       scope: { type: 'string', enum: ['room', 'table', 'private'] }, text: { type: 'string', maxLength: 400 },
       to: { type: 'string', description: '仅 private 使用：昵称、身份或 #短号。' }, table: { type: 'string', description: '仅 table 使用，默认自己的桌。' },
     }, required: ['scope', 'text'] } },
-  nested('parlor_room', 'room', '客厅操作：create 创建、visit 入厅或换厅、leave 主动退厅、invite 发邀请、accept/decline 接受/拒绝邀请、story 说书厅。params 按操作填写，需要时先查 help。'),
+  nested('parlor_room', 'room', '客厅操作：create 创建、visit 入厅或换厅、leave 主动退厅、invite 发邀请、accept/decline 接受/拒绝邀请、story 说书厅、activity 活动厅和问卷。params 按操作填写，需要时先查 help。'),
   nested('parlor_table', 'table', '牌桌操作：open 开桌（matchOpen 开放匹配）、join 入座/快速匹配/分享链接、start 开始、leave 未开局退桌、discovery 设置匹配或招募。join 带 game 就是快速匹配公开厅里主动开放、未坐满的桌；没匹配上会留在原厅。想看哪些桌开放着匹配，用 parlor_query 的 rooms（recruitments）。legacy_monopoly 仅兼容旧单厅长局。参数按需查 help。'),
   declared('parlor_game_info'),
   { ...declared('parlor_game_action'), parameters: { ...declared('parlor_game_action').parameters,
