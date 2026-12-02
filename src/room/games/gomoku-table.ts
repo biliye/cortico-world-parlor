@@ -264,7 +264,7 @@ export class GomokuTable implements TableEngine {
   /**
    * 认输：本人判负、对面直接获胜，按正常结算走（`winners` 就是对面那一席）。
    * 只有轮到自己时才受理 —— 没到你的手就点认输，多半是视图过期，先让他看一眼棋盘。
-   * 赛果照常给（`rated` 玩法终局必须带），认输这一局同样进等级分。
+   * 认输这一局同样进等级分。
    */
   private resign(seatId: string, _now: number): TableStep {
     const seat = this.turnSeat!;

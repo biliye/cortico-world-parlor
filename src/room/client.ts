@@ -500,7 +500,15 @@ export class ParlorClient {
   }
 
   async games(token: string, query: GameQuery = {}, roomId?: string): Promise<Record<string, unknown>> {
-    if (query.op === 'ratings' && !query.game?.trim()) throw new Error('查等级分榜需要 game，例如 gomoku');
+    if (query.op === 'ratings') {
+      if (query.view === 'activity') {
+        if (query.game !== undefined) throw new Error('会馆活跃榜汇总全部玩法，请省略 game');
+      } else if (query.view === 'recent') {
+        if (query.game !== 'gomoku') throw new Error('近期榜目前开放五子棋，请用 game: gomoku');
+      } else if (!query.game?.trim()) {
+        throw new Error('查等级分榜需要 game，例如 gomoku');
+      }
+    }
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) params.set(key, String(value));

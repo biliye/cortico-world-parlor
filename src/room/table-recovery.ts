@@ -5,6 +5,7 @@ import { gameById, gameLabelOf } from './games/registry.ts';
 import type { MailDb } from './mail-db.ts';
 import type { RoomEvent } from './protocol.ts';
 import { jsonValue } from './storage/json.ts';
+import { activityActionsFromState, engineTableState, serializeTableState } from './table-activity.ts';
 import type { TableEngine, TableEvent, TableStatus } from './table-engine.ts';
 import { recordTableRefund, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
 
@@ -70,7 +71,7 @@ export async function hydrateTableRow(
   if (row.state_version !== 0 && row.state_version !== engine.stateVersion) {
     throw new Error(`存档格式是 ${row.state_version}，这一版只认 ${engine.stateVersion}`);
   }
-  engine.restoreState(jsonValue(row.state_json, null));
+  engine.restoreState(engineTableState(jsonValue(row.state_json, null)));
   return deps.withCurrentNames(engine);
 }
 
@@ -236,6 +237,7 @@ export async function recoverRoomTables(deps: TableRecoveryDeps): Promise<void> 
       openDeadlineAt: row.deadline_at ?? row.updated_at + deps.openMs,
       revision: row.revision,
       stateJson: stateTextOf(row.state_json),
+      activityActions: activityActionsFromState(row.state_json),
       frozen: false,
       autoSeats: new Set(autoRows.map((entry) => entry.seat_id)),
     };
@@ -256,7 +258,7 @@ export async function recoverRoomTables(deps: TableRecoveryDeps): Promise<void> 
     }
     engine.rearm(now, downtime, deps.recovery.minHumanMs);
     const revision = live.revision + 1;
-    const stateJson = JSON.stringify(engine.exportState());
+    const stateJson = serializeTableState(engine, live.activityActions);
     live.revision = revision;
     live.stateJson = stateJson;
     deps.tables.set(live.id, live);

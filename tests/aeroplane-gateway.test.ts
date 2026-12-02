@@ -30,6 +30,32 @@ async function post(token: string, body: unknown) {
 }
 
 describe('飞行棋 HTTP 网关（真实 PG）', () => {
+  it('未开等级榜的飞行棋也为实际对战的双方累计会馆活跃', async () => {
+    const create = vi.spyOn(gameById('aeroplane')!, 'create').mockImplementation(({ host, turnMs }) =>
+      new AeroplaneTable({ host, turnMs, rollDie: () => 1, firstSeat: () => 0 }));
+    try {
+      const [a, b, spectator] = await start();
+      const all = (player: typeof a) => player.client.games(player.token, { op: 'ratings', view: 'activity' });
+      expect(await all(a)).toMatchObject({ rows: [], mine: { games: 0 } });
+      const opened = await a.client.action(a.token, { type: 'table_open', game: 'aeroplane', requestId: 'activity-open' }, 'lobby');
+      const table = opened.tableId!;
+      await b.client.action(b.token, { type: 'table_join', table, requestId: 'activity-join' }, 'lobby');
+      await a.client.action(a.token, { type: 'table_start', table, requestId: 'activity-start' }, 'lobby');
+      for (const [index, player, action] of [[1, a, 'roll'], [2, b, 'roll'], [3, a, 'resign']] as const) {
+        const state = await player.client.games(player.token, { op: 'state', table }, 'lobby');
+        const revision = (state.table as { revision: number }).revision;
+        expect((await post(player.token, {
+          type: 'game_action', action, params: {}, table, requestId: `activity-action-${index}`, revision,
+        })).status).toBe(200);
+      }
+      expect(await all(a)).toMatchObject({ mine: { games: 1, position: 1 }, rows: [{ name: 'a' }, { name: 'b' }] });
+      expect(await all(b)).toMatchObject({ mine: { games: 1, position: 1 } });
+      expect(await all(spectator)).toMatchObject({ mine: { games: 0, position: null } });
+    } finally {
+      create.mockRestore();
+    }
+  });
+
   it('飞行棋两人开桌，掷骰、选飞机与认输共用严格版本和幂等回执', async () => {
     const create = vi.spyOn(gameById('aeroplane')!, 'create').mockImplementation(({ host, turnMs }) =>
       new AeroplaneTable({ host, turnMs, rollDie: () => 6, firstSeat: () => 0 }));

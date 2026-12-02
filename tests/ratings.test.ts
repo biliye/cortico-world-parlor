@@ -1,23 +1,54 @@
 import { expect, it } from 'vitest';
 import { GAME_LIST } from '../src/room/games/registry.ts';
+import { ActivityBoards, activityBonus } from '../src/room/ratings/activity.ts';
 import { fitRatings } from '../src/room/ratings/bt.ts';
-import { validSeatResults } from '../src/room/table-results.ts';
+import { openDb } from '../src/room/storage/sqlite.ts';
+import { tableSeatCapacity } from '../src/room/table-engine.ts';
+import { ratedSeatResults, validSeatResults } from '../src/room/table-results.ts';
 
-const ratedFixtures: Record<string, number> = {
-  dice: 2, ddz: 3, werewolf: 6, monopoly2d: 4, gomoku: 2, xiangqi: 2,
-  'mahjong-sichuan': 4, 'mahjong-guangdong': 4,
-};
+it('活跃榜跨玩法共享日上限，多人局仍需有未达上限的对手', async () => {
+  const db = openDb();
+  try {
+    await db.exec(`
+      CREATE TABLE tables (id TEXT PRIMARY KEY, game TEXT);
+      CREATE TABLE table_finalizations (table_id TEXT PRIMARY KEY, kind TEXT, at INTEGER, payload_json TEXT);
+      CREATE TABLE coos (id TEXT PRIMARY KEY, display_name TEXT);
+    `);
+    const now = Date.parse('2026-12-02T12:00:00+08:00');
+    const insertTable = db.prepare('INSERT INTO tables VALUES (?, ?)');
+    const insertFinal = db.prepare('INSERT INTO table_finalizations VALUES (?, ?, ?, ?)');
+    const insert = async (index: number, game: string, opponents: string[], kind = 'result') => {
+      const activityPlayers = ['a', ...opponents].map(cooId => ({ cooId, team: null }));
+      await insertTable.run(String(index), game);
+      await insertFinal.run(String(index), kind, now - 10 + index, JSON.stringify({ activityPlayers }));
+    };
+    await insert(1, 'gomoku', ['b']);
+    await insert(2, 'aeroplane', ['b']);
+    await insert(3, 'four-colour', ['b']);
+    await insert(4, 'four-colour', ['b', 'c']);
+    await insert(5, 'go', ['d']);
+    await insert(6, 'go', ['e'], 'refund');
+    const boards = new ActivityBoards(db, () => now);
+    expect((await boards.get('a', 2))).toMatchObject({ mine: { games: 3, activeDays: 1, position: 1 }, truncated: true });
+    expect((await boards.get('b', 2)).mine.games).toBe(3);
+    expect((await boards.get('e', 2)).mine.games).toBe(0);
+    expect((await boards.snapshot()).gomoku.get('a')?.games).toBe(1);
+    expect([0, 2, 3, 7, 8, 14, 15, 42].map(activityBonus)).toEqual([0, 0, 5, 5, 10, 10, 15, 15]);
+  } finally {
+    await db.close();
+  }
+});
 
-it.each(GAME_LIST.filter(game => game.rated))('$id 正常终局符合统一的逐席赛果契约', game => {
-  const playerCount = ratedFixtures[game.id];
-  expect(playerCount, '新开榜玩法需要登记终局测试夹具').toBeDefined();
-  const seats = Array.from({ length: playerCount }, (_, index) => ({
-    id: `seat-${index + 1}`, name: `玩家 ${index + 1}`, kind: 'pet' as const, clientVersion: '0.40.0',
-  }));
+it.each(GAME_LIST.filter(game => game.rating !== 'off'))('$id 正常终局符合统一的逐席赛果契约', game => {
+  const seat = (index: number) => ({
+    id: `seat-${index}`, name: `玩家 ${index}`, kind: 'pet' as const, clientVersion: '0.40.0',
+  });
+  const host = seat(1);
   let now = 1_000;
-  const engine = game.create({ host: seats[0]!, now, seatCount: 6, requireHuman: false, turnMs: 1 });
-  for (const seat of seats.slice(1)) engine.join(seat);
-  let step = engine.start(seats[0]!.id, now);
+  const engine = game.create({ host, now, seatCount: 6, requireHuman: false, turnMs: 1 });
+  const capacity = tableSeatCapacity(engine);
+  for (let index = 2; index <= capacity; index++) engine.join(seat(index));
+  let step = engine.start(host.id, now);
   for (let turn = 0; !step.ended && turn < 500; turn++) {
     now = (engine.nextWakeAt?.(now) ?? now + 600_000) + 1;
     step = engine.tick(now) ?? step;
@@ -26,7 +57,21 @@ it.each(GAME_LIST.filter(game => game.rated))('$id 正常终局符合统一的�
   const end = step.events.find(event => event.type === 'parlor.table.end');
   expect(end).toBeDefined();
   const winners = end!.data!.winners as string[];
-  expect(validSeatResults(step.seatResults, engine.seatIds(), winners, end!.data!.tie === true, game.ratingOrder)).toBe(true);
+  if (game.rating === 'off') throw new Error('本测试只验证已开榜的玩法');
+  expect(ratedSeatResults(game.rating, step.seatResults, engine.seatIds(), winners, end!.data!.tie === true))
+    .toHaveLength(capacity);
+});
+
+it('按胜负生成并列名次，全桌和局只接受明确的和局信号', () => {
+  const seats = ['a', 'b', 'c', 'd'];
+  expect(ratedSeatResults('winner', null, seats, ['a', 'b'], true)).toEqual([
+    { seatId: 'a', rank: 1 }, { seatId: 'b', rank: 1 }, { seatId: 'c', rank: 3 }, { seatId: 'd', rank: 3 },
+  ]);
+  expect(ratedSeatResults('winner', null, seats, [], true)).toEqual(seats.map(seatId => ({ seatId, rank: 1 })));
+  expect(ratedSeatResults('winner', null, seats, [], false)).toBeNull();
+  expect(ratedSeatResults('winner', null, seats, ['a', 'a'], true)).toBeNull();
+  expect(ratedSeatResults('winner', null, seats, ['a', 'e'], false)).toBeNull();
+  expect(ratedSeatResults('rank', null, seats, ['a'], false)).toBeNull();
 });
 
 it('拒绝缺席、重复席、赢家矛盾的逐席赛果，接受全桌和局', () => {

@@ -153,7 +153,7 @@
     },
     {
       "name": "parlor_game_info",
-      "description": "通用游戏查询。list 查游戏目录，describe 查规则与动作，state 查当前桌面和可用动作，history 查狼人杀历史。replay 查本人最近对局或按桌回看，replayStep 查某一步的本人私视图。ratings 查会馆等级分榜。",
+      "description": "通用游戏查询。list 查游戏目录，describe 查规则与动作，state 查当前桌面和可用动作，history 查狼人杀历史。replay 查本人最近对局或按桌回看，replayStep 查某一步的本人私视图。ratings 查会馆榜单。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -169,11 +169,19 @@
               "replayStep",
               "ratings"
             ],
-            "description": "默认 list。replay 不带 table 列出本人最近 7 天的已结束对局，带 table 返回一页步骤。replayStep 需要 table 和有本人私视图的 seq。ratings 需要 game。"
+            "description": "默认 list。replay 不带 table 列出本人最近 7 天的已结束对局，带 table 返回一页步骤。replayStep 需要 table 和有本人私视图的 seq。ratings 按玩法查等级分，也可用 view 查活跃榜或近期榜。"
           },
           "game": {
             "type": "string",
-            "description": "describe 或 ratings 时填写服务器目录里的游戏 id。"
+            "description": "describe 和玩法等级榜填写服务器目录里的游戏 id。会馆活跃榜省略 game。"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "activity",
+              "recent"
+            ],
+            "description": "ratings 专用。activity 查会馆活跃榜。recent 搭配 game: gomoku 查五子棋近期榜。省略时查玩法等级榜。"
           },
           "table": {
             "type": "string",
@@ -248,8 +256,8 @@
         "read"
       ],
       "summary": {
-        "zh": "查询游戏目录、规则、本人桌面和动作，或回看本人最近的对局。",
-        "en": "Reads the game catalog, rules, your table and available actions, or replays your recent games."
+        "zh": "查询游戏目录、规则、本人桌面、动作和会馆榜单，或回看最近的对局。",
+        "en": "Reads the game catalog, rules, your table, available actions and leaderboards, or replays recent games."
       }
     },
     {

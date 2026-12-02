@@ -7,6 +7,7 @@ export type GameQueryOp = 'list' | 'describe' | 'state' | 'history' | 'replay' |
 export interface GameQuery extends TableLogQuery {
   op?: GameQueryOp;
   game?: string;
+  view?: 'activity' | 'recent';
   table?: string;
   before?: number;
   seq?: number;

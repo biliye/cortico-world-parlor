@@ -633,7 +633,7 @@ describe('客厅牌桌（五子棋）', () => {
     expect(await notices(B)).toHaveLength(1);
   });
 
-  it('五子棋桌落库后重启能接着下，旧版本被拒', async () => {
+  it('五子棋重启后保留对局和有效落子，旧版本被拒', async () => {
     fixture = await setup();
     const { host, clock, db } = fixture;
     await enter(host, A, '阿岚');
@@ -663,6 +663,42 @@ describe('客厅牌桌（五子棋）', () => {
     expect(table?.id).toBe(opened.tableId);
     expect(table?.game).toBe('gomoku');
     expect(table?.last).toEqual(expect.objectContaining({ row: 7, col: 7 }));
+    expect(JSON.stringify(after)).not.toContain('_activityActions');
+    for (const [index, player] of [B, A, B, A, B].entries()) {
+      await act(restarted, player, { row: player === A ? 7 : 8, col: 8 + index }, 'after-restart-' + index);
+    }
+    await act(restarted, A, { resign: true }, 'resign-after-restart');
+    const finalized = await db.prepare('SELECT payload_json FROM table_finalizations WHERE table_id = ?')
+      .get<{ payload_json: { activityPlayers: unknown[] } }>(opened.tableId);
+    expect(finalized?.payload_json.activityPlayers).toEqual(expect.arrayContaining([
+      { cooId: A, team: null }, { cooId: B, team: null },
+    ]));
+  });
+
+  it.each([
+    { name: '开局即认输', manualTurns: 0, autoTurns: 0 },
+    { name: '把第三手留给认输', manualTurns: 5, autoTurns: 0 },
+    { name: '服务器替双方各落子三手', manualTurns: 0, autoTurns: 6 },
+  ])('五子棋$name仍结算等级分，活跃局要求双方各实际下三手', async ({ manualTurns, autoTurns }) => {
+    fixture = await setup();
+    const { host, clock, db } = fixture;
+    await enter(host, A, '阿岚'); await enter(host, B, '小满');
+    const { tableId } = await host.openTable(A, { game: 'gomoku' });
+    await host.joinTable(B); await host.startTable(A);
+    for (let i = 0; i < manualTurns; i++) {
+      await act(host, i % 2 === 0 ? A : B, { row: i % 2, col: Math.floor(i / 2) }, 'manual-' + i);
+    }
+    for (let i = 0; i < autoTurns; i++) {
+      clock.now = (await host.nextWakeAt())!;
+      await host.tickClock();
+    }
+    await act(host, (manualTurns + autoTurns) % 2 === 0 ? A : B, { resign: true }, 'resign');
+    const finalized = await db.prepare('SELECT kind, payload_json FROM table_finalizations WHERE table_id = ?')
+      .get<{ kind: string; payload_json: Record<string, unknown> }>(tableId);
+    expect(finalized?.kind).toBe('result');
+    expect(finalized?.payload_json).not.toHaveProperty('activityPlayers');
+    const ratedSeats = await db.prepare('SELECT coo_id FROM table_seat_results WHERE table_id = ?').all(tableId);
+    expect(ratedSeats).toHaveLength(2);
   });
 });
 

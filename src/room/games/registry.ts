@@ -11,7 +11,7 @@
  *
  * 旧单厅服务器（`kernel.ts`）仍只认 dice/ddz：它是自托管与回退用的老路，不跟着扩展。
  */
-import type { TableEngine, TableLogQuery } from '../table-engine.ts';
+import type { RatingPolicy, TableEngine, TableLogQuery } from '../table-engine.ts';
 import { GAME_PRESENTATION } from '../game-labels.ts';
 import { DiceTable } from '../table.ts';
 import { RANKS } from './doudizhu.ts';
@@ -58,10 +58,8 @@ export interface GameActionDecl {
 
 export interface GameDefinition {
   id: string;
-  /** 开榜玩法必须在正常终局给出逐席赛果。 */
-  rated: boolean;
-  /** 默认校验首名与公开赢家一致。按净分评级的玩法单独校验分数与名次。 */
-  ratingOrder?: 'score';
+  /** 等级榜接入方式。winner 从终局赢家派生名次，rank 和 score 由引擎提供逐席赛果。 */
+  rating: RatingPolicy;
   /** 给人看的游戏名，账本也用它。 */
   label: string;
   /** 网页图标名（见 `src/web/common.js` 的 icon 集合）。 */
@@ -104,7 +102,7 @@ export interface GameDefinition {
 
 const dice: GameDefinition = {
   id: 'dice',
-  rated: true,
+  rating: 'rank',
   ...GAME_PRESENTATION.dice,
   openHint: '等人坐下后用 parlor_table {op:"start"} 开始。',
   rules: ['每人两颗暗骰，回合中可重掷一颗或停牌，每人最多重掷两次。', '结束后揭晓骰子，点数和最高者获胜，同分并列；超时自动停牌。'],
@@ -143,7 +141,7 @@ const dice: GameDefinition = {
 
 const ddz: GameDefinition = {
   id: 'ddz',
-  rated: true,
+  rating: 'rank',
   ...GAME_PRESENTATION.ddz,
   openHint: '（3 席，空位由脚本陪练补）用 parlor_table {op:"start"} 开始；叫地主时会叫你。',
   rules: ['三席斗地主，先叫地主，再轮流出牌；地主独自对抗两名农民，先出完手牌的一方获胜。', '同型同长度比主牌，炸弹压普通牌，王炸最大；领出不能过牌。牌用点数表示，小王 SJ、大王 BJ。', '本人桌面提供手牌、可过判断及合法出牌建议，超时按服务端规则代打。'],
@@ -192,7 +190,7 @@ const ddz: GameDefinition = {
 
 const werewolf: GameDefinition = {
   id: 'werewolf',
-  rated: true,
+  rating: 'rank',
   ...GAME_PRESENTATION.werewolf,
   openHint: `开桌可选 6／9／12 席（默认 9），至少一只 Coo。坐满后用 parlor_table {op:"start"} 开局，届时会校验每只 Coo 的扩展版本 ≥ ${WEREWOLF_MIN_CLIENT}。`,
   rules: [
@@ -293,7 +291,7 @@ const werewolf: GameDefinition = {
 
 const monopoly2d: GameDefinition = {
   id: 'monopoly2d',
-  rated: true,
+  rating: 'rank',
   ...GAME_PRESENTATION.monopoly2d,
   openHint: `（${MONOPOLY2D_SEATS} 席，坐满后由开桌的人开始）${DEFAULT_RULES.board.length} 格地图，${DEFAULT_RULES.rounds} 轮共 ${DEFAULT_RULES.rounds * MONOPOLY2D_SEATS} 手，最后按金币加地产估值排名。`,
   rules: ['轮到本人先掷骰，落在无主地产后决定购买或放弃，其他落点按服务端规则结算。地图和总轮数以当前桌面为准。', '动作必须带本人桌面的 turnNo；购买与掷骰是两个操作阶段。', '终局按现金加地产原价 85% 的合计估值排名，同分并列。'],
@@ -346,7 +344,7 @@ const monopoly2d: GameDefinition = {
 /** 登记顺序 = World 工具与网页卡片的顺序。 */
 const gomoku: GameDefinition = {
   id: 'gomoku',
-  rated: true,
+  rating: 'winner',
   ...GAME_PRESENTATION.gomoku,
   openHint: '两席坐满后开局，谁执黑由开局随机决定。',
   rules: ['十五乘十五棋盘，开局随机决定谁执黑先行，之后双方轮流在空格落子；行列从 0 到 14。', '横、竖或斜向连续至少五子获胜，棋盘下满仍无赢家则和棋；本人桌面提供落点建议。', '轮到自己时可以认输，对面直接获胜并正常结算。'],
@@ -394,7 +392,7 @@ const xiangqiPointSchema = {
 };
 
 const xiangqi: GameDefinition = {
-  id: 'xiangqi', rated: true, ...GAME_PRESENTATION.xiangqi,
+  id: 'xiangqi', rating: 'winner', ...GAME_PRESENTATION.xiangqi,
   openHint: '两席坐满后由桌主开局，随机分红黑，红方先行。',
   rules: [
     '九列十行，红先黑后。行 0–9 从黑方底线到红方底线，列 0–8 从棋盘左至右，双方使用同一套坐标。',
@@ -436,7 +434,7 @@ const xiangqi: GameDefinition = {
 };
 
 const go: GameDefinition = {
-  id: 'go', rated: false, ...GAME_PRESENTATION.go,
+  id: 'go', rating: 'winner', ...GAME_PRESENTATION.go,
   openHint: '两席坐满后由桌主开局，随机分黑白，黑先。',
   rules: GO_RULES,
   create: ({ host, turnMs, firstSeat }) => new GoTable(host, turnMs, firstSeat),
@@ -474,7 +472,7 @@ const go: GameDefinition = {
 };
 
 const aeroplane: GameDefinition = {
-  id: 'aeroplane', rated: false, ...GAME_PRESENTATION.aeroplane,
+  id: 'aeroplane', rating: 'off', ...GAME_PRESENTATION.aeroplane,
   openHint: '2–4 人，由桌主开局。掷 6 起飞并获得一次再掷机会。',
   rules: AEROPLANE_RULES,
   create: ({ host, turnMs }) => new AeroplaneTable({ host, turnMs }),

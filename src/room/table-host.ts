@@ -30,7 +30,6 @@ import {
   type TableEvent,
   type TableLogQuery,
   type TablePrivateSummary,
-  type TableSeatResult,
   type TableStatus,
   type TableStep,
   type TableSummary,
@@ -43,6 +42,7 @@ import {
   type LiveTable, type TableRow, type TableSeatRow, type TableSettlementDeps,
 } from './table-settlement.ts';
 import { hydrateTableRow, recoverRoomTables, type TableRecoveryDeps } from './table-recovery.ts';
+import { recordTableAction, serializeTableState, type TableActivityActions } from './table-activity.ts';
 
 const OPEN_MS = 30 * 60_000;
 /** 托管席位（Coo 掉线/被移出）由脚本代打的节拍：一秒一拍，与旧的每秒 tick 一致。 */
@@ -936,7 +936,7 @@ export class TableHost {
       throw error;
     });
     if (duplicateStart) return duplicateStart;
-    this.publishState(table, draft, revision, stateJson, now);
+    this.publishState(table, draft, revision, stateJson, { startedAt: now });
     return { ...receipt, seats: await this.rosterOf(draft) };
     } finally {
       releaseTable();
@@ -984,7 +984,8 @@ export class TableHost {
       return asHostError(error);
     }
     const revision = table.revision + 1;
-    const stateJson = JSON.stringify(draft.exportState());
+    const activityActions = recordTableAction(table.game, table.activityActions, seat.id, step.events);
+    const stateJson = serializeTableState(draft, activityActions);
     const receipt: TableReceipt = { tableId: table.id, revision };
     if (draft.game === 'werewolf') {
       const own = draft.view(seat.id) as { windowId?: string; inspections?: NonNullable<TableReceipt['inspection']>[] } | null;
@@ -998,7 +999,7 @@ export class TableHost {
       if (revisionInDb !== undefined && revisionInDb !== table.revision) {
         throw new HostError('conflict', '这一手已经过去了：刷新后再来');
       }
-      await this.recordStep(table, draft, step, now);
+      await this.recordStep(table, draft, step, now, activityActions);
       await this.updateTableState(table.id, draft, revision, stateJson, now, step.ended ? { endedAt: now } : {});
       await this.finishReceipt(receipt, draft);
       await this.storeReceipt(cooId, requestId, table.id, { type: 'table_act', tableId: table.id, action }, receipt, now);
@@ -1011,7 +1012,7 @@ export class TableHost {
       throw error;
     });
     if (duplicateAct) return duplicateAct;
-    this.publishState(table, draft, revision, stateJson);
+    this.publishState(table, draft, revision, stateJson, { activityActions });
     return receipt;
     } finally {
       releaseTable();
@@ -1213,20 +1214,24 @@ export class TableHost {
   // —— 内部：提交与事件 ——
 
   /** 嵌套宿主操作可能只释放 SAVEPOINT；内存只跟随最外层 COMMIT。 */
-  private publishState(table: LiveTable, engine: TableEngine, revision: number, stateJson: string, startedAt?: number): void {
+  private publishState(
+    table: LiveTable, engine: TableEngine, revision: number, stateJson: string,
+    options: { startedAt?: number; activityActions?: TableActivityActions } = {},
+  ): void {
     const openDeadlineAt = this.now() + this.openMs;
     this.db.afterCommit(() => {
       table.engine = engine;
       table.revision = revision;
       table.stateJson = stateJson;
       if (engine.status === 'open') table.openDeadlineAt = openDeadlineAt;
-      if (startedAt !== undefined) table.startedAt = startedAt;
+      if (options.startedAt !== undefined) table.startedAt = options.startedAt;
+      if (options.activityActions) table.activityActions = options.activityActions;
     });
   }
 
   private async commitTick(table: LiveTable, draft: TableEngine, step: TableStep, now: number): Promise<void> {
     const revision = table.revision + 1;
-    const stateJson = JSON.stringify(draft.exportState());
+    const stateJson = serializeTableState(draft, table.activityActions);
     await withTransaction(this.db, async () => {
       await this.recordStep(table, draft, step, now);
       await this.updateTableState(table.id, draft, revision, stateJson, now, step.ended ? { endedAt: now } : {});
@@ -1235,7 +1240,9 @@ export class TableHost {
   }
 
   /** 把一步引擎结果写进事件流：公开事件 + 每个席位的私视图；结束时结算。 */
-  private async recordStep(table: LiveTable, engine: TableEngine, step: TableStep, now: number): Promise<void> {
+  private async recordStep(
+    table: LiveTable, engine: TableEngine, step: TableStep, now: number, activityActions = table.activityActions,
+  ): Promise<void> {
     if (table.engine.offlineReminder) {
       const expired: string[] = [];
       for (const seatId of table.engine.seatIds()) {
@@ -1284,7 +1291,7 @@ export class TableHost {
     };
     for (const seatId of step.views) await writeTurn(seatId, true);
     for (const seatId of step.refreshViews ?? []) await writeTurn(seatId, false);
-    if (ended) await this.settle(table, engine, ended, step.seatResults, now);
+    if (ended) await settleTable(this.settlementDeps(), table, engine, ended, step.seatResults, now, activityActions);
   }
 
   /**
@@ -1353,13 +1360,6 @@ export class TableHost {
       deadlineOf: (engine) => this.deadlineOf(engine),
       abort: (table, reason, text) => this.abort(table, reason, text),
     };
-  }
-
-  private settle(
-    table: LiveTable, engine: TableEngine, event: TableEvent,
-    seatResults: readonly TableSeatResult[] | null | undefined, now: number,
-  ): Promise<void> {
-    return settleTable(this.settlementDeps(), table, engine, event, seatResults, now);
   }
 
   private abort(table: LiveTable, reason: 'timeout' | 'error' | 'offline' | 'restart', text: string): Promise<void> {

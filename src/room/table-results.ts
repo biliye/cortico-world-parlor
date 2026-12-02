@@ -1,5 +1,5 @@
 import type { Db } from './db.ts';
-import type { TableSeatResult } from './table-engine.ts';
+import type { RatingPolicy, TableSeatResult } from './table-engine.ts';
 
 export const SEAT_RESULTS_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS table_seat_results (
@@ -44,6 +44,19 @@ export function validSeatResults(
   return winners.length
     ? first.length === winners.length && first.every(result => winners.includes(result.seatId))
     : tie && first.length === results.length;
+}
+
+/** 胜负榜以真实的终局参赛名单和赢家生成并列名次，其余开榜玩法提交完整赛果。 */
+export function ratedSeatResults(
+  policy: Exclude<RatingPolicy, 'off'>,
+  supplied: readonly TableSeatResult[] | null | undefined,
+  seatIds: readonly string[], winners: readonly string[], tie: boolean,
+): readonly TableSeatResult[] | null {
+  const results = policy === 'winner' ? seatIds.map(seatId => ({
+    seatId, rank: !winners.length || winners.includes(seatId) ? 1 : winners.length + 1,
+  })) : supplied;
+  return validSeatResults(results, seatIds, winners, tie, policy === 'score' ? 'score' : undefined)
+    ? results : null;
 }
 
 /** 终局调用者持有牌桌事务。以引擎最终名单排除开打前已离桌的人。 */

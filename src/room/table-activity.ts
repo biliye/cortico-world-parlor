@@ -1,0 +1,62 @@
+import { jsonObject } from './storage/json.ts';
+import type { TableEngine, TableEvent, TableSeatResult } from './table-engine.ts';
+
+export type TableActivityActions = ReadonlyMap<string, number>;
+
+function minimumActions(game: string): number {
+  return game === 'gomoku' ? 3 : 1;
+}
+
+/** 活跃只认客户端实际提交并经引擎接受的动作，认输本身不算。 */
+export function recordTableAction(
+  game: string, previous: TableActivityActions | undefined, seatId: string, events: readonly TableEvent[],
+): TableActivityActions | undefined {
+  const count = previous?.get(seatId) ?? 0;
+  if (count >= minimumActions(game) || events.some(event => event.type === 'parlor.table.resign')) return previous;
+  if (game === 'go' && !events.some(event => event.type === 'parlor.table.action'
+    && (event.data?.move as { point?: unknown } | undefined)?.point != null)) return previous;
+  return new Map(previous).set(seatId, count + 1);
+}
+
+/** 同一份事务快照保留动作凭据，终局结算后只持久化有资格的玩家。 */
+export function serializeTableState(engine: TableEngine, actions?: TableActivityActions): string {
+  const state = engine.exportState();
+  return JSON.stringify(actions?.size && engine.status !== 'ended'
+    ? { ...state as Record<string, unknown>, _activityActions: Object.fromEntries(actions) }
+    : state);
+}
+
+export function activityActionsFromState(snapshot: unknown): TableActivityActions | undefined {
+  const actions = jsonObject(jsonObject(snapshot)?._activityActions);
+  if (!actions) return undefined;
+  return new Map(Object.entries(actions).filter(
+    (entry): entry is [string, number] => Number.isInteger(entry[1]) && Number(entry[1]) > 0,
+  ));
+}
+
+export function engineTableState(state: unknown): unknown {
+  const snapshot = jsonObject(state);
+  if (!snapshot || !Object.hasOwn(snapshot, '_activityActions')) return state;
+  const { _activityActions, ...engineState } = snapshot;
+  return engineState;
+}
+
+export function tableActivityPlayers(
+  game: string,
+  seats: readonly { seat_id: string; coo_id: string | null; is_bot: number }[],
+  results: readonly TableSeatResult[],
+  actions: TableActivityActions,
+): { cooId: string; team: string | null }[] {
+  const participants = new Map<string, { cooId: string; team: string | null }>();
+  const bySeatId = new Map(seats.map(seat => [seat.seat_id, seat]));
+  const minimum = minimumActions(game);
+  for (const result of results) {
+    const seat = bySeatId.get(result.seatId);
+    if (!seat?.coo_id || seat.is_bot || (actions.get(seat.seat_id) ?? 0) < minimum) continue;
+    participants.set(seat.coo_id, { cooId: seat.coo_id, team: result.team ?? null });
+  }
+  const players = [...participants.values()];
+  if (players.length < 2) return [];
+  const firstTeam = players[0]!.team;
+  return firstTeam === null || players.some(player => player.team !== firstTeam) ? players : [];
+}
