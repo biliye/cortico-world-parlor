@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
-  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, positionText, trackIndex,
+  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, destination, positionText, trackIndex,
   type AeroplaneMove, type AeroplaneSeat,
 } from '../../../src/room/games/aeroplane-rules.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
@@ -11,11 +11,11 @@ const props = defineProps<{ view: GameView; ctx: GameCtx }>();
 type Point = [number, number];
 type Seat = AeroplaneSeat & { colour: number };
 type Token = { key: string; seat: Seat; number: number };
+type Flight = { key: string; colour: number; number: number; route: Point[]; duration: number; delay: number };
 const colours = COLOURS.map((name, id) => ({ name, id, className: `colour-${id}` }));
 const headings = ['→', '↓', '←', '↑'];
 const quarter: Point[] = [[1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0], [7, 0], [8, 0]];
 const hangars: Point[] = [[0, 0], [9, 0], [9, 9], [0, 9]];
-const parking: Point[] = hangars.map(([x, y]) => [x + 2, y + 2]);
 const diePips = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]];
 
 function rotate([x, y]: Point, colour: number): Point {
@@ -43,14 +43,15 @@ function pointFor(colour: number, progress: number, plane: number): Point {
   return circuit[trackIndex(colour, progress)];
 }
 
-const table = computed(() => props.view.table as GameView['table'] & {
+const table = computed(() => props.view.table as Omit<GameView['table'], 'seats'> & {
+  seats?: Seat[];
   winners?: string[];
   endReason?: 'resign';
-  last?: { text: string; die: number } | null;
+  last?: { seat: string; text: string; die: number } | null;
   phase?: 'await_roll' | 'await_move';
   die?: number;
 });
-const seats = computed(() => (table.value.seats || []) as Seat[]);
+const seats = computed(() => table.value.seats ?? []);
 const mySeat = computed(() => seats.value.find(seat => seat.id === props.view.me.id));
 const flyingSeats = computed(() => seats.value.filter(seat => !seat.resigned));
 const turn = computed(() => seats.value.find(seat => seat.id === table.value.turn));
@@ -70,6 +71,87 @@ const canRoll = computed(() => yours.value && table.value.phase === 'await_roll'
 const busy = ref(false);
 const preview = ref<number | null>(null);
 watch(moves, () => { preview.value = null; });
+
+const flightControl = ref<HTMLElement | null>(null);
+const flightControlHeight = ref(0);
+const flightLayer = ref<HTMLDivElement | null>(null);
+const flights = shallowRef<Flight[]>([]);
+const flyingKeys = computed(() => new Set(flights.value.map(flight => flight.key)));
+
+function flightRoute(colour: number, plane: number, from: number, to: number, die: number, jumped: boolean): Point[] {
+  const route = [pointFor(colour, from, plane)];
+  if (from !== HANGAR) {
+    for (let step = 1; step < die + Number(jumped); step++) {
+      const progress = from + step;
+      route.push(pointFor(colour, Math.min(progress, 2 * FINISH - progress), plane));
+    }
+  }
+  route.push(pointFor(colour, to, plane));
+  if (route.length === 2) {
+    const [[x1, y1], [x2, y2]] = route;
+    route.splice(1, 0, [(x1 + x2) / 2, (y1 + y2) / 2 - .25]);
+  }
+  return route;
+}
+
+watch(table, (current, previous) => {
+  if ((current.id ?? current.tableId) !== (previous.id ?? previous.tableId) || current.frozen) {
+    flights.value = [];
+    return;
+  }
+  if (current.revision === previous.revision) return;
+  // Observer and player views both publish the confirmed positions. Skip gaps after a reconnect.
+  if (previous.status !== 'playing' || current.revision !== (previous.revision ?? -2) + 1
+    || !current.last || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    flights.value = [];
+    return;
+  }
+  const changes = (current.seats ?? []).flatMap(seat => {
+    const before = previous.seats?.find(entry => entry.id === seat.id);
+    if (!before || seat.resigned || before.colour !== seat.colour) return [];
+    return seat.planes.flatMap((to, plane) => {
+      const from = before.planes[plane];
+      return from === to ? [] : [{ seat, plane, from, to }];
+    });
+  });
+  const landings = changes.filter(change => change.to !== HANGAR);
+  if (landings.length !== 1) {
+    const resigned = current.seats?.some(seat => seat.resigned && !previous.seats?.find(entry => entry.id === seat.id)?.resigned);
+    if (changes.length || resigned) flights.value = [];
+    return;
+  }
+  const { seat, plane, from, to } = landings[0];
+  const { die, seat: lastSeat } = current.last;
+  const move = destination(from, die, seat.colour);
+  if (seat.id !== lastSeat || !move || move.to !== to) {
+    flights.value = [];
+    return;
+  }
+  const duration = from === HANGAR ? 430 : Math.min(680, 300 + die * 42 + (move.jumped ? 90 : 0));
+  flightControlHeight.value = flightControl.value?.getBoundingClientRect().height ?? 0;
+  flights.value = [{
+    key: `${seat.id}-${plane}`, colour: seat.colour, number: plane + 1, duration, delay: 0,
+    route: flightRoute(seat.colour, plane, from, to, die, move.jumped),
+  }, ...changes.filter(change => change.to === HANGAR).map(({ seat, plane, from, to }, index) => ({
+    key: `${seat.id}-${plane}`, colour: seat.colour, number: plane + 1, duration: 290, delay: duration - 35 + index * 32,
+    route: flightRoute(seat.colour, plane, from, to, 1, false),
+  }))];
+});
+
+watch(flights, (active, _previous, onCleanup) => {
+  const travellers = flightLayer.value?.querySelectorAll<HTMLElement>('.flight-traveller');
+  if (!active.length || !travellers) return;
+  const animations = active.map(({ route, duration, delay }, index) =>
+    travellers[index].animate(route.map(([x, y], step) => {
+      const parked = step === 0 || step === route.length - 1;
+      return { transform: `translate(${x * 100}%, ${y * 100}%) scale(${parked ? 1 : 1.15})` };
+    }), { duration, delay, easing: 'cubic-bezier(.28,.08,.22,1)', fill: 'both' }),
+  );
+  onCleanup(() => { animations.forEach(animation => animation.cancel()); });
+  void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+    if (flights.value === active) flights.value = [];
+  });
+}, { flush: 'post' });
 
 const heading = computed(() => {
   if (winner.value) return winner.value.id === mySeat.value?.id ? '你赢得本局' : `${winner.value.name} 赢得本局`;
@@ -135,7 +217,8 @@ function resign(): void {
 
 <template>
   <section class="aeroplane-layout">
-    <section class="flight-control" :class="[colourClass, { 'your-turn': yours }]" aria-label="飞行棋回合">
+    <section ref="flightControl" class="flight-control" :class="[colourClass, { 'your-turn': yours }]"
+      :style="flights.length ? { '--flight-control-min-height': `${flightControlHeight}px` } : undefined" aria-label="飞行棋回合">
       <div v-if="!winner" class="flight-roll">
         <div class="flight-dice" :class="{ 'fresh-roll': table.phase === 'await_move' }"
           :key="table.phase === 'await_move' ? table.revision : 'idle'"
@@ -169,24 +252,38 @@ function resign(): void {
           :style="grid(hangars[colour.id], 6)" aria-hidden="true">
           <span>{{ colour.name }}</span>
         </div>
-        <div v-for="colour in colours" :key="`parking-${colour.id}`" class="parking" :class="colour.className"
-          :style="grid(parking[colour.id], 2)" aria-hidden="true" />
+        <template v-for="colour in colours" :key="`parking-${colour.id}`">
+          <div v-for="plane in PLANES_PER_SEAT" :key="plane" class="parking" :class="colour.className"
+            :style="grid(pointFor(colour.id, HANGAR, plane - 1))" aria-hidden="true" />
+        </template>
         <div v-for="cell in cells" :key="cell.point.join(',')" class="track" :class="[cell.className, { runway: cell.mark }]"
           :style="grid(cell.point)" aria-hidden="true">{{ cell.mark }}</div>
         <div v-for="cell in lanes" :key="cell.point.join(',')" class="lane" :class="[cell.className, { arrival: cell.mark }]"
           :style="grid(cell.point)" aria-hidden="true">{{ cell.mark }}</div>
-        <div class="hub" :style="grid([7, 7])" aria-hidden="true">✦</div>
+        <div class="hub" :style="grid([7, 7])" aria-hidden="true"><i /></div>
         <div v-if="target" class="flight-target" :style="grid(target)" aria-hidden="true" />
         <div v-for="[cell, stack] in stacks" :key="cell" class="plane-stack"
           :class="{ stacked: stack.tokens.length > 1 }" :style="grid(stack.point)">
           <template v-for="token in stack.tokens" :key="token.key">
-            <button v-if="canFly(token)" type="button" class="plane flyable" :class="colours[token.seat.colour].className"
+            <button v-if="canFly(token)" type="button" class="plane flyable"
+              :class="[colours[token.seat.colour].className, { 'in-flight': flyingKeys.has(token.key) }]"
               :aria-label="`飞 ${token.number} 号机`" :disabled="busy" tabindex="-1"
               @click="submit('move', token.number)" @pointerenter="preview = token.number" @pointerleave="preview = null">
-              {{ token.number }}
+              <span>{{ token.number }}</span>
             </button>
-            <span v-else class="plane" :class="colours[token.seat.colour].className"
-              :title="`${token.seat.name}的 ${token.number} 号机`">{{ token.number }}</span>
+            <span v-else class="plane" :class="[colours[token.seat.colour].className, { 'in-flight': flyingKeys.has(token.key) }]"
+              :title="`${token.seat.name}的 ${token.number} 号机`"><span>{{ token.number }}</span></span>
+          </template>
+        </div>
+        <div ref="flightLayer" class="flight-layer" aria-hidden="true">
+          <template v-if="flights.length">
+            <svg class="flight-trail" :class="colours[flights[0].colour].className" viewBox="0 0 15 15"
+              :style="{ animationDuration: `${flights[0].duration}ms` }">
+              <polyline :points="flights[0].route.map(([x, y]) => `${x + .5},${y + .5}`).join(' ')" />
+            </svg>
+            <div v-for="flight in flights" :key="flight.key" class="flight-traveller" :class="colours[flight.colour].className">
+              <span class="plane"><span>{{ flight.number }}</span></span>
+            </div>
           </template>
         </div>
       </div>
@@ -242,11 +339,11 @@ function resign(): void {
 .flight-frame {
   grid-area: board;
   min-width: 0;
-  padding: clamp(6px, 1.25vw, 12px);
-  border: 1px solid #324d61;
-  border-radius: 19px;
-  background: linear-gradient(145deg, #2b485b, #182e3e);
-  box-shadow: 0 4px 0 #142737, 0 11px 24px #14273735;
+  padding: clamp(7px, 1.5vw, 14px);
+  border: 1px solid #805642;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #a37255, #674332);
+  box-shadow: 0 4px 0 #4b3228, 0 12px 24px #51322435;
 }
 
 .flight-board {
@@ -257,11 +354,12 @@ function resign(): void {
   width: 100%;
   aspect-ratio: 1;
   container-type: inline-size;
-  border-radius: 11px;
+  border-radius: 9px;
   overflow: hidden;
-  background-color: #f1f6fa;
-  background-image: linear-gradient(#52738a12 1px, transparent 1px), linear-gradient(90deg, #52738a12 1px, transparent 1px);
+  background-color: #faf1dd;
+  background-image: linear-gradient(#ac895522 1px, transparent 1px), linear-gradient(90deg, #ac895522 1px, transparent 1px);
   background-size: calc(100% / 15) calc(100% / 15);
+  box-shadow: inset 0 0 0 1px #8b633958, inset 0 0 24px #aa793b26;
 }
 
 .hangar {
@@ -269,14 +367,15 @@ function resign(): void {
   display: grid;
   justify-items: center;
   align-content: start;
-  margin: 5%;
-  padding-block-start: 8%;
+  margin: 5.5%;
+  padding-block-start: 9%;
   overflow: hidden;
-  border-radius: 14%;
-  border: 1px solid color-mix(in srgb, var(--flight-ink) 40%, var(--flight-tint));
-  background: radial-gradient(ellipse at 50% 85%, var(--flight-tint), transparent 72%), var(--flight-pale);
+  border-radius: 10%;
+  border: 1px solid color-mix(in srgb, var(--flight-ink) 65%, var(--flight-tint));
+  background: linear-gradient(145deg, var(--flight-pale), var(--flight-tint));
+  box-shadow: inset 0 0 0 3px #fff6;
   color: var(--flight-ink);
-  font-size: clamp(10px, 2.55cqi, 15px);
+  font-size: clamp(11px, 3.1cqi, 17px);
   font-weight: 800;
   letter-spacing: .12em;
 }
@@ -284,34 +383,51 @@ function resign(): void {
 .hangar::before {
   content: '';
   position: absolute;
-  inset: 24% 12% 12%;
-  background: repeating-radial-gradient(ellipse at 50% 52%, transparent 0 22%, color-mix(in srgb, var(--flight-ink) 18%, transparent) 23% 24%);
-  mask-image: radial-gradient(ellipse at center, #000 45%, transparent 73%);
+  inset: auto 12% 10%;
+  height: 5%;
+  border-block: 1px solid currentColor;
+  background: repeating-linear-gradient(125deg, currentColor 0 3px, transparent 3px 8px);
+  opacity: .35;
 }
 
 .parking {
-  margin: 2%;
-  border-radius: 14%;
-  border: 1px dashed var(--flight-ink);
-  background: var(--flight-pale);
+  margin: 5%;
+  border-radius: 24%;
+  border: 1px dashed color-mix(in srgb, var(--flight-ink) 60%, transparent);
+  background: #fff5;
 }
 
 .track, .lane, .hub {
   display: grid;
   place-items: center;
   margin: 1px;
-  border-radius: 23%;
+  border-radius: 18%;
   color: var(--flight-ink);
   font-size: clamp(10px, 4cqi, 22px);
   font-weight: 800;
   line-height: 1;
 }
 
-.track { background: var(--flight-tint); }
+.track {
+  background: linear-gradient(150deg, var(--flight-pale), var(--flight-tint) 73%);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--flight-ink) 32%, transparent);
+}
 .track.runway, .lane.arrival, .hub { background: var(--flight-ink); color: #fff; }
-.track.runway { box-shadow: inset 0 0 0 1px #ffffff55; }
-.lane { background: var(--flight-pale); border: 1px solid var(--flight-tint); }
-.hub { background: #263f52; box-shadow: inset 0 0 0 1px #ffffff55; }
+.track.runway { box-shadow: inset 0 0 0 1px #fff7; }
+.lane { background: var(--flight-tint); border: 1px solid color-mix(in srgb, var(--flight-ink) 37%, var(--flight-tint)); }
+.hub {
+  background: #674634;
+  color: #f7deb0;
+  border-radius: 50%;
+  border: 1px solid #75543b;
+  box-shadow: inset 0 0 0 2px #f7deb059;
+}
+.hub i {
+  width: 72%;
+  aspect-ratio: 1;
+  background: currentColor;
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
 
 .plane-stack {
   z-index: 3;
@@ -325,23 +441,88 @@ function resign(): void {
 .plane-stack.stacked { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
 
 .plane {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 88%;
+  width: 86%;
   aspect-ratio: 1;
   padding: 0;
-  border: 1px solid #fff;
-  border-radius: 50%;
-  background: var(--flight-token);
+  border: 1px solid #fff9;
+  border-radius: 26%;
+  background: linear-gradient(145deg, var(--flight-token), var(--flight-ink));
   color: #fff;
-  box-shadow: 0 2px 3px #172b4350, inset 0 0 0 1px #0002;
+  box-shadow: 0 2px 3px #50352060, inset 0 1px 0 #fff3;
   font: inherit;
-  font-size: clamp(9px, 2.7cqi, 15px);
+  font-size: clamp(8px, 2cqi, 11px);
   font-weight: 800;
   line-height: 1;
 }
 
+.plane::before, .seat-emblem i {
+  background: currentColor;
+  mask: url('../../assets/aeroplane-token.svg') center / contain no-repeat;
+}
+
+.plane::before {
+  content: '';
+  position: absolute;
+  inset: 4% 13% 17% 3%;
+  transform: rotate(-42deg);
+}
+
+.plane > span {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  display: grid;
+  place-items: center;
+  width: 50%;
+  min-width: 9px;
+  aspect-ratio: 1;
+  border-radius: 65% 0 28% 0;
+  background: #fff4db;
+  color: var(--flight-ink);
+}
+
 .stacked .plane { width: 100%; font-size: clamp(7px, 2cqi, 11px); }
+.stacked .plane::before { display: none; }
+.stacked .plane > span { position: static; width: auto; min-width: 0; aspect-ratio: auto; background: transparent; color: inherit; }
+.plane.in-flight { visibility: hidden; }
+
+.flight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.flight-traveller {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: calc(100% / 15);
+  height: calc(100% / 15);
+}
+.flight-traveller .plane { filter: drop-shadow(0 3px 3px #51322460); }
+.flight-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--flight-ink);
+  stroke-width: .095;
+  stroke-dasharray: .18 .16;
+  stroke-linecap: round;
+  animation: flight-trail-fade ease-out both;
+}
+@keyframes flight-trail-fade {
+  0%, 14% { opacity: 0; }
+  35% { opacity: .75; }
+  100% { opacity: 0; }
+}
 
 .flyable {
   pointer-events: auto;
@@ -352,6 +533,7 @@ function resign(): void {
 
 .flyable:disabled { cursor: wait; opacity: .7; }
 .flyable:hover, .flyable:focus-visible { z-index: 1; filter: brightness(1.16); }
+.flyable:active:not(:disabled) { transform: scale(.94); }
 
 .flight-target {
   z-index: 2;
@@ -514,8 +696,7 @@ function resign(): void {
 .seat-emblem i {
   width: 16px;
   height: 16px;
-  background: currentColor;
-  clip-path: polygon(50% 0, 60% 14%, 60% 36%, 100% 65%, 100% 73%, 60% 61%, 60% 81%, 75% 95%, 75% 100%, 50% 92%, 25% 100%, 25% 95%, 40% 81%, 40% 61%, 0 73%, 0 65%, 40% 36%, 40% 14%);
+  transform: rotate(-42deg);
 }
 
 .seat-entry { min-width: 0; display: grid; gap: 4px; }
@@ -547,7 +728,12 @@ function resign(): void {
     grid-template-rows: auto;
     gap: 12px;
   }
-  .flight-control { grid-template-columns: auto minmax(0, 1fr) auto; padding: 10px; }
+  .flight-control {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-content: start;
+    min-height: var(--flight-control-min-height, 0px);
+    padding: 10px;
+  }
   .flight-control:has(.flight-resign) .flight-action { grid-column: 3; grid-row: 1; padding-inline: 14px; }
   .flight-moves, .flight-seats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flight-resign { min-height: 36px; }
@@ -557,5 +743,7 @@ function resign(): void {
 
 @media (prefers-reduced-motion: reduce) {
   .flight-dice.fresh-roll { animation: none; }
+  .flight-layer { display: none; }
+  .plane.in-flight { visibility: visible; }
 }
 </style>
