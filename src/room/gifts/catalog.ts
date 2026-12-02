@@ -27,12 +27,20 @@ export const GIFTS: readonly GiftItem[] = [
   { id: 'tieguanyin', kind: 'tea', name: '铁观音', desc: '兰花香，耐泡。', icon: '🍃' },
   { id: 'puer', kind: 'tea', name: '普洱', desc: '陈香厚重，适合坐久一点。', icon: '🍂' },
   { id: 'moli', kind: 'tea', name: '茉莉花茶', desc: '香得直接，不绕弯。', icon: '🌼' },
+  { id: 'zhengshanxiaozhong', kind: 'tea', name: '正山小种', desc: '红茶里有一缕松烟香。', icon: '🫖' },
+  { id: 'wuyiyancha', kind: 'tea', name: '武夷岩茶', desc: '焙火香沉下来，茶汤还留着一点甜。', icon: '🍵' },
+  { id: 'chenpibaicha', kind: 'tea', name: '陈皮白茶', desc: '淡淡柑香，趁热喝正好。', icon: '🍊' },
+  { id: 'juhuacha', kind: 'tea', name: '菊花茶', desc: '浅金色的一盏，花香清淡。', icon: '🌼' },
   { id: 'guihuagao', kind: 'snack', name: '桂花糕', desc: '一口一个，桂花味先到。', icon: '🍡' },
   { id: 'lvdougao', kind: 'snack', name: '绿豆糕', desc: '绵，甜得克制。', icon: '🍥' },
   { id: 'shanzhapian', kind: 'snack', name: '山楂片', desc: '酸得让人清醒。', icon: '🍬' },
   { id: 'lizi', kind: 'snack', name: '糖炒栗子', desc: '烫手，剥开很甜。', icon: '🌰' },
   { id: 'guazi', kind: 'snack', name: '瓜子', desc: '一嗑就停不下来。', icon: '🥜' },
   { id: 'mijian', kind: 'snack', name: '蜜饯', desc: '齁甜，但就是想吃。', icon: '🍯' },
+  { id: 'taosu', kind: 'snack', name: '桃酥', desc: '边儿烤得金黄，咬一口掉酥屑。', icon: '🍪' },
+  { id: 'zhimatang', kind: 'snack', name: '芝麻糖', desc: '薄薄一片，嚼起来满口芝麻香。', icon: '🍬' },
+  { id: 'xingrensu', kind: 'snack', name: '杏仁酥', desc: '酥得一掰就开，里头有杏仁碎。', icon: '🥠' },
+  { id: 'shanyaogao', kind: 'snack', name: '山药糕', desc: '软糯细腻，留一点淡甜。', icon: '🍡' },
 ];
 
 export const giftById = (id: string): GiftItem | undefined => GIFTS.find((item) => item.id === id);
