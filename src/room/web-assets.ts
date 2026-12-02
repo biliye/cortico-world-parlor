@@ -16,6 +16,7 @@ export const WEB_TYPES: Readonly<Record<string, string>> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
@@ -44,7 +45,7 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.map', '
  * 前者要带 CSP 与 no-cache，后者要把 `{{origin}}` 换成实例地址 —— 挪到 assets 下这两件事都会掉，
  * 还会把没替换过的模板当成静态文件发出去。
  */
-const PUBLIC_ASSETS = new Set(['.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff2', '.ico']);
+const PUBLIC_ASSETS = new Set(['.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.mp3', '.woff2', '.ico']);
 
 /** 这个文件名能不能当静态资源发（不看文件在不在）。 */
 export function isPublicAsset(rel: string): boolean {

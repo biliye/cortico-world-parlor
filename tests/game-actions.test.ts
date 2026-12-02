@@ -148,3 +148,80 @@ describe('W4：真实 Vue 模板的狼队面板', () => {
     }
   });
 });
+
+describe('快局大富翁音效', () => {
+  const assets = '../../assets/monopoly-neighborhood/';
+  const monopoly = gameComponent('Monopoly2dGame.vue', Object.fromEntries(
+    ['monopoly-neighborhood.webp', 'monopoly-icons.svg', 'monopoly-roll.mp3', 'monopoly-buy.mp3']
+      .map((asset) => [assets + asset, '/play/assets/vue/vue-' + asset]),
+  ));
+
+  function setupAct(act: ReturnType<typeof vi.fn>, enabled = true) {
+    const sound = {
+      resume: vi.fn(),
+      start: vi.fn(),
+      decode: vi.fn().mockResolvedValue({ duration: 0.4 }),
+      fetch: vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }),
+    };
+    vi.stubGlobal('localStorage', { getItem: () => enabled ? 'on' : 'off', setItem: vi.fn() });
+    vi.stubGlobal('fetch', sound.fetch);
+    vi.stubGlobal('AudioContext', class {
+      state = 'suspended';
+      destination = {};
+      resume() {
+        sound.resume();
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      createGain() { return { gain: { value: 0 }, connect: vi.fn() }; }
+      createBufferSource() { return { buffer: null, connect: vi.fn(), start: sound.start }; }
+      decodeAudioData = sound.decode;
+    });
+    const { state, stop } = monopoly.logic({
+      view: {
+        table: { tableId: 't1', game: 'monopoly2d', status: 'playing', turnNo: 1 },
+        priv: { canAct: true, turnNo: 1, moves: ['roll'] },
+        me: { id: 'a', name: '阿岚' },
+      },
+      ctx: { act },
+    });
+    cleanup.push(stop);
+    return { state, ...sound };
+  }
+
+  it('点击先解锁，成功回执后才播放整段解码的音效', async () => {
+    let success!: (receipt: unknown) => void;
+    const receipt = new Promise((resolve) => { success = resolve; });
+    const act = vi.fn(() => receipt);
+    const audio = setupAct(act);
+
+    audio.state.send('roll');
+    expect(audio.resume).toHaveBeenCalledOnce();
+    expect(audio.resume.mock.invocationCallOrder[0]).toBeLessThan(act.mock.invocationCallOrder[0]);
+    expect(audio.fetch).toHaveBeenCalledWith('/play/assets/vue/vue-monopoly-roll.mp3');
+    await vi.waitFor(() => expect(audio.decode).toHaveBeenCalledOnce());
+    expect(audio.start).not.toHaveBeenCalled();
+
+    success({ seq: 1 });
+    await vi.waitFor(() => expect(audio.start).toHaveBeenCalledOnce());
+  });
+
+  it.each(['rejected', 'not-sent', 'muted-before-receipt', 'muted-at-click'])('动作无有效播放时保持安静（%s）', async (scenario) => {
+    let finish!: (result: unknown) => void;
+    let fail!: (error: Error) => void;
+    const act = vi.fn(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+    const audio = setupAct(act, scenario !== 'muted-at-click');
+
+    audio.state.send('roll');
+    if (scenario === 'muted-before-receipt') audio.state.toggleSound();
+    if (scenario === 'rejected') fail(new Error('409'));
+    else finish(scenario === 'not-sent' ? null : { seq: 1 });
+
+    await vi.waitFor(() => expect(audio.state.submitting.value).toBe(false));
+    expect(audio.start).not.toHaveBeenCalled();
+    if (scenario === 'muted-at-click') {
+      expect(audio.resume).not.toHaveBeenCalled();
+      expect(audio.fetch).not.toHaveBeenCalled();
+    }
+  });
+});
