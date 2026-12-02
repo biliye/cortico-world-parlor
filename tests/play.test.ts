@@ -146,6 +146,11 @@ describe('网页玩家', () => {
     const chip = await call('/play/assets/assets/coo-chip.png');
     expect(chip.status).toBe(200);
     expect(chip.headers.get('content-type')).toContain('image/png');
+
+    expect(page.headers.get('content-security-policy')).toContain("media-src 'self'");
+    const roll = await call('/play/assets/vue/vue-monopoly-roll.mp3');
+    expect(roll.status).toBe(200);
+    expect(roll.headers.get('content-type')).toBe('audio/mpeg');
     expect((await call('/play/assets/nope.js')).status).toBe(404);
 
     const health = await call('/healthz');
