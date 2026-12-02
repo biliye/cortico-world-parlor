@@ -109,14 +109,29 @@ it('连续代打的终点折返可与单手同点时直接同步', async () => {
   }
 });
 
-it('一轮观战同时读到走子与下一家掷骰时使用上一手的点数', async () => {
-  const observer = observation([3, 6], [[1, -1, -1, -1]]);
+it.each([[3, 'await_roll'], [6, 'await_move']] as const)('一轮观战同时读到走子与下一家掷出 %i 时仍播放上一手', async (die, phase) => {
+  const observer = observation([3, die], [[1, -1, -1, -1]]);
   try {
     observer.table.act('red', { action: 'roll' }, 1001);
     expect(await observer.poll(11)).toEqual([]);
     observer.table.act('red', { action: 'move', plane: 1 }, 1002);
     observer.table.act('green', { action: 'roll' }, 1003);
+    expect(observer.table.public().phase).toBe(phase);
     expect(await observer.poll(13)).toMatchObject([{ key: 'red-0', route: [[2, 6], [3, 6], [4, 6], [5, 6], [6, 2]] }]);
+  } finally {
+    observer.stop();
+  }
+});
+
+it('下一家代打折回原格时仍按两手走子同步', async () => {
+  const observer = observation([3, 2], [[1, -1, -1, -1], [55, 56, 56, 56]]);
+  try {
+    observer.table.act('red', { action: 'roll' }, 1001);
+    expect(await observer.poll(11)).toEqual([]);
+    observer.table.act('red', { action: 'move', plane: 1 }, 1002);
+    const auto = observer.table.autoPlay('green', 1003);
+    expect(auto?.events.at(-1)?.data).toMatchObject({ action: 'move', from: 55, to: 55 });
+    expect(await observer.poll(13)).toEqual([]);
   } finally {
     observer.stop();
   }

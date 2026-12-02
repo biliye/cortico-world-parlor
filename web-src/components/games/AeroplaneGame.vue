@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
-  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, destination, positionText, trackIndex, visitCollisions,
+  AEROPLANE_RULES, COLOURS, FINISH, HANGAR, HOME_START, PLANES_PER_SEAT, destination, legalMoves, positionText, trackIndex, visitCollisions,
   type AeroplaneMove, type AeroplaneSeat,
 } from '../../../src/room/games/aeroplane-rules.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
@@ -116,22 +116,30 @@ watch(table, (current, previous) => {
   }
   if (current.revision === previous.revision) return;
   const gap = (current.revision ?? -1) - (previous.revision ?? -1);
+  const currentSeats = current.seats ?? [];
+  const lastAction = current.last;
   // Parent polling only receives public snapshots and can group one move with a roll.
   const rollThenMove = gap === 2 && previous.phase === 'await_roll' && current.phase !== 'await_move';
-  const moveThenRoll = gap === 2 && previous.phase === 'await_move' && current.phase === 'await_move';
-  const die = previous.phase === 'await_move' ? previous.die : current.last?.die;
+  let moveThenRoll = false;
+  if (gap === 2 && previous.phase === 'await_move' && lastAction) {
+    const roller = currentSeats.findIndex(seat => seat.id === lastAction.seat && !seat.resigned);
+    // A roll with no legal moves passes immediately. A move returning to its own cell is still legal.
+    moveThenRoll = roller >= 0 && (current.phase === 'await_move'
+      || (current.phase === 'await_roll' && legalMoves(currentSeats, roller, lastAction.die).length === 0));
+  }
+  const die = previous.phase === 'await_move' ? previous.die : lastAction?.die;
   if (previous.status !== 'playing' || (gap !== 1 && !rollThenMove && !moveThenRoll)
-    || typeof die !== 'number' || (!moveThenRoll && current.last?.seat !== previous.turn)
+    || typeof die !== 'number' || (!moveThenRoll && lastAction?.seat !== previous.turn)
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     flights.value = [];
     return;
   }
   const previousSeats = previous.seats ?? [];
-  if (current.seats?.some(seat => seat.resigned && !previousSeats.find(entry => entry.id === seat.id)?.resigned)) {
+  if (currentSeats.some(seat => seat.resigned && !previousSeats.find(entry => entry.id === seat.id)?.resigned)) {
     flights.value = [];
     return;
   }
-  const changes = (current.seats ?? []).flatMap(seat => {
+  const changes = currentSeats.flatMap(seat => {
     const before = previousSeats.find(entry => entry.id === seat.id);
     if (!before || seat.resigned || before.colour !== seat.colour) return [];
     return seat.planes.flatMap((to, plane) => {
