@@ -62,10 +62,15 @@ function searchRecipients(event: Event): void {
   recipientsOpen.value = true;
 }
 
+function openRecipientList(): void {
+  if (!selectedRecipient.value) recipientText.value = '';
+  recipientsOpen.value = true;
+}
+
 function toggleRecipients(): void {
   if (recipientsOpen.value) closeRecipients();
   else {
-    recipientsOpen.value = true;
+    openRecipientList();
     recipientInput.value?.focus();
     if (selectedRecipient.value) recipientInput.value?.select();
   }
@@ -91,7 +96,7 @@ async function onRecipientKeydown(event: KeyboardEvent): Promise<void> {
     if (recipientsOpen.value && activeRecipient.value) selectRecipient(activeRecipient.value);
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
-    recipientsOpen.value = true;
+    if (!recipientsOpen.value) openRecipientList();
     const matches = matchingRecipients.value;
     if (!matches.length) return;
     const current = matches.findIndex((person) => person.id === activeRecipientId.value);
