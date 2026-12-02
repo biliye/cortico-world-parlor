@@ -3,12 +3,12 @@ import { BINGE_AT, LUCK_WINDOW_MS, rollLuck } from '../src/room/gifts/luck.ts';
 import { GIFT_KIND_LABEL, GIFTS, giftById, resolveGift } from '../src/room/gifts/catalog.ts';
 
 describe('茶单：只有这一份目录', () => {
-  it('十二件：茶六、小零食六，id 与名字都不重', () => {
-    expect(GIFTS).toHaveLength(12);
-    expect(GIFTS.filter((item) => item.kind === 'tea')).toHaveLength(6);
-    expect(GIFTS.filter((item) => item.kind === 'snack')).toHaveLength(6);
-    expect(new Set(GIFTS.map((item) => item.id)).size).toBe(12);
-    expect(new Set(GIFTS.map((item) => item.name)).size).toBe(12);
+  it('二十件：茶十、小零食十，id 与名字都不重', () => {
+    expect(GIFTS).toHaveLength(20);
+    expect(GIFTS.filter((item) => item.kind === 'tea')).toHaveLength(10);
+    expect(GIFTS.filter((item) => item.kind === 'snack')).toHaveLength(10);
+    expect(new Set(GIFTS.map((item) => item.id)).size).toBe(GIFTS.length);
+    expect(new Set(GIFTS.map((item) => item.name)).size).toBe(GIFTS.length);
     for (const item of GIFTS) {
       expect(item.id).toMatch(/^[a-z]+$/);
       expect(item.name.length).toBeGreaterThan(0);
@@ -45,13 +45,11 @@ describe('运气：纯文案，不产生任何效果', () => {
   const snack = giftById('guihuagao')!;
   const first = () => 0; // 取池子第一条，断言才稳
 
-  it('前两份说运气上升，第三份起说下降', () => {
-    expect(rollLuck({ item: tea, recent: 0, rng: first }).tone).toBe('up');
-    expect(rollLuck({ item: tea, recent: 1, rng: first }).tone).toBe('up');
-    const third = rollLuck({ item: tea, recent: 2, rng: first });
-    expect(third.tone).toBe('down');
-    expect(third.delta).toBe(-1);
-    expect(third.nth).toBe(BINGE_AT);
+  it.each([tea, snack])('$name 的前两份提示运气上升，第三份起提示下降', (item) => {
+    expect(rollLuck({ item, recent: 0, rng: first }).tone).toBe('up');
+    expect(rollLuck({ item, recent: 1, rng: first }).tone).toBe('up');
+    const third = rollLuck({ item, recent: 2, rng: first });
+    expect(third).toMatchObject({ tone: 'down', delta: -1, nth: BINGE_AT });
     expect(third.line).toContain('运气 -1');
   });
 

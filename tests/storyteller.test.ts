@@ -128,11 +128,11 @@ it('真实网关限制台席、分批投递和投喂，往期与家长页按各�
     await listener.act({ action: 'note', round: id, text: '桥边有灯吗？' });
     expect((await speaker.act(peek)).preview?.notes).toEqual([{ name: '阿岚', text: '桥边有灯吗？' }]);
     await speaker.act({ ...part, text: '桥边确实有灯。', requestId: 'reply-early' });
-    await listener.act({ action: 'snack', round: id, item: 'guihuagao' });
-    await listener.act({ action: 'snack', round: id, item: 'guihuagao' });
+    await listener.act({ action: 'snack', round: id, item: 'taosu' });
+    await listener.act({ action: 'snack', round: id, item: 'taosu' });
     await expect(listener.act({ action: 'snack', round: id, item: 'moli' })).rejects.toMatchObject({ status: 400 });
     expect((await speaker.client.gifts(speaker.token, true, 'lobby')).items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'guihuagao', count: 1 })]),
+      expect.arrayContaining([expect.objectContaining({ id: 'taosu', count: 1 })]),
     );
     now = live.round!.notesAt - 1;
     expect((await speaker.client.storyNotice(speaker.token)).round?.batch).toBeNull();

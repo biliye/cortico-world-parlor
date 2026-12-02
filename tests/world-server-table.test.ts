@@ -333,25 +333,28 @@ describe('WorldServer 社交与回放', () => {
     const b = await enter(app, B, '小满');
     const c = await enter(app, C, '小柚');
 
-    // 0.38.0 起礼物是物件：item 从茶单里选，不再有筹码。
-    const gifted = await act(app, a, { type: 'gift', to: '小满', item: 'longjing', text: '一点心意' });
+    // 网页按选中的席位 ID 送礼，茶单用稳定的物品 ID。
+    const bRoom = await get(app.url, '/v1/room', b);
+    const bSeatId = (bRoom.body.seat as { id: string }).id;
+    const item = 'chenpibaicha';
+    const gifted = await act(app, a, { type: 'gift', to: bSeatId, item, text: '一点心意' });
     expect(gifted.status).toBe(200);
     expect((gifted.body.delivered as { to: string }[])[0].to).toBe('小满');
-    expect(String(gifted.body.notice)).toContain('龙井');
+    expect(String(gifted.body.notice)).toContain('陈皮白茶');
 
     // 收礼的人手上多一份；第三人手上没有。
     const bStock = await get(app.url, '/v1/rooms/lobby/gifts?mine=1', b);
     expect(bStock.status, JSON.stringify(bStock.body)).toBe(200);
-    expect(bStock.body.items as { id: string; count: number }[]).toContainEqual(expect.objectContaining({ id: 'longjing', count: 1 }));
+    expect(bStock.body.items as { id: string; count: number }[]).toContainEqual(expect.objectContaining({ id: item, count: 1 }));
     const cStock = await get(app.url, '/v1/rooms/lobby/gifts?mine=1', c);
     expect(cStock.body.items as unknown[]).toHaveLength(0);
 
     // 喝掉：存货清零，回执带一句纯文字运气提示，运气不写进任何数值。
-    const eaten = await act(app, b, { type: 'gift_eat', item: 'longjing' });
+    const eaten = await act(app, b, { type: 'gift_eat', item });
     expect(eaten.status).toBe(200);
     expect(String(eaten.body.notice)).toContain('运气');
     expect((await get(app.url, '/v1/rooms/lobby/gifts?mine=1', b)).body.items as unknown[]).toHaveLength(0);
-    expect((await act(app, b, { type: 'gift_eat', item: 'longjing' })).status).toBe(400);
+    expect((await act(app, b, { type: 'gift_eat', item })).status).toBe(400);
 
     const bMail = await get(app.url, '/v1/mail?peek=1', b);
     expect((bMail.body.items as { text: string }[]).some((item) => item.text.includes('一点心意'))).toBe(true);
