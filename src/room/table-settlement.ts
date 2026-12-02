@@ -123,23 +123,26 @@ export async function settleTable(
     },
   });
   const rating = event.ratingExcluded ? 'off' : gameById(table.game)?.rating ?? 'off';
-  const rankedSeats = rating === 'off' ? null
+  const seatRanks = rating === 'off' ? null
     : ratedSeatResults(rating, seatResults, engine.seatIds(), winnerSeatIds, data.tie === true);
-  const ratingSkipped = rating !== 'off' && !rankedSeats
+  const ratingSkipped = rating !== 'off' && !seatRanks
     ? (rating === 'winner' || seatResults?.length ? 'invalid_seat_results' : 'missing_seat_results') : undefined;
   const activityResults = activityActions?.size && rating === 'off' && !event.ratingExcluded
     ? ratedSeatResults(seatResults == null ? 'winner' : 'rank', seatResults, engine.seatIds(), winnerSeatIds, data.tie === true)
-    : rankedSeats;
+    : seatRanks;
   const activityPlayers = activityResults && activityActions && engine.status === 'ended'
     ? tableActivityPlayers(table.game, allSeats, activityResults, activityActions)
     : [];
+  // 围棋贴目会给空盘判胜。等级分也要求双方各主动落过一子。
+  const goWithoutPlay = table.game === 'go' && seatRanks !== null && activityPlayers.length === 0;
+  const rankedSeats = goWithoutPlay ? null : seatRanks;
   // 终态表靠主键挡第二次结算；写入保持普通 INSERT，冲突就是要它抛。
   await deps.db.prepare(
     `INSERT INTO table_finalizations(table_id, kind, entry_id, at, payload_json)
      VALUES (?, 'result', ?, ?, ?)`,
   ).run(table.id, entry.id, now, JSON.stringify({
     winners, participants,
-    ...(event.ratingExcluded ? { ratingExcluded: true } : {}),
+    ...(event.ratingExcluded || goWithoutPlay ? { ratingExcluded: true } : {}),
     ...(ratingSkipped ? { ratingSkipped } : {}),
     ...(activityPlayers.length ? { activityPlayers } : {}),
   }));

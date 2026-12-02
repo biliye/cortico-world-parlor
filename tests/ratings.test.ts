@@ -1,10 +1,31 @@
 import { expect, it } from 'vitest';
 import { GAME_LIST } from '../src/room/games/registry.ts';
-import { ActivityBoards, activityBonus } from '../src/room/ratings/activity.ts';
+import { ACTIVITY_RESULTS_SQL, ActivityBoards, activityBonus } from '../src/room/ratings/activity.ts';
 import { fitRatings } from '../src/room/ratings/bt.ts';
 import { openDb } from '../src/room/storage/sqlite.ts';
+import { migrateSqlite } from '../src/room/storage/migrate.ts';
 import { tableSeatCapacity } from '../src/room/table-engine.ts';
 import { ratedSeatResults, validSeatResults } from '../src/room/table-results.ts';
+
+it('SQLite v14 升级后活跃榜按结算日期走索引', async () => {
+  const db = openDb();
+  try {
+    await migrateSqlite(db);
+    await db.exec(`
+      DROP INDEX ix_table_finalizations_result_at;
+      UPDATE meta SET value='14' WHERE key='schema_version';
+    `);
+    await migrateSqlite(db);
+    await migrateSqlite(db);
+    expect(await db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: '15' });
+    const plan = (await db.prepare('EXPLAIN QUERY PLAN ' + ACTIVITY_RESULTS_SQL)
+      .all<{ detail: string }>(1, 10)).map(row => row.detail).join('\n');
+    expect(plan).toContain('ix_table_finalizations_result_at');
+    expect(plan).not.toContain('USE TEMP B-TREE');
+  } finally {
+    await db.close();
+  }
+});
 
 it('活跃榜跨玩法共享日上限，多人局仍需有未达上限的对手', async () => {
   const db = openDb();

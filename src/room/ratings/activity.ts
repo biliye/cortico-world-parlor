@@ -10,6 +10,11 @@ const OPPONENT_DAILY_LIMIT = 2;
 const CACHE_MS = 30_000;
 const TIERS = [{ games: 3, bonus: 5 }, { games: 8, bonus: 10 }, { games: 15, bonus: 15 }] as const;
 
+export const ACTIVITY_RESULTS_SQL = `
+  SELECT t.game, f.at, f.payload_json FROM table_finalizations f JOIN tables t ON t.id = f.table_id
+   WHERE f.kind = 'result' AND f.at >= ? AND f.at <= ? ORDER BY f.at, f.table_id
+`;
+
 type ActivityStats = { games: number; activeDays: number };
 interface Player extends ActivityStats {
   day: number;
@@ -115,10 +120,8 @@ export class ActivityBoards {
   }
 
   private async read(since: number, now: number): Promise<ActivitySnapshot> {
-    const rows = await this.db.prepare(
-      `SELECT t.game, f.at, f.payload_json FROM table_finalizations f JOIN tables t ON t.id = f.table_id
-        WHERE f.kind = 'result' AND f.at >= ? AND f.at <= ? ORDER BY f.at, f.table_id`,
-    ).all<{ game: string; at: number | string; payload_json: unknown }>(since, now);
+    const rows = await this.db.prepare(ACTIVITY_RESULTS_SQL)
+      .all<{ game: string; at: number | string; payload_json: unknown }>(since, now);
     const hall = new Map<string, Player>();
     const gomoku = new Map<string, Player>();
     for (const row of rows) {

@@ -307,6 +307,8 @@ CREATE TABLE IF NOT EXISTS table_finalizations (
   at INTEGER NOT NULL,
   payload_json TEXT
 );
+CREATE INDEX IF NOT EXISTS ix_table_finalizations_result_at ON table_finalizations (at, table_id)
+  WHERE kind = 'result';
 
 -- 私密厅的长期准入：只有房主与这里 active 的人能进；进过房间本身不产生授权。
 CREATE TABLE IF NOT EXISTS room_access (

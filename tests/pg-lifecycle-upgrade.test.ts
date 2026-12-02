@@ -8,11 +8,45 @@ import { LedgerDb } from '../src/room/ledger-db.ts';
 import { SupportDb } from '../src/room/support-db.ts';
 import { openStorage, parseStorageKind } from '../src/room/storage/open.ts';
 import { PG_SCHEMA_VERSION } from '../src/room/storage/pg-schema.ts';
+import { ACTIVITY_RESULTS_SQL } from '../src/room/ratings/activity.ts';
 import { gameIds } from '../src/room/games/registry.ts';
 import { MAHJONG_GAMES } from '../src/room/games/mahjong-rules.ts';
 
 let db:Db|undefined;
 afterEach(async()=>{ if(db) await closeTestDb(db);db=undefined; });
+
+it('PG v26 升级后保留历史赛果，活跃榜按结算日期走索引', async () => {
+  db = await openTestDb();
+  const owner = 'coo-activity-upgrade';
+  const room = 'r-activity-upgrade';
+  await new CooAccountDb(db).registerCoo(owner, 'activity-upgrade-secret', 'pet', '茶友');
+  await createRoom(db, { id: room, ownerCooId: owner, name: '活跃榜升级' }, 1);
+  await db.exec(`
+    DROP INDEX ix_table_finalizations_result_at;
+    UPDATE meta SET value='26' WHERE key='schema_version';
+    INSERT INTO tables (id, room_id, room_epoch, game, status, created_at, updated_at)
+      SELECT 'activity-' || n, 'r-activity-upgrade', 'activity-test', 'gomoku', 'ended', n, n
+      FROM generate_series(1, 30000) AS n;
+    INSERT INTO table_finalizations (table_id, kind, at)
+      SELECT 'activity-' || n, CASE WHEN n % 5 = 0 THEN 'refund' ELSE 'result' END, n
+      FROM generate_series(1, 30000) AS n;
+    ANALYZE tables;
+    ANALYZE table_finalizations;
+  `);
+  const explain = async () => (await db!.prepare('EXPLAIN (COSTS OFF) ' + ACTIVITY_RESULTS_SQL)
+    .all<{ 'QUERY PLAN': string }>(29_991, 30_000)).map(row => row['QUERY PLAN']).join('\n');
+  expect(await explain()).toMatch(/Seq Scan on table_finalizations/);
+
+  await migrate(db);
+  await migrate(db);
+  expect(await schemaVersion(db)).toBe(27);
+  const plan = await explain();
+  expect(plan).toMatch(/Index Scan using ix_table_finalizations_result_at/);
+  expect(plan).not.toMatch(/\bSort\b/);
+  expect(await db.prepare("SELECT kind FROM table_finalizations WHERE table_id = 'activity-1'").get())
+    .toEqual({ kind: 'result' });
+  expect(await db.prepare(ACTIVITY_RESULTS_SQL).all(29_991, 30_000)).toHaveLength(8);
+});
 
 it('PG v21 升级后保留私信并建立收发索引', async () => {
   db = await openTestDb();

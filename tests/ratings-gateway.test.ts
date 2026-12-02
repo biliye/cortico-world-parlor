@@ -102,18 +102,28 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
     expect(await all(alice!.token)).toMatchObject({ mine: { games: 2, activeDays: 1, position: 1 } });
     expect(await recent(alice!.token)).toMatchObject({ mine: { activityGames: 2, activityBonus: 0, recentRating: 264.4 } });
 
-    const go = (await send(alice, { type: 'table_open', game: 'go' })).tableId!;
-    await send(bob, { type: 'table_join', table: go });
-    await send(alice, { type: 'table_start', table: go });
-    const goView = await client.games(alice!.token, { op: 'state', table: go }, room);
-    const players = (goView.tablePrivate as { canAct: boolean }).canAct ? [alice, bob] : [bob, alice];
-    for (const action of ['place', 'pass']) {
-      for (const [index, player] of players.entries()) {
+    const playGo = async (actions: readonly string[]) => {
+      const go = (await send(alice, { type: 'table_open', game: 'go' })).tableId!;
+      await send(bob, { type: 'table_join', table: go });
+      await send(alice, { type: 'table_start', table: go });
+      const goView = await client.games(alice!.token, { op: 'state', table: go }, room);
+      const players = (goView.tablePrivate as { canAct: boolean }).canAct ? [alice, bob] : [bob, alice];
+      for (const [index, action] of actions.entries()) {
+        const player = players[index % 2];
         const state = await client.games(player!.token, { op: 'state', table: go }, room);
         await send(player, { type: 'game_action', table: go, action, params: action === 'place' ? { row: 0, col: index } : {},
           revision: (state.table as { revision: number }).revision, requestId: randomUUID() });
       }
+      return go;
+    };
+    const unratedGo = [];
+    for (const actions of [['pass', 'pass'], ['resign'], ['place', 'resign']]) {
+      unratedGo.push(await playGo(actions));
+      for (const player of [alice!, bob!]) {
+        expect(await readView<RatingBoard>(player.token, 'game=go')).toMatchObject({ mine: { games: 0, rating: null } });
+      }
     }
+    const go = await playGo(['place', 'place', 'pass', 'pass']);
     expect(await readView<RatingBoard>(alice!.token, 'game=go')).toMatchObject({ mine: { games: 1, rating: expect.any(Number) } });
     // 跨玩法共用同一对手的每日上限。
     expect(await all(alice!.token)).toMatchObject({ mine: { games: 2, activeDays: 1, position: 1 } });
@@ -125,6 +135,11 @@ it('逐席结算随牌桌事务持久化，榜单跨厅、限登录访问并在�
       expect(seats).toEqual([{ coo_id: alice!.cooId, rank: 1 }, { coo_id: bob!.cooId, rank: 2 }]);
       const count = await db.prepare("SELECT COUNT(*) AS n FROM table_seat_results WHERE game = 'gomoku'").get<{ n: string }>();
       expect(Number(count?.n)).toBe(20);
+      for (const tableId of unratedGo) {
+        const finalization = await db.prepare(`SELECT f.kind, f.payload_json, l.kind AS ledger_kind
+          FROM table_finalizations f JOIN ledger_entries l ON l.id = f.entry_id WHERE f.table_id = ?`).get(tableId);
+        expect(finalization).toMatchObject({ kind: 'result', ledger_kind: 'game', payload_json: { ratingExcluded: true } });
+      }
       const payload = await db.prepare('SELECT payload_json FROM table_finalizations WHERE table_id = ?')
         .get<{ payload_json: { activityPlayers: { cooId: string; team: string | null }[] } }>(go);
       expect(payload?.payload_json.activityPlayers).toEqual(expect.arrayContaining([
