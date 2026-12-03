@@ -281,6 +281,28 @@ describe('网页私聊状态', () => {
     expect(dm.messages.value.map((message: { seq: number }) => message.seq)).toEqual([12]);
   });
 
+  it.each([
+    { switchedAccount: false, scenario: '回到同一会话后立即显示已送达的消息' },
+    { switchedAccount: true, scenario: '换账号后不会看到旧账号的发送回执' },
+  ])('发送请求在途时，$scenario', async ({ switchedAccount }) => {
+    await dm.openThread(alice);
+    dm.draft.value = '正在发送';
+    let finish!: (reply: object) => void;
+    mocks.api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = dm.submit();
+    await dm.openThread(bob);
+    if (switchedAccount) seat.value = onSeat('coo-another-test', 'hall');
+    await dm.openThread(alice);
+    expect(dm.messages.value).toEqual([]);
+    expect(dm.sent.value).toBe(false);
+
+    const message = { seq: 12, text: '正在发送', fromMe: true };
+    finish({ message });
+    await pending;
+    expect(dm.messages.value).toEqual(switchedAccount ? [] : [message]);
+    expect(dm.sent.value).toBe(!switchedAccount);
+  });
+
   it('在途已读结束后提交下一屏及另一个会话的可见序号', async () => {
     dm.open.value = true;
     await dm.openThread(alice);

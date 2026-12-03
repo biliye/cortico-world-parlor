@@ -457,9 +457,8 @@ function drainReads(): Promise<void> {
 }
 
 export async function submit(retry = false): Promise<void> {
-  const target = peer.value;
-  if (!target) return;
-  const id = target.cooId;
+  const id = peer.value?.cooId;
+  if (!id) return;
   const current = epoch;
   const previous = attempts.get(id);
   const text = drafts.get(id)?.trim() ?? '';
@@ -474,7 +473,7 @@ export async function submit(retry = false): Promise<void> {
     if (current !== epoch) return;
     attempts.delete(id);
     if (drafts.get(id)?.trim() === payload.text) drafts.delete(id);
-    if (peer.value === target) {
+    if (peer.value?.cooId === id) {
       mergeMessages([data.message]);
       sent.value = true;
     }
@@ -483,10 +482,10 @@ export async function submit(retry = false): Promise<void> {
     if (current !== epoch) return;
     if (cause instanceof ApiError && cause.status < 500 && cause.status !== 408 && !previous) {
       attempts.delete(id);
-      if (peer.value === target) sendError.value = reason(cause, '没发出去');
+      if (peer.value?.cooId === id) sendError.value = reason(cause, '没发出去');
     } else {
       attempts.set(id, { ...payload, state: 'uncertain' });
-      if (peer.value === target && cause instanceof ApiError && cause.status < 500) sendError.value = cause.message;
+      if (peer.value?.cooId === id && cause instanceof ApiError && cause.status < 500) sendError.value = cause.message;
     }
   } finally {
     if (current === epoch) saveComposer();
