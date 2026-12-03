@@ -1431,7 +1431,22 @@ input:focus, select:focus { outline: none; border-color: var(--accent-border); b
 .parent-play .sub { margin: 0; }
 .join .error { min-height: 22px; margin: 4px 0 8px; font-size: 11.5px; }
 .join .note { color: var(--dim); font-size: 10.5px; margin-top: 14px; }
-.booting { color: var(--muted); padding: 48px 8px; text-align: center; line-height: 1.7; max-width: 34em; margin: 0 auto; }
+.booting {
+  display: grid; align-content: center; justify-items: center; gap: 16px;
+  min-height: 78vh; min-height: 78svh; padding: 24px 16px;
+  text-align: center; line-height: 1.6; max-width: 34em; margin: auto;
+}
+.booting h1 { margin: 0; color: var(--text); font-size: clamp(22px, 5vw, 32px); }
+.booting p { margin: 6px 0 0; color: var(--muted); }
+.boot-track { width: 96px; height: 4px; border-radius: 4px; overflow: hidden; background: var(--line-2); }
+.boot-track::after {
+  content: ''; display: block; width: 36px; height: 100%; border-radius: inherit;
+  background: var(--lime, var(--accent)); animation: boot-travel 1s ease-in-out infinite alternate;
+}
+.booting[data-loading="false"] .boot-track { display: none; }
+@keyframes boot-travel { to { transform: translateX(60px); } }
+@media (prefers-reduced-motion: reduce) { .boot-track::after { margin: auto; animation: none; } }
+.view-load-status { width: min(100%, 49rem); margin: auto; padding: clamp(1rem, 4vw, 2.75rem); }
 .noscript { padding: 24px; }
 
 /* —— 斗地主：一张木头小牌桌（左右是对手的牌堆，中间底牌与刚出的那手） —— */

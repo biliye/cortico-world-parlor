@@ -6,13 +6,12 @@
  */
 import { createApp } from 'vue';
 import App from './App.vue';
-import ParentWatchView from './views/ParentWatchView.vue';
+import { deferredView } from './lib/deferred-view.ts';
 
 document.documentElement.classList.add('vue-app');
 
 const host = document.getElementById('app') || document.body;
-host.replaceChildren();
-
+const ParentWatchView = deferredView(() => import('./views/ParentWatchView.vue'));
 const parentWatch = new URLSearchParams(location.search).get('parentWatch');
 if (parentWatch) createApp(ParentWatchView, { tableId: parentWatch }).mount(host);
 else createApp(App).mount(host);

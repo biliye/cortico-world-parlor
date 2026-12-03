@@ -14,7 +14,7 @@ import { isFavorite, toggleFavorite } from '../stores/club.ts';
 import { sheetOpen } from '../stores/chat.ts';
 import { hallSection } from '../stores/hall.ts';
 import {
-  goRoom, hallError, hallLoaded, hallSeats, loadHall, refreshSnapshot, rooms, snapshot,
+  goRoom, hallError, hallLoaded, loadHall, onlineHallSeats, refreshSnapshot, roomDirectoryError, rooms, snapshot,
 } from '../stores/parlor.ts';
 import type { RoomCard } from '../api/types.ts';
 
@@ -129,13 +129,6 @@ function heroEnter(): void {
   if (rooms.value.length) scrollToRooms();
   else createInputEl.value?.focus();
 }
-
-/** 大厅里只显示在线的；快照还没到时不筛，免得闪一下空列表。 */
-const visibleSeats = computed(() => {
-  const ids = snapshot.value?.online;
-  if (!Array.isArray(ids)) return hallSeats.value;
-  return hallSeats.value.filter((seat) => ids.includes(seat.id));
-});
 
 const scopedRooms = computed(() => {
   if (section.value === 'mine') return rooms.value.filter((room) => room.mine);
@@ -345,8 +338,8 @@ async function createRoom(): Promise<void> {
           <span v-if="roomPageCount > 1" class="directory-page-status" role="status">第 {{ roomPage }} / {{ roomPageCount }} 页</span>
 
           <p v-if="notice" class="warn">{{ notice }}</p>
-          <p v-if="!hallLoaded" class="muted hall-note">正在加载客厅…</p>
-          <p v-else-if="hallError && !rooms.length" class="warn hall-note">取不到大厅：{{ hallError }}</p>
+          <p v-if="roomDirectoryError && !rooms.length" class="warn hall-note" role="status">取不到客厅目录：{{ roomDirectoryError }}</p>
+          <p v-else-if="!hallLoaded" class="muted hall-note" role="status">正在加载客厅…</p>
           <div v-else class="posters hall-rooms-list">
             <div v-if="!filteredRooms.length" class="club-empty">
               <p>{{ emptyText() }}</p>
@@ -395,7 +388,7 @@ async function createRoom(): Promise<void> {
         <section class="people">
           <div class="people-head">
             <h2>大厅里</h2>
-            <span class="directory-count">{{ visibleSeats.length }} 人</span>
+            <span class="directory-count">{{ onlineHallSeats.length }} 人</span>
             <button
               class="btn ghost small people-toggle"
               type="button"
@@ -406,8 +399,8 @@ async function createRoom(): Promise<void> {
           </div>
           <div id="hall-people-list" :hidden="!hallPeopleOpen">
             <div v-if="hallPeopleOpen" class="member-row">
-              <p v-if="!visibleSeats.length" class="muted">大厅里现在没有在线的人。</p>
-              <span v-for="person in visibleSeats" :key="person.id" class="member-chip">
+              <p v-if="!onlineHallSeats.length" class="muted">大厅里现在没有在线的人。</p>
+              <span v-for="person in onlineHallSeats" :key="person.id" class="member-chip">
                 <span class="avatar avatar-xs">{{ initial(person.name) }}</span>
                 <span>
                   <strong>{{ person.name }}<template v-if="snapshot?.seat && person.id === snapshot.seat.id">（你）</template></strong>

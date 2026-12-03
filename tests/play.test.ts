@@ -405,7 +405,7 @@ describe('网页玩家', () => {
 
     // 大厅接口的真实行为由 world-server-table 的 HTTP 用例覆盖；这里验页面契约。
     const lobby = readFileSync(new URL('../web-src/views/LobbyView.vue', import.meta.url), 'utf8');
-    for (const line of ['loadHall', 'createRoomBody', '大厅里', 'visibleSeats']) {
+    for (const line of ['loadHall', 'createRoomBody', '大厅里', 'v-for="person in onlineHallSeats"']) {
       expect(lobby).toContain(line);
     }
     const room = readFileSync(new URL('../web-src/views/RoomView.vue', import.meta.url), 'utf8');

@@ -1,0 +1,1 @@
+import{j as e}from"./chunk-CL7lDrOQ.js";function t(e){return e===`上上`||e===`上吉`?`high`:e===`下下`||e===`中下`?`low`:`mid`}var n=e();export{t as n,n as t};

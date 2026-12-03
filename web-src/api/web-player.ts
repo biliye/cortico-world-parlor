@@ -1,7 +1,9 @@
-import { clearSeat, saveSeat, seat } from '../stores/session.ts';
+import { clearSeat, seat } from '../stores/session.ts';
 import { ApiError, timeoutSignal } from './client.ts';
+import type { SeatConfig, Snapshot } from './types.ts';
 
 export type WebPlayer = { name: string; guest: boolean; expiresAt: number; seated: boolean };
+export type WebSeatEntry = { seat: SeatConfig; href: string; snapshot?: Snapshot };
 
 export function uncertainWebResult(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
@@ -33,18 +35,22 @@ export async function webPlayerRequest<T>(path: string, body?: Record<string, un
   }
 }
 
-export async function takeWebSeat(takeover: boolean, name?: string, room?: string): Promise<void> {
+export async function takeWebSeat(takeover: boolean, name?: string, room?: string): Promise<WebSeatEntry> {
   const joined = await webPlayerRequest<{
     room: string; token: string; guest: boolean; tableId?: string;
     seat: { id: string; name: string }; identity: { cooId: string; cooSecret: string };
-  }>('play', { takeover, name, room });
+    snapshot?: Snapshot;
+  }>('play', { takeover, name, room, includeSnapshot: !takeover });
   const query = new URLSearchParams({ room: joined.room });
   if (joined.tableId) {
     query.set('view', 'table');
     query.set('table', joined.tableId);
   }
-  history.replaceState(history.state, '', '/play?' + query);
-  saveSeat({ room: joined.room, token: joined.token, guest: joined.guest, seatId: joined.seat.id, name: joined.seat.name, ...joined.identity });
+  return {
+    href: '/play?' + query,
+    seat: { room: joined.room, token: joined.token, guest: joined.guest, seatId: joined.seat.id, name: joined.seat.name, ...joined.identity },
+    snapshot: joined.snapshot,
+  };
 }
 
 export async function logoutWebPlayer(): Promise<void> {

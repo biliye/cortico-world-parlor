@@ -20,6 +20,16 @@ export const registeredHandle = async (db: Db, cooId: string): Promise<string> =
   return row?.handle ?? cooId.slice(0, 8).toLowerCase();
 };
 
+export async function registeredHandles(db: Db, cooIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(cooIds)];
+  if (!ids.length) return new Map();
+  const rows = await db.prepare(`SELECT coo_id, handle FROM global_handles WHERE coo_id IN (${ids.map(() => '?').join(',')})`)
+    .all<{ coo_id: string; handle: string }>(...ids);
+  const handles = new Map(rows.map(row => [row.coo_id, row.handle]));
+  for (const id of ids) if (!handles.has(id)) handles.set(id, id.slice(0, 8).toLowerCase());
+  return handles;
+}
+
 export class IdentityRegistry {
   private readonly db: Db;
   private readonly now: () => number;

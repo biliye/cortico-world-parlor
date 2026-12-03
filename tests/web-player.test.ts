@@ -3,6 +3,7 @@ import { pgServerStorage } from './helpers/pg.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { activeSeatForCoo } from '../src/room/room-seat-db.ts';
 import { CooAccountDb } from '../src/room/coo-account-db.ts';
+import { RoomHost } from '../src/room/room-host.ts';
 import { parseGuestInvite } from '../web-src/lib/entry.ts';
 
 const PASSWORD = 'a local fixture password';
@@ -54,8 +55,9 @@ it('已绑定的会馆账号从手机打开家长页，退出会馆或改密后�
   const originalParent = (await call('/v1/parent/me', undefined, owner)).body.account;
   const credentials = { loginName: '手机家长', password: PASSWORD };
   expect((await call('/v1/web/credentials', credentials, owner)).status).toBe(200);
-  const login = await call('/v1/web/login', credentials);
+  const login = await call('/v1/web/login', { ...credentials, includePlayer: true });
   const web = { cookie: login.cookie };
+  expect(login.body.player).toEqual((await call('/v1/web/me', undefined, web)).body);
   expect((await call('/v1/parent/me', undefined, web)).status).toBe(401);
   expect((await call('/v1/parent/session/web', {}, { ...web, origin: 'https://other.example' })).status).toBe(403);
   const open = await call('/v1/parent/session/web', {}, web);
@@ -146,9 +148,11 @@ it('正式网页登录退厅时保留会话，牌桌锁阻止退厅，之后可�
   expect((await call('/v1/me/location', undefined, seatAuth)).status).toBe(401);
   const publicRooms = await call('/v1/rooms');
   expect(publicRooms.body.rooms).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: destination })]));
-  const joined = await call('/v1/web/play', { room: destination }, auth);
+  const joined = await call('/v1/web/play', { room: destination, includeSnapshot: true }, auth);
   expect(joined.body).toMatchObject({ room: destination, identity: { cooId: playing.body.identity.cooId } });
   expect(joined.body.seat.id).not.toBe(entered.body.seat.id);
+  const rejoined = { authorization: 'Bearer ' + joined.body.token };
+  expect(joined.body.snapshot).toEqual((await call(`/v1/rooms/${destination}/room?limit=1`, undefined, rejoined)).body);
 });
 
 it('游客可以主动退席并保留试玩资格，再入场仍只进获邀客厅', async () => {
@@ -157,10 +161,26 @@ it('游客可以主动退席并保留试玩资格，再入场仍只进获邀客�
   expect((await call('/v1/player/join', { name: '普通入口' })).status).toBe(403);
   const inviter = await family('invite-leave');
   const invite = await call('/v1/web/invites', {}, { cookie: inviter.cookie });
-  const redeemed = await call('/v1/web/redeem', { code: invite.body.code, name: '试退厅' });
+  const redeemed = await call('/v1/web/redeem', { code: invite.body.code, name: '试退厅', includePlayer: true });
   const auth = { cookie: redeemed.cookie };
-  const joined = await call('/v1/web/play', {}, auth);
+  expect(redeemed.body.player).toEqual((await call('/v1/web/me', undefined, auth)).body);
+  let release: (() => void) | undefined;
+  const delayedSnapshot = vi.spyOn(RoomHost.prototype, 'snapshot').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    release = () => reject(new Error('fixture delayed snapshot'));
+  }));
+  let joined: Awaited<ReturnType<typeof call>>;
+  try {
+    // 完成了入席写入，慢快照不能扣住新凭据。
+    joined = await call('/v1/web/play', { includeSnapshot: true }, auth);
+    expect(delayedSnapshot).toHaveBeenCalledTimes(1);
+    expect(joined.status).toBe(200);
+    expect(joined.body).not.toHaveProperty('snapshot');
+  } finally {
+    release?.();
+    delayedSnapshot.mockRestore();
+  }
   const bearer = { authorization: 'Bearer ' + joined.body.token };
+  expect(await call(`/v1/rooms/${joined.body.room}/room?limit=1`, undefined, bearer)).toMatchObject({ status: 200 });
   const position = await call('/v1/me/location', undefined, bearer);
   expect(position.body.seat.id).toBe(joined.body.seat.id);
   expect((await call('/v1/me/leave', { seatId: position.body.seat.id }, bearer)).body).toEqual({ ok: true, left: true });

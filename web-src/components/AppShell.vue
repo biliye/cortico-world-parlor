@@ -17,7 +17,7 @@ import { chatExpanded, chooseTab, closeSheet, setFloatingChatTable, sheetOpen, T
 import { loadThreads, toggle as toggleDm, unread as dmUnread } from '../stores/dm.ts';
 import { hallSection, selectHallSection } from '../stores/hall.ts';
 import { loadMail, setUnread, unread as mailUnread } from '../stores/mail.ts';
-import { activeTable, connection, goRoom, hallSeats, leaveRoom, snapshot, tableChatAvailable, tableIdOf } from '../stores/parlor.ts';
+import { activeTable, connection, goRoom, leaveRoom, onlineHallSeats, snapshot, tableChatAvailable, tableIdOf } from '../stores/parlor.ts';
 import { seat } from '../stores/session.ts';
 import { gateway } from '../stores/server.ts';
 import { toastKind, toastText } from '../stores/ui.ts';
@@ -51,7 +51,7 @@ const sections = [
 
 /** 顶条上的在线数：大厅看名单，客厅看快照里的在线集合。 */
 const presence = computed(() => {
-  if (inHall.value) return hallSeats.value.length;
+  if (inHall.value) return onlineHallSeats.value.length;
   const online = new Set(snapshot.value?.online || []);
   return (snapshot.value?.seats || []).filter((person) => online.has(person.id)).length;
 });

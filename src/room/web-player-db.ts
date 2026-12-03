@@ -150,7 +150,7 @@ export class WebPlayerDb {
     await this.db.prepare(`
       INSERT INTO web_player_sessions(token_hash,coo_id,account_id,account_version,expires_at) VALUES (?,?,?,?,?)
     `).run(hash, cooId, member?.account_id ?? null, member?.session_version ?? null, expiresAt);
-    return { token, expiresAt };
+    return { token, expiresAt, cooId };
   }
 
   async session(token: string, lock = false): Promise<SessionRow | undefined> {
@@ -251,7 +251,7 @@ export class WebPlayerDb {
       const until = now + GUEST_TTL;
       await this.db.prepare('UPDATE web_guest_invites SET guest_coo_id=?, redeemed_at=?, access_until=? WHERE id=?')
         .run(cooId, now, until, invite.id);
-      return this.createSession(cooId, until);
+      return { ...await this.createSession(cooId, until), guestName: name };
     });
   }
 
