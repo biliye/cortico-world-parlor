@@ -1546,7 +1546,11 @@ export class WorldServer {
     if (method === 'GET' && url.pathname === '/v1/hall') {
       const cooId = await this.cooOrSeat(req);
       const hall = await this.ensureHall();
-      const [hallSeats, meSeat] = await Promise.all([activeSeats(this.db, hall.id), activeSeatForCoo(this.db, cooId)]);
+      const includeSeats = url.searchParams.get('includeSeats') !== '0';
+      const [hallSeats, meSeat] = await Promise.all([
+        includeSeats ? activeSeats(this.db, hall.id) : [],
+        activeSeatForCoo(this.db, cooId),
+      ]);
       const handles = await registeredHandles(this.db, [...hallSeats.map(seat => seat.cooId), cooId]);
       res.setHeader('cache-control', 'private, no-store');
       json(res, 200, {
@@ -1555,7 +1559,9 @@ export class WorldServer {
           name: hall.name,
           topic: hall.topic,
           capacity: hall.capacity,
-          seats: hallSeats.map(seat => ({ id: seat.id, name: seat.name, kind: seat.kind, handle: handles.get(seat.cooId) })),
+          ...(includeSeats ? { seats: hallSeats.map(seat => ({
+            id: seat.id, name: seat.name, kind: seat.kind, handle: handles.get(seat.cooId),
+          })) } : {}),
         },
         me: meSeat
           ? { room: meSeat.roomId, id: meSeat.id, name: meSeat.name, handle: handles.get(cooId) }

@@ -422,13 +422,17 @@ async function loadHallSummary(force: boolean): Promise<void> {
   if (!cfg) return;
   if (hallTask) return hallTask.promise;
   if (!force && hallAt && Date.now() - hallAt < HALL_CACHE_MS) return;
+  const current = snapshot.value;
+  const hasHallRoster = cfg.room === 'hall' && current?.id === 'hall'
+    && current.seat?.id === cfg.seatId && Array.isArray(current.seats);
+  const path = '/v1/hall?includeRooms=0' + (hasHallRoster ? '&includeSeats=0' : '');
   const task = { promise: Promise.resolve() };
   hallTask = task;
   task.promise = (async () => {
     try {
-      const payload = await api<HallPayload>('/v1/hall?includeRooms=0');
+      const payload = await api<HallPayload>(path);
       if (hallTask !== task) return;
-      hallSeats.value = payload.hall?.seats || [];
+      if (!hasHallRoster || payload.hall?.seats) hallSeats.value = payload.hall?.seats ?? [];
       recruitments.value = payload.recruitments || [];
       hallAt = Date.now();
       hallError.value = '';
