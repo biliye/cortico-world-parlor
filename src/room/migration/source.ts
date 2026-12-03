@@ -149,7 +149,7 @@ export const auditSource = (db: SqliteHandle, file: string, options: { deep?: bo
   if (options.deep) {
     for (const table of MIGRATION_TABLES) {
       if (!present.has(table.name)) continue;
-      const jsonCols = jsonColumnsOf(table.name);
+      const jsonCols = jsonColumnsOf(table.name).filter(column => columns[table.name].includes(column));
       if (jsonCols.length === 0) continue;
       for (const column of jsonCols) {
         const rows = db.prepare(

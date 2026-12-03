@@ -226,11 +226,20 @@ CREATE TABLE IF NOT EXISTS mail (
   -- 私密厅邀请：信里带着 room_invitations.id，点「接受」时用它核对。
   invitation_id TEXT,
   key TEXT,
+  dm_request_json TEXT,
   read_at INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_mail_key ON mail(key) WHERE key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_mail_unread ON mail(coo_id, read_at, seq);
 CREATE INDEX IF NOT EXISTS ix_mail_room ON mail(coo_id, room_id, read_at, seq);
+CREATE TABLE IF NOT EXISTS dm_conversations (
+  coo_id TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  peer TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  archived_after BIGINT,
+  PRIMARY KEY (coo_id, peer),
+  CHECK (coo_id <> peer)
+);
+
 
 CREATE TABLE IF NOT EXISTS tables (
   id TEXT PRIMARY KEY,

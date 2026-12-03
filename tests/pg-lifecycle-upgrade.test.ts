@@ -5,6 +5,7 @@ import { CooAccountDb } from '../src/room/coo-account-db.ts';
 import { createRoom } from '../src/room/room-seat-db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { LedgerDb } from '../src/room/ledger-db.ts';
+import { MailDb } from '../src/room/mail-db.ts';
 import { SupportDb } from '../src/room/support-db.ts';
 import { openStorage, parseStorageKind } from '../src/room/storage/open.ts';
 import { PG_SCHEMA_VERSION } from '../src/room/storage/pg-schema.ts';
@@ -73,6 +74,40 @@ it('PG v21 升级后保留私信并建立收发索引', async () => {
     .all('ix_mail_received_recent', 'ix_mail_sent_recent')).toEqual([
     { indexname: 'ix_mail_received_recent' }, { indexname: 'ix_mail_sent_recent' },
   ]);
+});
+
+it('PG v29 升级后保留既有私信和归档状态，并能写入新回执', async () => {
+  db = await openTestDb();
+  const accounts = new CooAccountDb(db);
+  const sender = 'coo-receipt-old-sender';
+  const recipient = 'coo-receipt-old-recipient';
+  const room = 'r-dm-receipt-upgrade';
+  await accounts.registerCoo(sender, 'dm-receipt-sender-secret', 'pet', '寄信者');
+  await accounts.registerCoo(recipient, 'dm-receipt-recipient-secret', 'pet', '收信者');
+  await createRoom(db, { id: room, ownerCooId: sender, name: '回执升级' }, 1);
+  await db.exec(`
+    ALTER TABLE mail DROP COLUMN dm_request_json;
+    UPDATE meta SET value = '29' WHERE key = 'schema_version';
+  `);
+  const old = await db.prepare(`INSERT INTO mail(id, ts, coo_id, from_coo_id, room_id, kind, from_name, text, key)
+    VALUES ('legacy-dm', 1, ?, ?, ?, 'whisper', '寄信者', '旧信', 'legacy-dm-key') RETURNING seq`)
+    .get<{ seq: number }>(recipient, sender, room);
+  const mail = new MailDb(db);
+  await mail.setConversation(recipient, sender, true);
+
+  await migrate(db);
+  await migrate(db);
+  expect(await schemaVersion(db)).toBe(PG_SCHEMA_VERSION);
+  expect(await mail.dmReceipt('legacy-dm-key')).toMatchObject({ seq: old?.seq, text: '旧信', dmRequest: undefined });
+  expect(await mail.threads(recipient, { archived: true })).toEqual([
+    expect.objectContaining({ peer: sender, lastSeq: old?.seq, unread: 1 }),
+  ]);
+
+  const dmRequest = { fingerprint: 'new-fingerprint', notice: '普通私信' };
+  const fresh = await mail.append({
+    to: recipient, fromCooId: sender, room, kind: 'whisper', fromName: '寄信者', text: '新信', key: 'new-dm-key', dmRequest,
+  });
+  expect(await mail.dmReceipt('new-dm-key')).toMatchObject({ seq: fresh.seq, text: '新信', dmRequest });
 });
 
 it('PG v18 升到 v19 为原有家长增加网页登录和邀请码表，保留账户绑定', async () => {

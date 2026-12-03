@@ -483,8 +483,8 @@ describe('网页玩家', () => {
     const dm = readFileSync(new URL('../web-src/stores/dm.ts', import.meta.url), 'utf8');
     const win = readFileSync(new URL('../web-src/components/DmWindow.vue', import.meta.url), 'utf8');
     const css = readFileSync(new URL('../src/web/play.css', import.meta.url), 'utf8');
-    for (const line of ["api<{ threads?: DmThread[]; unread?: number }>('/v1/dm/threads')",
-      "'/v1/dm?peer='", "'/v1/people?q='", 'parlor-dm-pos-v1']) {
+    for (const line of ["'/v1/dm/threads?'", "'/v1/dm?'", "'/v1/people?q='",
+      "'/v1/dm/conversation'", 'parlor-dm-pos-v1']) {
       expect(dm).toContain(line);
     }
     for (const line of ['startDrag', 'savePos', 'outside', "event.key === 'Escape'", "'is-me': message.fromMe"]) {
@@ -494,6 +494,7 @@ describe('网页玩家', () => {
     expect(chatLineVisible('parlor.whisper')).toBe(false);
     // 点浮窗外面关掉、手机上是全屏。
     expect(win).toContain('win.value.contains(target)');
+    expect(win).toContain('role="combobox"');
     expect(css).toContain('.dm {');
     expect(css).toContain('@media (max-width: 820px)');
     expect(css).toContain('.dm-msg.is-me');

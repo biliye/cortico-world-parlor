@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 
 /** 来源 SQLite 的库结构版本。 */
-export const SQLITE_SCHEMA_VERSION = 15;
+export const SQLITE_SCHEMA_VERSION = 17;
 
 const roomsCapacityMax = (db: SqliteDb): number | null => {
   const row = db.raw.prepare(
@@ -204,6 +204,9 @@ export const migrateSqlite = async (db: SqliteDb): Promise<void> => {
   }
   if (!mailColumns.has('invitation_id')) {
     handle.exec('ALTER TABLE mail ADD COLUMN invitation_id TEXT');
+  }
+  if (!mailColumns.has('dm_request_json')) {
+    handle.exec('ALTER TABLE mail ADD COLUMN dm_request_json TEXT');
   }
   // 索引要等列补上再建：写在 SCHEMA_SQL 里会在老库上炸（建索引时那列还不存在）。
   handle.exec('CREATE INDEX IF NOT EXISTS ix_mail_peer ON mail(coo_id, from_coo_id, seq)');

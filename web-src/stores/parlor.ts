@@ -8,7 +8,7 @@ import { seatChanged } from '../lib/seat-switch.ts';
 import { decideExpiredSeat } from '../lib/seat-errors.ts';
 import { SEAT_EXPIRED_MESSAGE } from '../lib/join.ts';
 import { noteChatEvent, noteTableSpeech, resetChatState, TABLE_SOCIAL_GAMES } from './chat.ts';
-import { noteWhisper, resetDmState } from './dm.ts';
+import { noteWhisper, open as openDmWindow } from './dm.ts';
 import { resetMailState } from './mail.ts';
 import { saveSeat, seat, clearSeat, readStoredSeat, adoptSeat, STORE_KEY } from './session.ts';
 import { showToast } from './ui.ts';
@@ -150,7 +150,6 @@ function resetRoomState(): void {
   offset.value = 0;
   snapshot.value = null;
   resetChatState();
-  resetDmState();
   resetMailState();
 }
 
@@ -418,11 +417,7 @@ function handleEvent(event: ChatEvent): void {
     && activeTable.value?.status !== 'open' && TABLE_SOCIAL_GAMES.includes(activeTable.value?.game ?? '')) {
     noteTableSpeech(event, tableIdOf(activeTable.value), serverNow());
   }
-  if (type === 'parlor.whisper') {
-    noteWhisper();
-    // 私聊会改信箱未读；快照里带着 mailUnread，顶栏角标靠它更新。
-    scheduleRefresh(300);
-  }
+  if (type === 'parlor.whisper') noteWhisper();
   if (type === 'parlor.joined' || type === 'parlor.left') {
     scheduleRefresh(1000);
     scheduleHallRefresh();
@@ -505,6 +500,7 @@ async function readRoomStream(path: string, token: string, source: AbortControll
     if (stream !== source || !response.ok || !response.body) return;
     connection.value = 'on';
     reconnectFailures = 0;
+    if (openDmWindow.value || refreshOnOpen) noteWhisper();
     if (refreshOnOpen) scheduleRefresh();
     else if (snapshot.value && seat.value && snapshot.value.id === seat.value.room) {
       snapshot.value = { ...snapshot.value, online: [...new Set([...(snapshot.value.online || []), seat.value.seatId])] };

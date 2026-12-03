@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 28;
+export const PG_SCHEMA_VERSION = 30;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -684,5 +684,19 @@ export const PG_MIGRATIONS: PgMigration[] = [
       message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 1000),
       created_at BIGINT NOT NULL
     );
+  ` },
+  { version: 29, name: 'dm-conversations', sql: `
+CREATE TABLE IF NOT EXISTS dm_conversations (
+  coo_id TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  peer TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  archived_after BIGINT,
+  PRIMARY KEY (coo_id, peer),
+  CHECK (coo_id <> peer)
+);
+CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
+  WHERE status = 'active';
+  ` },
+  { version: 30, name: 'dm-request-receipts', sql: `
+    ALTER TABLE mail ADD COLUMN IF NOT EXISTS dm_request_json JSONB;
   ` },
 ];

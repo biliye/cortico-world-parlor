@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { type Db } from '../src/room/db.ts';
 import { migrate } from '../src/room/db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
+import { MailDb } from '../src/room/mail-db.ts';
 import { createRoom, getRoom } from '../src/room/room-seat-db.ts';
 import { runMigration } from '../src/room/migration/run.ts';
 import { openSource, auditSource } from '../src/room/migration/source.ts';
@@ -145,6 +146,49 @@ describe.skipIf(!pgTestEnabled())('SQLite → PostgreSQL 迁移', () => {
       } finally { await target.close(); }
     }
   });
+  it('搬运 schema 17 的私聊回执，并兼容 schema 15 和 16', async () => {
+    const dmRequest = { fingerprint: 'receipt-fingerprint', notice: '普通私信' };
+    for (const version of [15, 16, 17]) {
+      const file = join(dir!, 'dm-' + version + '.db');
+      const { db, host } = await seedSource(file);
+      const letter = await host.whisper(A, '小满', '旧私信');
+      if (version === 15) {
+        await db.exec('DROP TABLE dm_conversations');
+      } else {
+        const mail = new MailDb(db);
+        await mail.setConversation(B, A, true);
+        await mail.setConversation(A, B, false);
+      }
+      if (version === 17) {
+        await db.prepare('UPDATE mail SET dm_request_json = ? WHERE seq = ?').run(JSON.stringify(dmRequest), letter.mailSeq);
+      } else {
+        await db.exec('ALTER TABLE mail DROP COLUMN dm_request_json');
+        await db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version));
+      }
+      await db.close();
+
+      const audit = await runMigration({ source: file, dryRun: true });
+      expect(audit.ok, audit.error).toBe(true);
+      const url = await targetUrl();
+      const report = await runMigration({ source: file, targetUrl: url });
+      expect(report.ok, report.error).toBe(true);
+      expect(report.verify?.mismatched).toEqual([]);
+      const target = await openStorage({ storage: 'postgres', url });
+      try {
+        const rows = await target.prepare('SELECT coo_id, peer, archived_after FROM dm_conversations ORDER BY coo_id').all();
+        expect(rows).toEqual(version === 15 ? [] : [
+          { coo_id: A, peer: B, archived_after: null },
+          { coo_id: B, peer: A, archived_after: letter.mailSeq },
+        ]);
+        expect((await new MailDb(target).thread(B, A)).messages)
+          .toEqual([expect.objectContaining({ seq: letter.mailSeq, text: '旧私信', unread: true })]);
+        expect(await target.prepare('SELECT dm_request_json FROM mail WHERE seq = ?').get(letter.mailSeq))
+          .toEqual({ dm_request_json: version === 17 ? dmRequest : null });
+        if (version > 15) expect((await new MailDb(target).threads(B, { archived: true }))[0]?.peer).toBe(A);
+      } finally { await target.close(); }
+    }
+  });
+
   it('历史升级追加的列顺序不同，仍按相同列名顺序逐行核验', async () => {
     const file = join(dir!, 'parlor.db');
     const { db } = await seedSource(file);

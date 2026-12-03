@@ -13,6 +13,7 @@ import { withTransaction, type Db } from './db.ts';
 import type { RoomEvent, Scope } from './protocol.ts';
 import { jsonObject, jsonValue } from './storage/json.ts';
 import { touchActivity } from './activity.ts';
+import { visibleDmRoom } from './room-access-db.ts';
 
 export interface EventAudience {
   cooId: string;
@@ -376,7 +377,7 @@ export class EventDb {
        JOIN events e ON e.room_id = (SELECT room_id FROM viewer) AND e.seq = p.seq
        ORDER BY p.seq ${order}`,
     ).all<EventRow>(roomId, query.cooId, query.after ?? 0, before, limit + 1, limit + 1, limit + 1);
-    return { events: rows.slice(0, limit).map(eventOf), more: rows.length > limit };
+    return { events: await this.projectEvents(rows.slice(0, limit), query.cooId), more: rows.length > limit };
   }
 
   private async select(roomId: string, query: EventQuery, order: 'ASC' | 'DESC'): Promise<RoomEvent[]> {
@@ -397,6 +398,22 @@ export class EventDb {
        ORDER BY e.seq ${order}
        LIMIT ?`,
     ).all(query.cooId, roomId, from, until, limit) as unknown as EventRow[];
-    return rows.map(eventOf);
+    return this.projectEvents(rows, query.cooId);
+  }
+
+  private async projectEvents(rows: EventRow[], viewer: string): Promise<RoomEvent[]> {
+    const rooms = new Map<string, Promise<string>>();
+    return Promise.all(rows.map(async row => {
+      const event = eventOf(row);
+      const mail = event.data?.mail as { room?: string } | undefined;
+      const room = mail?.room;
+      if (event.type !== 'parlor.whisper' || !event.data?.dm || !room) return event;
+      let visible = rooms.get(room);
+      if (!visible) {
+        visible = visibleDmRoom(this.db, room, viewer);
+        rooms.set(room, visible);
+      }
+      return { ...event, data: { ...event.data, mail: { ...mail, room: await visible } } };
+    }));
   }
 }

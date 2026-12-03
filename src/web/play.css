@@ -2394,14 +2394,36 @@ button.room-pill:hover { border-color: var(--accent-border); color: var(--text);
 }
 .mail-item.is-dm { cursor: pointer; }
 .mail-item.is-dm:hover { background: rgba(239, 138, 126, .06); }
+.dm-search-box { position: relative; }
+.dm-search-box .dm-search { width: calc(100% - 16px); box-sizing: border-box; }
+.dm-matches {
+  position: absolute; z-index: 2; inset: 100% 8px auto; max-height: min(16rem, 42dvh);
+  overflow-y: auto; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 10px 20px #0004;
+}
+.dm-choice .dm-handle { display: inline; }
+.dm-choice { width: 100%; }
+.dm-list-nav, .dm-undo { display: flex; gap: 4px; align-items: center; padding: 4px 8px; }
+.dm-list-nav [aria-pressed="true"] { color: var(--text); border-color: var(--accent-border); }
+.dm-thread-row { display: flex; gap: 2px; align-items: center; }
+.dm-thread-row .dm-thread { flex: 1; min-width: 0; }
+.dm-row-action { flex: none; min-width: 34px; min-height: 38px; padding-inline: 6px; }
+.dm-earlier { align-self: center; flex: none; }
+.dm-visibility, .dm-send-status { color: var(--muted); margin: 0; padding: 4px 12px; font-size: .75rem; }
+.dm-back { display: none; }
+
 @media (max-width: 820px) {
   .dm {
-    left: 0 !important; top: 0 !important; right: 0 !important;
-    width: 100%; height: 100%; border-radius: 0; z-index: 120;
+    inset: var(--dm-viewport-top, 0px) 0 auto !important;
+    width: 100%; height: var(--dm-viewport-height, 100dvh); max-width: none; max-height: none; border-radius: 0;
   }
-  .dm-head { cursor: default; }
-  .dm-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 40%) minmax(0, 60%); }
-  .dm-list { border-right: 0; border-bottom: 1px solid var(--line); }
+  .dm-head { cursor: default; padding-top: max(10px, env(safe-area-inset-top)); }
+  .dm-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
+  .dm-list { border-right: 0; }
+  .dm .dm-pane, .dm-in-conversation .dm-list { display: none; }
+  .dm-in-conversation .dm-pane, .dm-in-conversation .dm-back { display: flex; }
+  .dm-row-action { min-width: 44px; min-height: 44px; }
+  .dm-send { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 }
 
 /* —— 多桌与私密厅：牌桌栏的「开一桌」、邀请信按钮、成员管理 —— */

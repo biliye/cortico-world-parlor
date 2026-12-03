@@ -13,6 +13,12 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db.ts';
 import { getRoom, type RoomRow } from './room-seat-db.ts';
 
+/** 私信归收件人；发信地点仍遵循客厅的访问权限。 */
+export async function visibleDmRoom(db: Db, room: string, viewer: string): Promise<string> {
+  const info = await getRoom(db, room);
+  return info?.visibility === 'private' && !await hasRoomAccess(db, room, viewer) ? '' : room;
+}
+
 export const INVITE_TTL_MS = 7 * 24 * 3_600_000;
 
 export interface AccessView {

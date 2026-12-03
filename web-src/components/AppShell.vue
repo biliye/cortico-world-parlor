@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
                 <Icon name="tea" /><span class="tool-label">茶点</span>
               </button>
               <ThemePicker />
-              <button v-if="!seat?.guest" class="tool" type="button" title="私聊"
+              <button v-if="!seat?.guest" class="tool" type="button" title="私聊" data-open-dm
                 :aria-label="dmUnread ? '私聊，未读 ' + dmUnread + ' 条' : '私聊'" @click="closeTools(true); toggleDm()">
                 <Icon name="user" /><span class="tool-label">私聊</span>
                 <span v-if="dmUnread" class="tool-badge">{{ dmUnread }}</span>
