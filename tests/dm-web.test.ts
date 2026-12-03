@@ -38,6 +38,98 @@ afterEach(() => {
 });
 
 describe('网页私聊状态', () => {
+  it('自动补拉更新会话排序和角标时保留已展开的分页', async () => {
+    const rows = Array.from({ length: 52 }, (_, index) => ({ peer: 'contact-' + index }));
+    const first = rows.slice(0, 50);
+    const more = rows.slice(50);
+    mocks.api.mockResolvedValueOnce({ threads: first, unread: 0, next: 'page-2' });
+    await dm.loadThreads();
+    mocks.api.mockResolvedValueOnce({ threads: more, unread: 0, next: null });
+    await dm.loadThreads(true);
+    expect(dm.threads.value).toEqual(rows);
+
+    const reordered = [rows[51], ...rows.slice(0, 51)];
+    mocks.api.mockResolvedValueOnce({ threads: reordered, unread: 1, mailUnread: 2 });
+    await dm.loadThreads();
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/dm/threads?limit=50',
+      '/v1/dm/threads?limit=50&before=page-2',
+      '/v1/dm/threads?limit=100',
+    ]);
+    expect(dm.threads.value).toEqual(reordered);
+    expect(dm.nextThreadPage.value).toBeNull();
+    expect(dm.unread.value).toBe(1);
+
+    dm.showArchived(true);
+    await dm.loadThreads();
+    expect(mocks.api).toHaveBeenLastCalledWith('/v1/dm/threads?archived=1&limit=50');
+  });
+
+  it('补拉新消息期间仍可加载更早历史，失败后重试原方向', async () => {
+    mocks.api.mockResolvedValueOnce({ messages: [{ seq: 10 }], hasMore: true });
+    await dm.openThread(alice);
+    let finish!: (reply: object) => void;
+    mocks.api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const refreshing = dm.loadMessages('newer');
+
+    mocks.api.mockRejectedValueOnce(new Error('历史暂不可用'));
+    await dm.loadMessages('earlier');
+    expect(dm.earlierError.value).toBe('历史暂不可用');
+    expect(dm.error.value).toBe('');
+    mocks.api.mockResolvedValueOnce(history([{ seq: 9 }]));
+    await dm.loadMessages('earlier');
+    finish(history([{ seq: 11 }]));
+    await refreshing;
+
+    const threadPath = '/v1/dm?peer=' + alice + '&limit=60';
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual([
+      threadPath, threadPath + '&after=10', threadPath + '&before=10', threadPath + '&before=10',
+    ]);
+    expect(dm.messages.value.map((message: { seq: number }) => message.seq)).toEqual([9, 10, 11]);
+    expect(dm.earlierError.value).toBe('');
+    expect(dm.hasEarlier.value).toBe(false);
+  });
+
+  it('添加搜索结果的迟到回执不覆盖后来打开的会话', async () => {
+    let finish!: (reply: object) => void;
+    mocks.api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const adding = dm.choosePerson({ cooId: alice });
+    await dm.openThread(bob);
+    finish({ ok: true });
+    expect(await adding).toBe(false);
+    expect(dm.peer.value?.cooId).toBe(bob);
+    expect(mocks.api.mock.calls.map(([path]) => path)).not.toContain('/v1/dm?peer=' + alice + '&limit=60');
+  });
+
+  it('下一次补拉会重试失败的已读确认，即使没有收到新消息', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      dm.open.value = true;
+      mocks.api.mockResolvedValueOnce(history([{ seq: 10, unread: true }]));
+      await dm.openThread(alice);
+      mocks.api.mockRejectedValueOnce(new ApiError('暂时失败', 503));
+      await dm.acknowledge([10]);
+      expect(dm.messages.value[0].unread).toBe(true);
+      expect(mocks.api.mock.calls.filter(([path]) => path === '/v1/dm/read')).toHaveLength(1);
+
+      mocks.api.mockImplementation(async (path: string) => path === '/v1/dm/read'
+        ? { unread: 0, mailUnread: 2 }
+        : path.startsWith('/v1/dm/threads?') ? { threads: [], unread: 0, mailUnread: 2 } : history([]));
+      dm.noteWhisper();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.api.mock.calls.filter(([path]) => path === '/v1/dm/read')
+        .map(([, options]) => JSON.parse(options.body))).toEqual([
+        { peer: alice, seqs: [10] }, { peer: alice, seqs: [10] },
+      ]);
+      expect(dm.messages.value[0].unread).toBe(false);
+      expect(mocks.setMailUnread).toHaveBeenLastCalledWith(2);
+    } finally {
+      dm.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('实时通知没有到达时，打开的前台私聊会补拉消息和角标', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('window', { setTimeout, clearTimeout, setInterval, clearInterval });

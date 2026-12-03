@@ -49,7 +49,7 @@ export const MIGRATION_TABLES: TableMap[] = [
   },
   { name: 'ledger_participants', key: ['entry_id', 'coo_id'] },
   { name: 'ledger_winners', key: ['entry_id', 'coo_id'] },
-  { name: 'mail', key: ['seq'], identity: 'seq' },
+  { name: 'mail', key: ['seq'], identity: 'seq', json: ['dm_request_json'] },
   { name: 'dm_conversations', key: ['coo_id', 'peer'] },
   { name: 'tables', key: ['id'], json: ['state_json'] },
   { name: 'table_seats', key: ['table_id', 'seat_id'] },
@@ -119,6 +119,7 @@ const pgOnlyColumns: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const addedSourceColumns: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  mail: { dm_request_json: 17 },
   table_discovery: { recruit_version: 9 },
   news_items: { updated_at: 10, revision: 10, publish_id: 11 },
   support_announcements: { updated_at: 10, revision: 10, publish_id: 12 },

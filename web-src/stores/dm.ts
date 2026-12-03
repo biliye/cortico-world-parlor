@@ -35,9 +35,17 @@ interface MessagePage {
   hasMore: boolean;
 }
 
+interface ThreadPage {
+  threads: DmThread[];
+  unread: number;
+  mailUnread?: number;
+  next?: string;
+}
+
 type SendAttempt = { text: string; requestId: string; state: 'sending' | 'uncertain' };
 const POS_KEY = 'parlor-dm-pos-v1';
 const PAGE_SIZE = 60;
+const THREAD_PAGE_SIZE = 50;
 const RECONCILE_MS = 30_000;
 
 export const open = ref(false);
@@ -56,6 +64,7 @@ export const messages = ref<DmMessage[]>([]);
 export const loading = ref(false);
 export const earlierLoading = ref(false);
 export const hasEarlier = ref(false);
+export const earlierError = ref('');
 export const error = ref('');
 export const sendError = ref('');
 export const sent = ref(false);
@@ -74,14 +83,18 @@ let refreshTimer: number | undefined;
 let reconcileTimer: number | undefined;
 let epoch = 0;
 let listVersion = 0;
+let threadListSize = THREAD_PAGE_SIZE;
 let listTask: Promise<void> | undefined;
 let listAgain = false;
 let messageTask: Promise<void> | undefined;
 let messageAgain = false;
+let earlierTask: Promise<void> | undefined;
+let selectionVersion = 0;
 let latestLoaded = 0;
 let loaded = false;
 const readQueue = new Map<string, Set<number>>();
 let readTask: Promise<void> | undefined;
+let readAgain = false;
 
 function available(): boolean {
   return !!seat.value && !seat.value.guest;
@@ -114,19 +127,34 @@ export function loadThreads(more = false): Promise<void> {
   }
   const version = listVersion;
   const current = epoch;
-  const params = new URLSearchParams({ limit: '50' });
+  const params = new URLSearchParams();
   if (archived.value) params.set('archived', '1');
-  if (more && nextThreadPage.value) params.set('before', nextThreadPage.value);
+  const cursor = more ? nextThreadPage.value : null;
+  const size = more ? THREAD_PAGE_SIZE : threadListSize;
   listLoading.value = true;
   listError.value = '';
   const task = (async () => {
     try {
-      const data = await api<{ threads: DmThread[]; unread: number; mailUnread?: number; next?: string }>('/v1/dm/threads?' + params);
-      if (current !== epoch || version !== listVersion) return;
-      const page = data.threads ?? [];
-      const received = new Set(page.map(thread => thread.peer));
-      threads.value = more ? [...threads.value.filter(thread => !received.has(thread.peer)), ...page] : page;
-      nextThreadPage.value = data.next ?? null;
+      const received = new Map<string, DmThread>();
+      let next = cursor;
+      let remaining = size;
+      let data: ThreadPage;
+      do {
+        const limit = Math.min(100, remaining);
+        params.set('limit', String(limit));
+        if (next) params.set('before', next);
+        data = await api<ThreadPage>('/v1/dm/threads?' + params);
+        if (current !== epoch || version !== listVersion) return;
+        for (const thread of data.threads ?? []) received.set(thread.peer, thread);
+        next = data.next ?? null;
+        remaining -= limit;
+      } while (next && remaining > 0);
+      threads.value = [
+        ...(more ? threads.value.filter(thread => !received.has(thread.peer)) : []),
+        ...received.values(),
+      ];
+      if (more) threadListSize += THREAD_PAGE_SIZE;
+      nextThreadPage.value = next;
       unread.value = data.unread || 0;
       if (typeof data.mailUnread === 'number') setMailUnread(data.mailUnread);
     } catch (cause) {
@@ -149,13 +177,16 @@ export function loadThreads(more = false): Promise<void> {
 export function showArchived(next: boolean): void {
   if (next === archived.value) return;
   archived.value = next;
+  selectionVersion += 1;
   listVersion += 1;
+  threadListSize = THREAD_PAGE_SIZE;
   threads.value = [];
   nextThreadPage.value = null;
   void loadThreads();
 }
 
 export function setQuery(value: string): void {
+  selectionVersion += 1;
   query.value = value;
   people.value = [];
   searchError.value = '';
@@ -188,18 +219,16 @@ function mergeMessages(page: DmMessage[]): void {
 export function loadMessages(direction: 'latest' | 'newer' | 'earlier' = 'latest'): Promise<void> {
   const target = peer.value;
   if (!target) return Promise.resolve();
+  if (direction === 'earlier') return loadEarlier(target);
   if (messageTask) {
     if (direction === 'newer') messageAgain = true;
     return messageTask;
   }
-  if (direction === 'earlier' && !hasEarlier.value) return Promise.resolve();
   const current = epoch;
   const valid = () => current === epoch && peer.value === target;
   const params = new URLSearchParams({ peer: target.cooId, limit: String(PAGE_SIZE) });
-  if (direction === 'earlier' && messages.value.length) params.set('before', String(messages.value[0].seq));
   if (direction === 'newer' && latestLoaded) params.set('after', String(latestLoaded));
-  loading.value = !loaded && direction !== 'earlier';
-  earlierLoading.value = direction === 'earlier';
+  loading.value = !loaded;
   const task = (async () => {
     try {
       do {
@@ -208,7 +237,7 @@ export function loadMessages(direction: 'latest' | 'newer' | 'earlier' = 'latest
         if (page.peer) Object.assign(target, page.peer);
         mergeMessages(page.messages ?? []);
         const last = page.messages?.at(-1)?.seq ?? 0;
-        if (!params.has('before')) latestLoaded = Math.max(latestLoaded, last);
+        latestLoaded = Math.max(latestLoaded, last);
         if (!params.has('after')) hasEarlier.value = page.hasMore;
         loaded = true;
         error.value = '';
@@ -224,11 +253,36 @@ export function loadMessages(direction: 'latest' | 'newer' | 'earlier' = 'latest
     if (messageTask !== task) return;
     messageTask = undefined;
     loading.value = false;
-    earlierLoading.value = false;
     if (messageAgain) {
       messageAgain = false;
       if (open.value && !document.hidden) void loadMessages('newer');
     }
+  });
+  return task;
+}
+
+function loadEarlier(target: DmPerson): Promise<void> {
+  if (earlierTask) return earlierTask;
+  const first = messages.value[0];
+  if (!first || !hasEarlier.value) return Promise.resolve();
+  const params = new URLSearchParams({ peer: target.cooId, limit: String(PAGE_SIZE), before: String(first.seq) });
+  earlierLoading.value = true;
+  earlierError.value = '';
+  const task = (async () => {
+    try {
+      const page = await api<MessagePage>('/v1/dm?' + params);
+      if (peer.value !== target) return;
+      mergeMessages(page.messages ?? []);
+      hasEarlier.value = page.hasMore;
+    } catch (cause) {
+      if (peer.value === target) earlierError.value = reason(cause, '暂时取不到更早的聊天');
+    }
+  })();
+  earlierTask = task;
+  void task.finally(() => {
+    if (earlierTask !== task) return;
+    earlierTask = undefined;
+    earlierLoading.value = false;
   });
   return task;
 }
@@ -241,14 +295,17 @@ function clearThread(): void {
   sent.value = false;
   loading.value = false;
   earlierLoading.value = false;
+  earlierError.value = '';
   hasEarlier.value = false;
   latestLoaded = 0;
   loaded = false;
   messageTask = undefined;
   messageAgain = false;
+  earlierTask = undefined;
 }
 
 export function openThread(cooId: string, name = '', handle = '', kind?: string): Promise<void> {
+  selectionVersion += 1;
   clearThread();
   peer.value = { cooId, name, handle, kind };
   return loadMessages();
@@ -256,16 +313,22 @@ export function openThread(cooId: string, name = '', handle = '', kind?: string)
 
 export async function choosePerson(person: DmPerson): Promise<boolean> {
   const current = epoch;
+  const selection = ++selectionVersion;
   try {
     await post('/v1/dm/conversation', { peer: person.cooId, archived: false });
     if (current !== epoch) return false;
+    if (selection !== selectionVersion) {
+      listVersion += 1;
+      void loadThreads();
+      return false;
+    }
     setQuery('');
     if (archived.value) showArchived(false);
     else { listVersion += 1; void loadThreads(); }
-    await openThread(person.cooId, person.name, person.handle, person.kind);
-    return current === epoch;
+    void openThread(person.cooId, person.name, person.handle, person.kind);
+    return true;
   } catch (cause) {
-    if (current === epoch) searchError.value = reason(cause, '暂时无法添加会话');
+    if (current === epoch && selection === selectionVersion) searchError.value = reason(cause, '暂时无法添加会话');
     return false;
   }
 }
@@ -294,7 +357,10 @@ export function acknowledge(visible: number[]): Promise<void> {
     seqs = new Set();
     readQueue.set(target.cooId, seqs);
   }
-  for (const seq of visible) seqs.add(seq);
+  for (const seq of visible) {
+    if (readTask && !seqs.has(seq)) readAgain = true;
+    seqs.add(seq);
+  }
   return readTask ?? drainReads();
 }
 
@@ -318,11 +384,11 @@ function drainReads(): Promise<void> {
           if (typeof data.mailUnread === 'number') setMailUnread(data.mailUnread);
           listVersion += 1;
           updateList = true;
-        } catch { /* 保留未读，下次显示或恢复连接时重试。 */ }
+        } catch { break; } // 已看过的编号留到下一轮补拉重试。
         for (const seq of batch) seqs.delete(seq);
       }
       if (current !== epoch) return;
-      readQueue.delete(cooId);
+      if (!seqs.size) readQueue.delete(cooId);
     }
     if (updateList) void loadThreads();
   })();
@@ -330,7 +396,10 @@ function drainReads(): Promise<void> {
   void task.finally(() => {
     if (readTask !== task) return;
     readTask = undefined;
-    if (readQueue.size) void drainReads();
+    if (readAgain) {
+      readAgain = false;
+      if (readQueue.size) void drainReads();
+    }
   });
   return task;
 }
@@ -382,7 +451,9 @@ export function abandonAttempt(): void {
 function refreshDm(): void {
   if (!available() || document.hidden) return;
   void loadThreads();
-  if (open.value && peer.value) void loadMessages('newer');
+  if (!open.value) return;
+  if (readQueue.size && !readTask) void drainReads();
+  if (peer.value) void loadMessages('newer');
 }
 
 export function openWindow(): void {
@@ -423,8 +494,10 @@ watch(() => seat.value?.cooId, () => {
   refreshTimer = undefined;
   listTask = undefined;
   listAgain = false;
+  threadListSize = THREAD_PAGE_SIZE;
   readQueue.clear();
   readTask = undefined;
+  readAgain = false;
   close();
   archived.value = false;
   nextThreadPage.value = null;

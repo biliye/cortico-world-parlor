@@ -226,6 +226,7 @@ CREATE TABLE IF NOT EXISTS mail (
   -- 私密厅邀请：信里带着 room_invitations.id，点「接受」时用它核对。
   invitation_id TEXT,
   key TEXT,
+  dm_request_json TEXT,
   read_at INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_mail_key ON mail(key) WHERE key IS NOT NULL;

@@ -1640,10 +1640,12 @@ export class WorldServer {
       const cooId = await this.peopleLookupActor(req);
       const peer = (url.searchParams.get('peer') ?? '').trim();
       if (!peer) throw new HttpError(400, '要看和谁的会话？');
-      const before = Number(url.searchParams.get('before') ?? 0) || 0;
+      const before = Number(url.searchParams.get('before') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 50) || 50;
       const after = Number(url.searchParams.get('after') ?? 0);
-      if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '私信游标无效');
+      if (!Number.isSafeInteger(before) || before < 0 || !Number.isSafeInteger(after) || after < 0) {
+        throw new HttpError(400, '私信游标无效');
+      }
       json(res, 200, await this.dm.dmThreadPage(cooId, peer, before, limit, after), req);
       return;
     }

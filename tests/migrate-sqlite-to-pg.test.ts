@@ -146,18 +146,24 @@ describe.skipIf(!pgTestEnabled())('SQLite → PostgreSQL 迁移', () => {
       } finally { await target.close(); }
     }
   });
-  it('schema 16 搬运私聊会话和归档游标，schema 15 允许没有会话表', async () => {
-    for (const legacy of [false, true]) {
-      const file = join(dir!, 'dm-' + legacy + '.db');
+  it('搬运 schema 17 的私聊回执，并兼容 schema 15 和 16', async () => {
+    const dmRequest = { fingerprint: 'receipt-fingerprint', notice: '普通私信' };
+    for (const version of [15, 16, 17]) {
+      const file = join(dir!, 'dm-' + version + '.db');
       const { db, host } = await seedSource(file);
       const letter = await host.whisper(A, '小满', '旧私信');
-      if (legacy) {
+      if (version === 15) {
         await db.exec('DROP TABLE dm_conversations');
-        await db.prepare("UPDATE meta SET value='15' WHERE key='schema_version'").run();
       } else {
         const mail = new MailDb(db);
         await mail.setConversation(B, A, true);
         await mail.setConversation(A, B, false);
+      }
+      if (version === 17) {
+        await db.prepare('UPDATE mail SET dm_request_json = ? WHERE seq = ?').run(JSON.stringify(dmRequest), letter.mailSeq);
+      } else {
+        await db.exec('ALTER TABLE mail DROP COLUMN dm_request_json');
+        await db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version));
       }
       await db.close();
 
@@ -170,13 +176,15 @@ describe.skipIf(!pgTestEnabled())('SQLite → PostgreSQL 迁移', () => {
       const target = await openStorage({ storage: 'postgres', url });
       try {
         const rows = await target.prepare('SELECT coo_id, peer, archived_after FROM dm_conversations ORDER BY coo_id').all();
-        expect(rows).toEqual(legacy ? [] : [
+        expect(rows).toEqual(version === 15 ? [] : [
           { coo_id: A, peer: B, archived_after: null },
           { coo_id: B, peer: A, archived_after: letter.mailSeq },
         ]);
         expect((await new MailDb(target).thread(B, A)).messages)
           .toEqual([expect.objectContaining({ seq: letter.mailSeq, text: '旧私信', unread: true })]);
-        if (!legacy) expect((await new MailDb(target).threads(B, { archived: true }))[0]?.peer).toBe(A);
+        expect(await target.prepare('SELECT dm_request_json FROM mail WHERE seq = ?').get(letter.mailSeq))
+          .toEqual({ dm_request_json: version === 17 ? dmRequest : null });
+        if (version > 15) expect((await new MailDb(target).threads(B, { archived: true }))[0]?.peer).toBe(A);
       } finally { await target.close(); }
     }
   });

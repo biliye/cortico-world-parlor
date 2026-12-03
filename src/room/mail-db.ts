@@ -15,10 +15,13 @@ import { readFileSync } from 'node:fs';
 import { migrate, withTransaction, type Db } from './db.ts';
 import { registeredHandle } from './global-identity.ts';
 import { visibleDmRoom } from './room-access-db.ts';
+import { jsonObject, jsonText } from './storage/json.ts';
 import type { MailItem, MailKind, MailPage, MailReadResult, MailView, ParentMailView } from './mail.ts';
 
+type DmRequestReceipt = { fingerprint: string; notice?: string };
+
 /** 投递一封新信时需要的字段；id/seq/ts/read 由 store 填。 */
-export type MailInput = Omit<MailItem, 'id' | 'seq' | 'ts' | 'read'>;
+export type MailInput = Omit<MailItem, 'id' | 'seq' | 'ts' | 'read'> & { dmRequest?: DmRequestReceipt };
 
 export interface DmThreadSummary {
   peer: string;
@@ -212,10 +215,14 @@ export class MailDb {
     // seq 在 SQLite 是 AUTOINCREMENT、在 PG 是 IDENTITY；lastInsertRowid 在 PG 恒为 0，
     // 两边都认的取法是 RETURNING seq。
     const result = await this.db.prepare(
-      `INSERT INTO mail(id, ts, coo_id, from_coo_id, room_id, kind, action, from_name, text, entry_id, invitation_id, key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO mail(id, ts, coo_id, from_coo_id, room_id, kind, action, from_name, text, entry_id, invitation_id, key,
+        dm_request_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        RETURNING seq`,
-    ).get<{ seq: number }>(id, ts, input.to, fromCooId, input.room, input.kind, action, input.fromName, input.text, entryId, invitationId, key);
+    ).get<{ seq: number }>(
+      id, ts, input.to, fromCooId, input.room, input.kind, action, input.fromName, input.text, entryId, invitationId, key,
+      jsonText(input.dmRequest),
+    );
     return {
       id,
       seq: Number(result?.seq),
@@ -365,9 +372,11 @@ export class MailDb {
   }
 
   /** 获取原始发送回执，仅用于已经认证的发件人重试。 */
-  async dmReceipt(key: string): Promise<(MailView & { to: string }) | undefined> {
-    const row = await this.db.prepare(`SELECT ${VIEW_COLUMNS}, coo_id FROM mail WHERE key = ?`).get(key);
-    return row ? { ...await toView(this.db, row), to: String(row.coo_id) } : undefined;
+  async dmReceipt(key: string): Promise<(MailView & { to: string; dmRequest?: DmRequestReceipt }) | undefined> {
+    const row = await this.db.prepare(`SELECT ${VIEW_COLUMNS}, coo_id, dm_request_json FROM mail WHERE key = ?`).get(key);
+    return row ? {
+      ...await toView(this.db, row), to: String(row.coo_id), dmRequest: jsonObject<DmRequestReceipt>(row.dm_request_json),
+    } : undefined;
   }
 
   /** 归档记录收件游标；新的来信超过这个游标时，会话自动重新出现。 */
@@ -426,7 +435,7 @@ export class MailDb {
          FROM mail
         WHERE from_coo_id IS NOT NULL
           AND ((coo_id = ? AND from_coo_id = ?) OR (coo_id = ? AND from_coo_id = ?))
-          AND (CAST(? AS BIGINT) = 0 OR seq < ?) AND seq > ?
+          AND (CAST(? AS BIGINT) = 0 OR seq < CAST(? AS BIGINT)) AND seq > CAST(? AS BIGINT)
         ORDER BY seq ${after ? 'ASC' : 'DESC'} LIMIT ?`,
     ).all(cooId, cooId, peer, peer, cooId, cursor, cursor, after, size + 1)) as Record<string, unknown>[];
     const hasMore = rows.length > size;
@@ -448,7 +457,7 @@ export class MailDb {
   /** 网页只确认实际看到的消息；老客户端省略序号时仍可标整段对话。 */
   async markThreadRead(cooId: string, peer: string, seqs?: number[]): Promise<number> {
     if (seqs?.length === 0) return 0;
-    const filter = seqs ? ` AND seq IN (${seqs.map(() => '?').join(', ')})` : '';
+    const filter = seqs ? ` AND seq IN (${seqs.map(() => 'CAST(? AS BIGINT)').join(', ')})` : '';
     const result = await this.db.prepare(
       'UPDATE mail SET read_at = ? WHERE coo_id = ? AND from_coo_id = ? AND read_at IS NULL' + filter,
     ).run(this.now(), cooId, peer, ...(seqs ?? []));

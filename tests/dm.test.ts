@@ -433,9 +433,44 @@ describe('网页私聊', () => {
     expect(newer.body.messages).toEqual([expect.objectContaining({ text: '第二封', unread: true })]);
     const earlier = await get(app.url, '/v1/dm?peer=' + sender + '&before=' + second.body.message.seq, headers(recipient));
     expect(earlier.body.messages).toEqual([expect.objectContaining({ text: '第一封', unread: false })]);
+    const beyondSequence = String(Number.MAX_SAFE_INTEGER);
+    expect(await get(app.url, '/v1/dm?peer=' + sender + '&after=' + beyondSequence, headers(recipient)))
+      .toMatchObject({ status: 200, body: { messages: [], hasMore: false } });
+    expect(await get(app.url, '/v1/dm?peer=' + sender + '&before=' + beyondSequence, headers(recipient)))
+      .toMatchObject({ status: 200, body: { messages: [{ text: '第一封' }, { text: '第二封' }] } });
+    expect(await post(app.url, '/v1/dm/read', { peer: sender, seqs: [Number.MAX_SAFE_INTEGER] }, headers(recipient)))
+      .toMatchObject({ status: 200, body: { changed: 0, unread: 1 } });
     const outgoing = await get(app.url, '/v1/dm?peer=' + recipient, headers(sender));
     expect(outgoing.body.messages).toHaveLength(2);
     expect(outgoing.body.messages.every((item: Json) => !('unread' in item))).toBe(true);
+  });
+
+  it('按昵称重试使用已投递的回执，保留过期解读提示并拒绝变更的解读编号', async () => {
+    const app = await start();
+    const sender = 'coo-dmretry001';
+    const recipient = 'coo-dmretry002';
+    const senderToken = await joinRoom(app, sender, '阿岚');
+    const recipientToken = await joinRoom(app, recipient, '小满');
+    const draw = '07a0491f-73f1-4eea-81cb-36d9f6cb81e7';
+    await app.dbHandle.prepare(`INSERT INTO divination_draws
+      (id, account_id, coo_id, player_coo_id, day_key, request_id, display_name, lot_number, lot_grade, is_head, drawn_at)
+      SELECT ?, id, coo_id, ?, '2026-11-01', 'late-draw', '小满', 6, '上吉', 0, 0
+        FROM accounts WHERE coo_id = ?`).run(draw, recipient, sender);
+    const send = (id: string) => post(app.url, '/v1/dm', {
+      to: '小满', text: `【解签 ${id}】迟来的解读。`, requestId: 'request-retry-01',
+    }, headers(sender));
+    const first = await send(draw);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toMatchObject({ message: { text: '迟来的解读。' }, notice: expect.stringContaining('24 小时') });
+    expect((await send('9c575add-278b-4bf5-9992-45e1a7779dba')).status).toBe(409);
+
+    expect((await post(app.url, '/v1/rooms/lobby/leave', {}, { authorization: 'Bearer ' + senderToken })).status).toBe(200);
+    expect((await post(app.url, '/v1/rooms/lobby/leave', {}, { authorization: 'Bearer ' + recipientToken })).status).toBe(200);
+    await app.dbHandle.prepare("UPDATE coos SET status = 'disabled', display_name = '新名字' WHERE id = ?").run(recipient);
+    const replay = await send(draw);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    expect(replay.body).toMatchObject({ message: first.body.message, notice: first.body.notice, peer: { cooId: recipient } });
+    expect((await new MailDb(app.dbHandle).thread(sender, recipient)).messages).toHaveLength(1);
   });
 
   it('不同厅双向发信按会话顺序提交，增量游标不会跳过迟到消息', async () => {
@@ -493,22 +528,83 @@ describe('网页私聊', () => {
     }
   });
 
-  it('搜人按观看者的房间授权显示私密厅位置', async () => {
+  it('并发私信和赠礼按同一身份顺序加锁', async () => {
+    const app = await start();
+    const recipient = 'coo-dmgift001';
+    const sender = 'coo-dmgift002';
+    await joinRoom(app, recipient, '小满');
+    await joinRoom(app, sender, '阿岚');
+    const db = app.dbHandle;
+    const host = await RoomHost.create(db, 'lobby');
+    let continueGift!: () => void;
+    const mayContinue = new Promise<void>(resolve => { continueGift = resolve; });
+    let reportGiftPid!: (pid: number) => void;
+    const giftPid = new Promise<number>(resolve => { reportGiftPid = resolve; });
+    const gift = withTransaction(db, async () => {
+      const first = await db.prepare('SELECT pg_backend_pid() AS pid FROM coos WHERE id = ? FOR UPDATE')
+        .get<{ pid: number }>(recipient);
+      reportGiftPid(first!.pid);
+      await mayContinue;
+      return host.gift(recipient, '阿岚', 'longjing');
+    });
+    let dm: ReturnType<typeof post> | undefined;
+    try {
+      const pid = await Promise.race([giftPid, gift.then(() => { throw new Error('赠礼未进入暂停点'); })]);
+      dm = post(app.url, '/v1/dm', { to: recipient, text: '同时寄出私信' }, headers(sender));
+      await vi.waitFor(async () => {
+        expect(await db.prepare('SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))').get(pid)).toBeDefined();
+      }, { interval: 20, timeout: 3000 });
+      expect(await db.prepare('SELECT id FROM coos WHERE id = ? FOR NO KEY UPDATE NOWAIT').get(sender))
+        .toMatchObject({ id: sender });
+      continueGift();
+      expect((await gift).entry.kind).toBe('gift');
+      expect(await dm).toMatchObject({ status: 200, body: { message: { text: '同时寄出私信' } } });
+    } finally {
+      continueGift();
+      await Promise.allSettled([gift, dm]);
+    }
+  });
+
+  it('搜人、信箱、实时通知和回放按当前授权显示私密厅来源', async () => {
     const app = await start();
     const viewer = 'coo-roomsearch01';
     const owner = 'coo-roomsearch02';
-    await joinRoom(app, viewer, '访客');
+    const viewerToken = await joinRoom(app, viewer, '访客');
     const created = await post(app.url, '/v1/rooms', { name: '私密小厅', visibility: 'private' }, headers(owner));
     expect(created.status).toBe(200);
     const roomId = created.body.room.id as string;
     const joined = await post(app.url, `/v1/rooms/${roomId}/join`, { name: '阿岚' }, headers(owner));
     expect(joined.status).toBe(200);
-    expect((await post(app.url, '/v1/dm', { to: viewer, text: '晚上好' }, headers(owner))).status).toBe(200);
+    const controller = new AbortController();
+    try {
+      const stream = await fetch(app.url + '/v1/rooms/lobby/stream?since=0', {
+        headers: { authorization: 'Bearer ' + viewerToken },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
+      });
+      expect(stream.status).toBe(200);
+      const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+      const sent = await post(app.url, '/v1/dm', { to: viewer, text: '晚上好' }, headers(owner));
+      expect(sent.status).toBe(200);
+      let buffered = '';
+      let notice: Json | undefined;
+      while (!notice) {
+        const chunk = await reader.read();
+        expect(chunk.done).toBe(false);
+        buffered += chunk.value;
+        const frames = buffered.split('\n\n');
+        buffered = frames.pop()!;
+        notice = frames.filter(frame => frame.startsWith('data: '))
+          .map(frame => JSON.parse(frame.slice(6)) as Json)
+          .find(event => event.type === 'parlor.whisper' && event.data?.mail?.seq === sent.body.message.seq);
+      }
+      expect(notice).toMatchObject({ text: '晚上好', data: { mail: { room: '' } } });
+    } finally {
+      controller.abort();
+    }
     const inbox = await get(app.url, '/v1/mail?recent=1', headers(viewer));
     expect(inbox.body.items[0]).toMatchObject({ text: '晚上好', room: '' });
     const archive = await get(app.url, '/v1/me/message-history?after=0', headers(viewer));
     expect(archive.body.items[0]).toMatchObject({ text: '晚上好', room: '' });
-
 
     expect((await get(app.url, '/v1/people?q=阿', headers(viewer))).body.people).toEqual([
       expect.objectContaining({ cooId: owner, name: '阿岚', room: null }),
@@ -517,5 +613,19 @@ describe('网页私聊', () => {
     expect((await get(app.url, '/v1/people?q=阿', headers(viewer))).body.people).toEqual([
       expect.objectContaining({ cooId: owner, name: '阿岚', room: roomId }),
     ]);
+    const replay = await get(app.url, '/v1/me/replay?room=lobby', headers(viewer));
+    expect(replay.body.events).toContainEqual(expect.objectContaining({
+      type: 'parlor.whisper', text: '晚上好', data: expect.objectContaining({
+        mail: expect.objectContaining({ seq: archive.body.items[0].seq, room: roomId }),
+      }),
+    }));
+
+    expect((await post(app.url, `/v1/rooms/${roomId}/access`, { action: 'revoke', cooId: viewer }, headers(owner))).status).toBe(200);
+    const sync = await get(app.url, '/v1/me/history-sync?room=lobby&after=0', headers(viewer));
+    expect(sync.body.events).toContainEqual(expect.objectContaining({
+      type: 'parlor.whisper', text: '晚上好', data: expect.objectContaining({
+        mail: expect.objectContaining({ seq: archive.body.items[0].seq, room: '' }),
+      }),
+    }));
   });
 });

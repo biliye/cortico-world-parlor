@@ -3,7 +3,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { clockText, readable } from '../lib/text.ts';
 import {
-  abandonAttempt, acknowledge, archived, archiveNotice, attempt, choosePerson, close, draft, earlierLoading,
+  abandonAttempt, acknowledge, archived, archiveNotice, attempt, choosePerson, close, draft, earlierError, earlierLoading,
   error, hasEarlier, listError, listLoading, loadMessages, loadThreads, loading, messages, nextThreadPage,
   open, openThread, peer, people, pos, query, savePos, searchError, searching, sendError, sent,
   setConversation, setQuery, showArchived, submit, threads,
@@ -149,11 +149,13 @@ function markVisible(): void {
 
 async function earlier(): Promise<void> {
   const node = msgs.value;
-  const before = node?.scrollHeight ?? 0;
-  const scroll = node?.scrollTop ?? 0;
+  const anchor = node?.querySelector('.dm-msg');
+  const top = node && anchor ? anchor.getBoundingClientRect().top - node.getBoundingClientRect().top : 0;
   await loadMessages('earlier');
   await nextTick();
-  if (node && node === msgs.value) node.scrollTop = scroll + node.scrollHeight - before;
+  if (node && node === msgs.value && anchor && node.contains(anchor) && !earlierError.value) {
+    node.scrollTop += anchor.getBoundingClientRect().top - node.getBoundingClientRect().top - top;
+  }
   markVisible();
 }
 
@@ -278,8 +280,10 @@ onBeforeUnmount(() => {
           <template v-else>选一个人说话</template>
         </div>
         <div ref="msgs" class="dm-msgs" @scroll.passive="markVisible">
-          <button v-if="hasEarlier" class="btn ghost small dm-earlier" type="button"
-            :disabled="earlierLoading" @click="earlier">{{ earlierLoading ? '正在加载…' : '加载更早消息' }}</button>
+          <button v-if="hasEarlier" class="btn ghost small dm-earlier" type="button" :disabled="earlierLoading" @click="earlier">
+            {{ earlierLoading ? '正在加载…' : earlierError ? '重试加载更早消息' : '加载更早消息' }}
+          </button>
+          <p v-if="earlierError" class="chat-empty bad" role="alert">{{ earlierError }}</p>
           <p v-if="loading" class="chat-empty">正在取聊天…</p>
           <p v-else-if="error" class="chat-empty bad" role="alert">{{ error }}
             <button class="btn ghost small" type="button" @click="loadMessages('newer')">重试</button>

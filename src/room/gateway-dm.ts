@@ -1,4 +1,5 @@
 /** 网关私聊、短号解析与搜人服务（/v1/dm/* 与 /v1/people）。 */
+import { createHash } from 'node:crypto';
 import { touchActivity } from './activity.ts';
 import { withTransaction, type Db } from './db.ts';
 import type { DivinationDb } from './divination-db.ts';
@@ -7,7 +8,7 @@ import { likePrefix, parseHandleQuery } from './handles.ts';
 import { HttpError } from './http.ts';
 import { isCooId } from './ledger.ts';
 import { MailDb } from './mail-db.ts';
-import { hasRoomAccess, visibleDmRoom } from './room-access-db.ts';
+import { hasRoomAccess } from './room-access-db.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo, getRoom } from './room-seat-db.ts';
 import { lockRoomRow } from './storage/locks.ts';
@@ -123,16 +124,36 @@ export class GatewayDm {
     if (!text) throw new HttpError(400, '消息不能是空的');
     if (text.length > 2000) throw new HttpError(400, '一条最多 2000 字');
     const key = requestId ? `dm:${cooId}:${requestId}` : null;
-    const { letter, peer, expired, repeated } = await withTransaction(db, async () => {
-      // 和换厅串行，但允许对方的投信外键并发引用这个身份。
-      if (db.kind === 'postgres') await db.prepare('SELECT id FROM coos WHERE id = ? FOR NO KEY UPDATE').get(cooId);
+    const fingerprint = key ? createHash('sha256').update(JSON.stringify([to, raw])).digest('hex') : undefined;
+    const informalNotice = !interpretation && /【解[签卦]|解[签卦][ \t]*【/.test(raw)
+      ? '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」或「【解卦 编号】」原样放在解读开头。'
+      : undefined;
+    const { letter, peer, notice, repeated } = await withTransaction(db, async () => {
+      if (db.kind === 'postgres' && key) {
+        // 同一请求可能在收件昵称变更后重试，必须在解析收件身份前串行。
+        await db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get('parlor.dm-request:' + key);
+      }
       const mail = new MailDb(db, { now: this.ctx.now });
       const prior = key ? await mail.dmReceipt(key) : undefined;
+      if (prior) {
+        // 用原请求判断是否重试，不能让离席、改名或停用身份改变投递结果。
+        const matches = prior.dmRequest
+          ? prior.dmRequest.fingerprint === fingerprint
+          : prior.text === text && (prior.to === to || prior.to === (await this.dmPeer(to, cooId)).cooId);
+        if (!matches) throw new HttpError(409, '该私信编号已经用于其他消息');
+        const peer = await this.personInfo(prior.to, '', cooId);
+        return { letter: prior, peer, notice: prior.dmRequest ? prior.dmRequest.notice : informalNotice, repeated: true };
+      }
       const peer = await this.dmPeer(to, cooId);
       if (peer.cooId === cooId) throw new HttpError(400, '不能给自己发私聊');
-      if (prior) {
-        if (prior.to !== peer.cooId || prior.text !== text) throw new HttpError(409, '该私信编号已经用于其他消息');
-        return { letter: prior, peer, expired: false, repeated: true };
+      if (db.kind === 'postgres') {
+        // 与送礼用相同的数据库排序，提前拿到投信外键需要的收件人锁。发送者仍和换厅串行。
+        const identities = await db.prepare('SELECT id FROM coos WHERE id IN (?, ?) ORDER BY id')
+          .all<{ id: string }>(cooId, peer.cooId);
+        for (const { id } of identities) {
+          const mode = id === cooId ? 'NO KEY UPDATE' : 'KEY SHARE';
+          await db.prepare(`SELECT id FROM coos WHERE id = ? FOR ${mode}`).get(id);
+        }
       }
       const seat = await activeSeatForCoo(db, cooId);
       if (!seat) throw new HttpError(403, '你不在任何客厅里；先进一个客厅再发私聊');
@@ -144,22 +165,18 @@ export class GatewayDm {
       }
       this.ctx.checkDmRate(cooId);
       const expired = !!interpretation && await this.ctx.divination.interpret(cooId, peer.cooId, interpretation[1].toLowerCase(), text) === 'expired';
+      const notice = expired ? '这次问卦已过 24 小时解读期，正文已作为普通私信寄给家长。' : informalNotice;
       await touchActivity(db, seat.roomId, cooId, this.ctx.now());
       const letter = await mail.append({
         to: peer.cooId, fromCooId: cooId, room: seat.roomId, kind: 'whisper', fromName: seat.name, text,
         ...(key ? { key } : {}),
+        ...(fingerprint ? { dmRequest: { fingerprint, notice } } : {}),
       });
-      return { letter, peer, expired, repeated: false };
+      return { letter, peer, notice, repeated: false };
     });
     if (!repeated) {
       // 这里已经提交信箱。目标席位变化或实时推送失败不影响送达回执。
       void this.notify(cooId, peer.cooId, letter).catch(() => {});
-    }
-    let notice: string | undefined;
-    if (expired) {
-      notice = '这次问卦已过 24 小时解读期，正文已作为普通私信寄给家长。';
-    } else if (!interpretation && /【解[签卦]|解[签卦][ \t]*【/.test(raw)) {
-      notice = '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」或「【解卦 编号】」原样放在解读开头。';
     }
     return {
       message: { seq: letter.seq, ts: letter.ts, text: letter.text, fromName: letter.fromName, fromMe: true },
@@ -171,9 +188,8 @@ export class GatewayDm {
   private async notify(from: string, to: string, letter: { seq: number; ts: number; room: string; fromName: string; text: string }) {
     const target = await activeSeatForCoo(this.ctx.db, to);
     if (!target) return;
-    const room = await visibleDmRoom(this.ctx.db, letter.room, to);
     await (await this.ctx.host(target.roomId)).whisperNotice(from, letter.fromName, target, letter.text, {
-      seq: letter.seq, ts: letter.ts, room,
+      seq: letter.seq, ts: letter.ts, room: letter.room,
     });
   }
 

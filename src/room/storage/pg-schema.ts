@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 29;
+export const PG_SCHEMA_VERSION = 30;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -695,5 +695,8 @@ CREATE TABLE IF NOT EXISTS dm_conversations (
 );
 CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
   WHERE status = 'active';
+  ` },
+  { version: 30, name: 'dm-request-receipts', sql: `
+    ALTER TABLE mail ADD COLUMN IF NOT EXISTS dm_request_json JSONB;
   ` },
 ];
