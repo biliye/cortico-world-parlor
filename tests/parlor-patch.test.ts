@@ -7,7 +7,7 @@ vi.mock('../web-src/api/client.ts', () => ({
   beginGlobalEntry: vi.fn(), finishGlobalEntry: vi.fn(), parentPlay: vi.fn(),
 }));
 vi.mock('../web-src/stores/chat.ts', () => ({ noteChatEvent: vi.fn(), resetChatState: vi.fn() }));
-vi.mock('../web-src/stores/dm.ts', () => ({ noteWhisper: vi.fn(), resetDmState: vi.fn() }));
+vi.mock('../web-src/stores/dm.ts', () => ({ noteWhisper: vi.fn(), open: { value: false } }));
 vi.mock('../web-src/stores/ui.ts', () => ({ showToast: mocks.toast }));
 vi.mock('../web-src/stores/session.ts', async () => {
   const { ref } = await import('vue');

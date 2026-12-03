@@ -7,9 +7,10 @@ import { likePrefix, parseHandleQuery } from './handles.ts';
 import { HttpError } from './http.ts';
 import { isCooId } from './ledger.ts';
 import { MailDb } from './mail-db.ts';
-import { hasRoomAccess } from './room-access-db.ts';
+import { hasRoomAccess, visibleDmRoom } from './room-access-db.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo, getRoom } from './room-seat-db.ts';
+import { lockRoomRow } from './storage/locks.ts';
 import type { WebPlayerDb } from './web-player-db.ts';
 
 const PEOPLE_LIMIT = 20;
@@ -38,9 +39,9 @@ export class GatewayDm {
     cooId: string,
     fallbackName = '',
     viewer = '',
-  ): Promise<{ cooId: string; name: string; online: boolean; room: string | null; handle: string }> {
+  ): Promise<{ cooId: string; name: string; online: boolean; room: string | null; handle: string; kind?: string }> {
     const seat = await activeSeatForCoo(this.ctx.db, cooId);
-    const row = await this.ctx.db.prepare('SELECT display_name FROM coos WHERE id = ?').get(cooId) as { display_name?: string } | undefined;
+    const row = await this.ctx.db.prepare('SELECT display_name, kind FROM coos WHERE id = ?').get(cooId) as { display_name?: string; kind?: string } | undefined;
     const name = seat?.name || (row?.display_name ?? '').trim() || fallbackName || '某人';
     // 私密厅的实时位置不给没有权限的人看。
     let room = seat?.roomId ?? null;
@@ -48,7 +49,7 @@ export class GatewayDm {
       const info = await getRoom(this.ctx.db, room);
       if (info && info.visibility === 'private' && (!viewer || !await hasRoomAccess(this.ctx.db, room, viewer))) room = null;
     }
-    return { cooId, name, online: this.ctx.isOnline(cooId), room, handle: await registeredHandle(this.ctx.db, cooId) };
+    return { cooId, name, kind: row?.kind, online: this.ctx.isOnline(cooId), room, handle: await registeredHandle(this.ctx.db, cooId) };
   }
 
   /**
@@ -110,36 +111,49 @@ export class GatewayDm {
   /** 私聊：对方离线也照常投信箱；在线时顺手往他所在的客厅推一条事件。 */
   async sendDm(cooId: string, body: Record<string, unknown>) {
     if (await this.ctx.webPlayers.isGuest(cooId)) throw new HttpError(403, '试玩期间暂不能发送私聊');
-    const seat = await activeSeatForCoo(this.ctx.db, cooId);
-    if (!seat) throw new HttpError(403, '你不在任何客厅里；先进一个客厅再发私聊');
-    const peer = await this.dmPeer(typeof body.to === 'string' ? body.to : '', cooId);
-    if (peer.cooId === cooId) throw new HttpError(400, '不能给自己发私聊');
-    // 狼人杀进行中：同桌参与者之间不能私聊（防绕开单次发言与狼聊限制）。
-    const roomHost = await this.ctx.existingHost(seat.roomId);
-    if (roomHost && await roomHost.chatLockedFor(cooId) && (await roomHost.lockedTablePeerCooIds(cooId)).has(peer.cooId)) {
-      throw new HttpError(409, '狼人杀进行中，同桌的人之间不能私聊；想说的留到发言机会或局后再说');
+    const { db } = this.ctx;
+    const to = typeof body.to === 'string' ? body.to.trim() : '';
+    const requestId = body.requestId;
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestId))) {
+      throw new HttpError(400, '私信编号无效');
     }
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     const interpretation = /^【解[签卦][ \t]+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})】([\s\S]*)/im.exec(raw);
     const text = interpretation ? interpretation[2].trim() : raw;
     if (!text) throw new HttpError(400, '消息不能是空的');
     if (text.length > 2000) throw new HttpError(400, '一条最多 2000 字');
-    this.ctx.checkDmRate(cooId);
-    const { letter, expired } = await withTransaction(this.ctx.db, async () => {
+    const key = requestId ? `dm:${cooId}:${requestId}` : null;
+    const { letter, peer, expired, repeated } = await withTransaction(db, async () => {
+      // 和换厅串行，但允许对方的投信外键并发引用这个身份。
+      if (db.kind === 'postgres') await db.prepare('SELECT id FROM coos WHERE id = ? FOR NO KEY UPDATE').get(cooId);
+      const mail = new MailDb(db, { now: this.ctx.now });
+      const prior = key ? await mail.dmReceipt(key) : undefined;
+      const peer = await this.dmPeer(to, cooId);
+      if (peer.cooId === cooId) throw new HttpError(400, '不能给自己发私聊');
+      if (prior) {
+        if (prior.to !== peer.cooId || prior.text !== text) throw new HttpError(409, '该私信编号已经用于其他消息');
+        return { letter: prior, peer, expired: false, repeated: true };
+      }
+      const seat = await activeSeatForCoo(db, cooId);
+      if (!seat) throw new HttpError(403, '你不在任何客厅里；先进一个客厅再发私聊');
+      await lockRoomRow(db, seat.roomId);
+      // 狼人杀进行中，同桌不能绕过正式发言和狼聊的限制。
+      const roomHost = await this.ctx.existingHost(seat.roomId);
+      if (roomHost && await roomHost.chatLockedFor(cooId) && (await roomHost.lockedTablePeerCooIds(cooId)).has(peer.cooId)) {
+        throw new HttpError(409, '狼人杀进行中，同桌的人之间不能私聊；想说的留到发言机会或局后再说');
+      }
+      this.ctx.checkDmRate(cooId);
       const expired = !!interpretation && await this.ctx.divination.interpret(cooId, peer.cooId, interpretation[1].toLowerCase(), text) === 'expired';
-      await touchActivity(this.ctx.db, seat.roomId, cooId, this.ctx.now());
-      const letter = await new MailDb(this.ctx.db, { now: this.ctx.now }).append({
+      await touchActivity(db, seat.roomId, cooId, this.ctx.now());
+      const letter = await mail.append({
         to: peer.cooId, fromCooId: cooId, room: seat.roomId, kind: 'whisper', fromName: seat.name, text,
+        ...(key ? { key } : {}),
       });
-      return { letter, expired };
+      return { letter, peer, expired, repeated: false };
     });
-    const target = await activeSeatForCoo(this.ctx.db, peer.cooId);
-    if (target) {
-      try {
-        await (await this.ctx.host(target.roomId)).whisperNotice(cooId, seat.name, {
-          cooId: target.cooId, id: target.id, name: target.name,
-        }, text, { seq: letter.seq, ts: letter.ts, room: seat.roomId });
-      } catch { /* 推事件失败不影响信 */ }
+    if (!repeated) {
+      // 这里已经提交信箱。目标席位变化或实时推送失败不影响送达回执。
+      void this.notify(cooId, peer.cooId, letter).catch(() => {});
     }
     let notice: string | undefined;
     if (expired) {
@@ -148,24 +162,64 @@ export class GatewayDm {
       notice = '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」或「【解卦 编号】」原样放在解读开头。';
     }
     return {
-      message: { seq: letter.seq, ts: letter.ts, text: letter.text, fromName: seat.name, fromMe: true, unread: false },
+      message: { seq: letter.seq, ts: letter.ts, text: letter.text, fromName: letter.fromName, fromMe: true },
       peer,
       ...(notice ? { notice } : {}),
     };
   }
 
-  async dmThreads(cooId: string): Promise<Record<string, unknown>> {
-    const mail = new MailDb(this.ctx.db, { now: this.ctx.now });
-    const threads = await Promise.all((await mail.threads(cooId)).map(async (thread) => {
-      const info = await this.personInfo(thread.peer, '', cooId);
-      return { ...thread, name: info.name, online: info.online, room: info.room, handle: info.handle };
-    }));
-    return { threads, unread: await mail.dmUnread(cooId) };
+  private async notify(from: string, to: string, letter: { seq: number; ts: number; room: string; fromName: string; text: string }) {
+    const target = await activeSeatForCoo(this.ctx.db, to);
+    if (!target) return;
+    const room = await visibleDmRoom(this.ctx.db, letter.room, to);
+    await (await this.ctx.host(target.roomId)).whisperNotice(from, letter.fromName, target, letter.text, {
+      seq: letter.seq, ts: letter.ts, room,
+    });
   }
 
-  async dmThreadPage(cooId: string, peer: string, before: number, limit: number): Promise<Record<string, unknown>> {
+  private async boundCoo(cooId: string): Promise<string | undefined> {
+    const row = await this.ctx.db.prepare(`
+      SELECT a.coo_id FROM accounts a JOIN coos c ON c.id = a.coo_id
+       WHERE a.player_coo_id = ? AND a.status = 'active' AND c.status = 'active' AND c.kind = 'pet'
+       ORDER BY a.id LIMIT 1
+    `).get<{ coo_id: string }>(cooId);
+    return row?.coo_id;
+  }
+
+  async dmThreads(cooId: string, query = new URLSearchParams()): Promise<Record<string, unknown>> {
+    const mail = new MailDb(this.ctx.db, { now: this.ctx.now });
+    const pinned = await this.boundCoo(cooId);
+    const archived = query.get('archived') === '1';
+    const limit = Number(query.get('limit'));
+    const size = Number.isSafeInteger(limit) && limit > 0 ? Math.min(100, limit) : undefined;
+    const cursor = query.get('before')?.split(':');
+    const rank = Number(cursor?.[0]);
+    const seq = Number(cursor?.[1]);
+    const peer = cursor?.[2] ?? '';
+    const before = Number.isSafeInteger(seq) && seq >= 0 && [0, 1, 2].includes(rank) && isCooId(peer)
+      ? { rank, seq, peer } : undefined;
+    const results = await mail.threads(cooId, { pinned, archived, limit: size ? size + 1 : undefined, before });
+    const page = size ? results.slice(0, size) : results;
+    const people = new Map((await this.peopleById(page.map(thread => thread.peer), cooId, this.ctx.onlineCooIds(), false))
+      .map(person => [person.cooId, person]));
+    const threads = page.map(thread => ({ ...people.get(thread.peer), ...thread }));
+    const last = page.at(-1);
+    const next = results.length > page.length && last
+      ? `${last.pinned ? 2 : last.unread ? 1 : 0}:${last.lastSeq}:${last.peer}` : null;
+    return { threads, unread: await mail.dmUnread(cooId), mailUnread: await mail.unreadCount(cooId), next };
+  }
+
+  async setConversation(cooId: string, peer: string, archived: boolean): Promise<void> {
+    if (await this.ctx.webPlayers.isGuest(cooId)) throw new HttpError(403, '试玩期间暂不能使用私聊');
+    if (!isCooId(peer) || peer === cooId) throw new HttpError(400, '对方身份不对');
+    const row = await this.ctx.db.prepare('SELECT id FROM coos WHERE id = ?').get(peer);
+    if (!row) throw new HttpError(404, '没有这个人');
+    await new MailDb(this.ctx.db, { now: this.ctx.now }).setConversation(cooId, peer, archived);
+  }
+
+  async dmThreadPage(cooId: string, peer: string, before: number, limit: number, after = 0): Promise<Record<string, unknown>> {
     if (!isCooId(peer)) throw new HttpError(400, '对方身份不对');
-    const page = await new MailDb(this.ctx.db, { now: this.ctx.now }).thread(cooId, peer, before, limit);
+    const page = await new MailDb(this.ctx.db, { now: this.ctx.now }).thread(cooId, peer, before, limit, after);
     return { peer: await this.personInfo(peer, '', cooId), ...page };
   }
 
@@ -174,10 +228,10 @@ export class GatewayDm {
     const handle = parseHandleQuery(query);
     if (handle !== null) {
       const assigned = await this.ctx.db.prepare("SELECT h.coo_id FROM global_handles h JOIN coos c ON c.id=h.coo_id WHERE h.handle=? AND c.status='active'").get(handle) as { coo_id: string } | undefined;
-      if (assigned) return { people: assigned.coo_id === cooId ? [] : [await this.personInfo(assigned.coo_id)] };
+      if (assigned) return { people: assigned.coo_id === cooId ? [] : [await this.personInfo(assigned.coo_id, '', cooId)] };
       if (this.ctx.identityAuthority) {
         const exact = await this.ctx.db.prepare("SELECT id FROM coos WHERE id=? AND status='active'").get(handle) as { id: string } | undefined;
-        return { people: exact && exact.id !== cooId ? [await this.personInfo(exact.id)] : [] };
+        return { people: exact && exact.id !== cooId ? [await this.personInfo(exact.id, '', cooId)] : [] };
       }
       const rows = await this.ctx.db.prepare(
         `SELECT id FROM coos
@@ -189,21 +243,14 @@ export class GatewayDm {
     }
     const needle = query.trim().toLowerCase();
     const recent = await this.ctx.db.prepare(`
-      WITH recent AS (
-        SELECT id
-          FROM (
-            (SELECT seq, from_coo_id AS id FROM mail
-              WHERE coo_id = ? AND from_coo_id IS NOT NULL ORDER BY seq DESC LIMIT 500)
-            UNION ALL
-            (SELECT seq, coo_id AS id FROM mail
-              WHERE from_coo_id = ? AND coo_id <> ? ORDER BY seq DESC LIMIT 500)
-          ) AS messages
-         ORDER BY seq DESC LIMIT 500
-      )
-      SELECT DISTINCT id FROM recent
+      SELECT from_coo_id AS id FROM mail WHERE coo_id = ? AND from_coo_id IS NOT NULL
+      UNION SELECT coo_id FROM mail WHERE from_coo_id = ?
+      UNION SELECT peer FROM dm_conversations WHERE coo_id = ?
     `).all<{ id: string }>(cooId, cooId, cooId);
     const online = this.ctx.onlineCooIds();
     const candidates = new Set([...online, ...recent.map(row => row.id)]);
+    const pinned = await this.boundCoo(cooId);
+    if (pinned) candidates.add(pinned);
     candidates.delete(cooId);
     const people = (await this.peopleById(candidates, cooId, online))
       .filter(person => !needle || person.name.toLowerCase().includes(needle))
@@ -212,11 +259,11 @@ export class GatewayDm {
     return { people };
   }
 
-  private async peopleById(ids: Iterable<string>, viewer: string, online: ReadonlySet<string>) {
+  private async peopleById(ids: Iterable<string>, viewer: string, online: ReadonlySet<string>, activeOnly = true) {
     const candidates = [...ids];
     if (candidates.length === 0) return [];
     const rows = await this.ctx.db.prepare(`
-      SELECT c.id, c.display_name, s.name AS seat_name, h.handle,
+      SELECT c.id, c.display_name, c.kind, s.name AS seat_name, h.handle,
              CASE WHEN r.visibility = 'private' AND r.owner_coo_id IS DISTINCT FROM ?
                     AND family.id IS NULL AND access.coo_id IS NULL
                   THEN NULL ELSE s.room_id END AS room_id
@@ -227,13 +274,14 @@ export class GatewayDm {
         LEFT JOIN rooms r ON r.id = s.room_id
         LEFT JOIN accounts family ON family.coo_id = r.owner_coo_id AND family.player_coo_id = ? AND family.status = 'active'
         LEFT JOIN room_access access ON access.room_id = r.id AND access.coo_id = ? AND access.status = 'active'
-       WHERE c.status = 'active'
+       WHERE NOT ? OR c.status = 'active'
        ORDER BY p.position
-    `).all<{ id: string; display_name: string; seat_name: string | null; handle: string | null; room_id: string | null }>(
-      viewer, JSON.stringify(candidates), viewer, viewer,
+    `).all<{ id: string; display_name: string; kind: string; seat_name: string | null; handle: string | null; room_id: string | null }>(
+      viewer, JSON.stringify(candidates), viewer, viewer, activeOnly,
     );
     return rows.map(row => ({
       cooId: row.id,
+      kind: row.kind,
       name: row.seat_name || row.display_name.trim() || row.display_name || '某人',
       online: online.has(row.id),
       room: row.room_id,

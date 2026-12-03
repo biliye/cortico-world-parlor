@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { migrate, withTransaction, type Db } from './db.ts';
 import { registeredHandle } from './global-identity.ts';
+import { visibleDmRoom } from './room-access-db.ts';
 import type { MailItem, MailKind, MailPage, MailReadResult, MailView, ParentMailView } from './mail.ts';
 
 /** 投递一封新信时需要的字段；id/seq/ts/read 由 store 填。 */
@@ -26,6 +27,7 @@ export interface DmThreadSummary {
   lastText: string;
   lastFromMe: boolean;
   unread: number;
+  pinned: boolean;
 }
 
 export interface DmThreadMessage {
@@ -34,7 +36,7 @@ export interface DmThreadMessage {
   text: string;
   fromName: string;
   fromMe: boolean;
-  unread: boolean;
+  unread?: boolean;
 }
 
 export interface MailDbOptions {
@@ -92,6 +94,27 @@ const toView = async (db: Db, row: Record<string, unknown>): Promise<MailView> =
   ...(typeof row.invitation_id === 'string' ? { invitationId: row.invitation_id } : {}),
   read: Boolean(row.read_flag),
 });
+
+class MailRoomView {
+  private readonly rooms = new Map<string, Promise<string>>();
+  constructor(private readonly db: Db, private readonly viewer: string) {}
+
+  room(kind: unknown, room: string): Promise<string> {
+    if (kind !== 'whisper') return Promise.resolve(room);
+    let result = this.rooms.get(room);
+    if (!result) {
+      result = visibleDmRoom(this.db, room, this.viewer);
+      this.rooms.set(room, result);
+    }
+    return result;
+  }
+
+  async item(row: Record<string, unknown>): Promise<MailView> {
+    const item = await toView(this.db, row);
+    if (item.fromCooId !== this.viewer) item.room = await this.room(item.kind, item.room);
+    return item;
+  }
+}
 
 interface LegacyMailItem extends MailInput {
   id: string;
@@ -212,14 +235,18 @@ export class MailDb {
   /** 每个客厅各多少未读；没有未读的客厅不出现。 */
   async unreadByRoom(cooId: string): Promise<Record<string, number>> {
     const rows = await this.db.prepare(
-      `SELECT room_id, COUNT(*) AS n
+      `SELECT room_id, kind, COUNT(*) AS n
          FROM mail
         WHERE coo_id = ? AND read_at IS NULL
-        GROUP BY room_id
+        GROUP BY room_id, kind
         ORDER BY room_id`,
     ).all(cooId);
     const counts: Record<string, number> = {};
-    for (const row of rows) counts[String(row.room_id)] = Number(row.n);
+    const view = new MailRoomView(this.db, cooId);
+    for (const row of rows) {
+      const room = await view.room(row.kind, String(row.room_id));
+      if (room) counts[room] = (counts[room] ?? 0) + Number(row.n);
+    }
     return counts;
   }
 
@@ -244,7 +271,8 @@ export class MailDb {
       const unreadNow = await this.countUnread(cooId, room);
       const items: MailView[] = [];
       // 短号查询沿用当前事务的 PG 连接，逐封查询以免在同一连接上并发执行。
-      for (const row of rows) items.push(await toView(this.db, row));
+      const view = new MailRoomView(this.db, cooId);
+      for (const row of rows) items.push(await view.item(row));
       return {
         unread: unreadNow + changed,
         remaining: markRead ? unreadNow : Math.max(0, unreadNow - rows.length),
@@ -301,7 +329,8 @@ export class MailDb {
       : await this.db.prepare(
         `SELECT ${VIEW_COLUMNS} FROM mail WHERE coo_id = ? AND room_id = ? ORDER BY seq DESC LIMIT ?`,
       ).all(cooId, room, size);
-    return await Promise.all(rows.map((row) => toView(this.db, row)));
+    const view = new MailRoomView(this.db, cooId);
+    return Promise.all(rows.map(row => view.item(row)));
   }
 
   /** 家长可看孩子的来信及发出的私聊；跨厅、离席后仍可看，不标记已读。 */
@@ -315,8 +344,9 @@ export class MailDb {
          ${after !== undefined ? 'AND seq > ?' : ''}
        ORDER BY seq ${after !== undefined ? 'ASC' : 'DESC'} LIMIT ?`,
     ).all(cooId, cooId, ...(after !== undefined ? [after] : []), size);
+    const roomView = new MailRoomView(this.db, cooId);
     return Promise.all(rows.map(async (row) => {
-      const { read, ...view } = await toView(this.db, row);
+      const { read, ...view } = await roomView.item(row);
       const fromMe = row.from_coo_id === cooId;
       return {
         ...view,
@@ -329,43 +359,61 @@ export class MailDb {
     }));
   }
 
-  /** 私聊会话摘要：每个对方一条，按最后一条排序。只算带 from_coo_id 的信。 */
-  async threads(cooId: string): Promise<DmThreadSummary[]> {
-    const rows = (await this.db.prepare(
-      `SELECT seq, ts, coo_id, from_coo_id, text
-         FROM mail
-        WHERE from_coo_id IS NOT NULL AND (coo_id = ? OR from_coo_id = ?)
-        ORDER BY seq DESC LIMIT 500`,
-    ).all(cooId, cooId)) as Record<string, unknown>[];
-    const last = new Map<string, DmThreadSummary>();
-    for (const row of rows) {
-      const mine = String(row.coo_id) === cooId;
-      const peer = mine ? String(row.from_coo_id) : String(row.coo_id);
-      if (last.has(peer)) continue;
-      last.set(peer, {
-        peer,
-        lastSeq: Number(row.seq),
-        lastTs: Number(row.ts),
-        lastText: String(row.text),
-        lastFromMe: !mine,
-        unread: 0,
-      });
-    }
-    const unreadRows = (await this.db.prepare(
-      `SELECT from_coo_id AS peer, COUNT(*) AS n
-         FROM mail
-        WHERE coo_id = ? AND from_coo_id IS NOT NULL AND read_at IS NULL
-        GROUP BY from_coo_id`,
-    ).all(cooId)) as { peer: string; n: number }[];
-    for (const row of unreadRows) {
-      const item = last.get(row.peer);
-      if (item) item.unread = Number(row.n);
-    }
-    return [...last.values()].sort((a, b) => b.lastSeq - a.lastSeq);
+  /** 获取原始发送回执，仅用于已经认证的发件人重试。 */
+  async dmReceipt(key: string): Promise<(MailView & { to: string }) | undefined> {
+    const row = await this.db.prepare(`SELECT ${VIEW_COLUMNS}, coo_id FROM mail WHERE key = ?`).get(key);
+    return row ? { ...await toView(this.db, row), to: String(row.coo_id) } : undefined;
+  }
+
+  /** 归档记录收件游标；新的来信超过这个游标时，会话自动重新出现。 */
+  async setConversation(cooId: string, peer: string, archived: boolean): Promise<void> {
+    await this.db.prepare(`
+      INSERT INTO dm_conversations(coo_id, peer, archived_after)
+      VALUES (?, ?, CASE WHEN ? THEN COALESCE((
+        SELECT MAX(seq) FROM mail WHERE coo_id = ? AND from_coo_id = ?
+      ), 0) ELSE NULL END)
+      ON CONFLICT (coo_id, peer) DO UPDATE SET archived_after = excluded.archived_after
+    `).run(cooId, peer, archived, cooId, peer);
+  }
+
+  /** 按联系人汇总，不用最近若干条消息来猜会话是否存在。 */
+  async threads(cooId: string, options: {
+    pinned?: string; archived?: boolean; limit?: number; before?: { seq: number; peer: string; rank: number };
+  } = {}): Promise<DmThreadSummary[]> {
+    const pinned = options.pinned ?? '';
+    const before = options.before ?? { seq: 0, peer: '', rank: 3 };
+    const rows = await this.db.prepare(`
+      WITH interaction AS (
+        SELECT from_coo_id AS peer, seq, seq AS incoming, CASE WHEN read_at IS NULL THEN 1 ELSE 0 END AS unread
+          FROM mail WHERE coo_id = ? AND from_coo_id IS NOT NULL
+        UNION ALL
+        SELECT coo_id, seq, NULL, 0 FROM mail WHERE from_coo_id = ? AND coo_id <> ?
+        UNION ALL
+        SELECT peer, 0, NULL, 0 FROM dm_conversations WHERE coo_id = ?
+        UNION ALL
+        SELECT CAST(? AS TEXT), 0, NULL, 0 WHERE CAST(? AS TEXT) <> ''
+      ), summaries AS (
+        SELECT peer, MAX(seq) AS last_seq, COALESCE(MAX(incoming), 0) AS last_incoming, SUM(unread) AS unread
+          FROM interaction GROUP BY peer
+      ), visible AS (
+        SELECT s.*, CASE WHEN s.peer = ? THEN 2 WHEN s.unread > 0 THEN 1 ELSE 0 END AS rank
+          FROM summaries s LEFT JOIN dm_conversations d ON d.coo_id = ? AND d.peer = s.peer
+         WHERE (d.archived_after IS NOT NULL AND s.last_incoming <= d.archived_after) = ?
+      )
+      SELECT v.*, m.ts, m.text, m.from_coo_id FROM visible v LEFT JOIN mail m ON m.seq = v.last_seq
+       WHERE (v.rank, v.last_seq, v.peer) < (?, CAST(? AS BIGINT), ?)
+       ORDER BY v.rank DESC, v.last_seq DESC, v.peer DESC LIMIT ?
+    `).all(cooId, cooId, cooId, cooId, pinned, pinned, pinned, cooId, options.archived === true,
+      before.rank, before.seq, before.peer, options.limit ?? 2147483647);
+    return rows.map(row => ({
+      peer: String(row.peer), lastSeq: Number(row.last_seq), lastTs: Number(row.ts ?? 0),
+      lastText: String(row.text ?? ''), lastFromMe: row.from_coo_id === cooId,
+      unread: Number(row.unread), pinned: row.peer === pinned,
+    }));
   }
 
   /** 和某一个人的私聊历史；before=0 表示最新一页。 */
-  async thread(cooId: string, peer: string, before = 0, limit = 50): Promise<{ messages: DmThreadMessage[]; hasMore: boolean }> {
+  async thread(cooId: string, peer: string, before = 0, limit = 50, after = 0): Promise<{ messages: DmThreadMessage[]; hasMore: boolean }> {
     const size = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
     const cursor = Number.isFinite(before) ? Math.max(0, Math.trunc(before)) : 0;
     const rows = (await this.db.prepare(
@@ -373,11 +421,12 @@ export class MailDb {
          FROM mail
         WHERE from_coo_id IS NOT NULL
           AND ((coo_id = ? AND from_coo_id = ?) OR (coo_id = ? AND from_coo_id = ?))
-          AND (? = 0 OR seq < ?)
-        ORDER BY seq DESC LIMIT ?`,
-    ).all(cooId, cooId, peer, peer, cooId, cursor, cursor, size + 1)) as Record<string, unknown>[];
+          AND (CAST(? AS BIGINT) = 0 OR seq < ?) AND seq > ?
+        ORDER BY seq ${after ? 'ASC' : 'DESC'} LIMIT ?`,
+    ).all(cooId, cooId, peer, peer, cooId, cursor, cursor, after, size + 1)) as Record<string, unknown>[];
     const hasMore = rows.length > size;
-    const page = rows.slice(0, size).reverse();
+    const page = rows.slice(0, size);
+    if (!after) page.reverse();
     return {
       hasMore,
       messages: page.map((row) => ({
@@ -386,16 +435,18 @@ export class MailDb {
         text: String(row.text),
         fromName: String(row.from_name),
         fromMe: Boolean(row.out_flag),
-        unread: Boolean(row.unread),
+        ...(row.out_flag ? {} : { unread: Boolean(row.unread) }),
       })),
     };
   }
 
-  /** 把和某个人的来信全部标成已读；返回这次标了几封。 */
-  async markThreadRead(cooId: string, peer: string): Promise<number> {
+  /** 网页只确认实际看到的消息；老客户端省略序号时仍可标整段对话。 */
+  async markThreadRead(cooId: string, peer: string, seqs?: number[]): Promise<number> {
+    if (seqs?.length === 0) return 0;
+    const filter = seqs ? ` AND seq IN (${seqs.map(() => '?').join(', ')})` : '';
     const result = await this.db.prepare(
-      'UPDATE mail SET read_at = ? WHERE coo_id = ? AND from_coo_id = ? AND read_at IS NULL',
-    ).run(this.now(), cooId, peer);
+      'UPDATE mail SET read_at = ? WHERE coo_id = ? AND from_coo_id = ? AND read_at IS NULL' + filter,
+    ).run(this.now(), cooId, peer, ...(seqs ?? []));
     return Number(result.changes);
   }
 
@@ -422,10 +473,11 @@ export class MailDb {
     const unread = await this.countUnreadAfter(cooId, room, cursor);
     const last = rows.length > 0 ? Number(rows[rows.length - 1].seq) : cursor;
     const remaining = Math.max(0, unread - rows.length);
+    const view = new MailRoomView(this.db, cooId);
     return {
       unread,
       remaining,
-      items: await Promise.all(rows.map((row) => toView(this.db, row))),
+      items: await Promise.all(rows.map(row => view.item(row))),
       marked: false,
       unreadByRoom: await this.unreadByRoom(cooId),
       nextAfter: remaining > 0 ? last : null,

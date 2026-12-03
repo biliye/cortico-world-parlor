@@ -322,6 +322,75 @@ describe('网页私聊', () => {
     expect(limited).toBeGreaterThan(0);
   });
 
+  it('已绑定 Coo 离线且没有聊天时也给家长显示一个会话', async () => {
+    const app = await start();
+    const child = 'coo-dmchild001';
+    const joined = await post(app.url, '/v1/join', { name: '家里的 Coo' }, headers(child));
+    expect(joined.status).toBe(200);
+    const parent = await post(app.url, '/v1/parent/play', { key: joined.body.ownerKey, room: 'lobby' });
+    expect(parent.status, JSON.stringify(parent.body)).toBe(200);
+    const auth = { authorization: 'Bearer ' + parent.body.token };
+    const threads = await get(app.url, '/v1/dm/threads?limit=50', auth);
+    expect(threads.body.threads).toEqual([expect.objectContaining({
+      peer: child, pinned: true, online: false, lastSeq: 0, unread: 0,
+    })]);
+    const search = await get(app.url, '/v1/people?q=' + encodeURIComponent('家里的'), auth);
+    expect(search.body.people).toEqual([expect.objectContaining({ cooId: child })]);
+    expect((await post(app.url, '/v1/dm/conversation', { peer: child, archived: true }, auth)).status).toBe(200);
+    expect((await get(app.url, '/v1/dm/threads', auth)).body.threads).toEqual([]);
+    expect((await get(app.url, '/v1/dm/threads?archived=1', auth)).body.threads)
+      .toEqual([expect.objectContaining({ peer: child })]);
+    expect((await post(app.url, '/v1/dm/conversation', { peer: child, archived: false }, auth)).status).toBe(200);
+    expect((await get(app.url, '/v1/dm/threads', auth)).body.threads).toHaveLength(1);
+  });
+
+  it('个人归档保留历史和未读、新信恢复会话，重复发送只投一次', async () => {
+    const app = await start();
+    const sender = 'coo-dmsender01';
+    const recipient = 'coo-dmreader01';
+    const contact = 'coo-dmadded001';
+    await joinRoom(app, sender, '阿岚');
+    await joinRoom(app, recipient, '小满');
+    await joinRoom(app, contact, '小朔');
+    const add = (peer: string, archived: boolean) =>
+      post(app.url, '/v1/dm/conversation', { peer, archived }, headers(recipient));
+    expect((await add(contact, false)).status).toBe(200);
+    expect((await get(app.url, '/v1/dm/threads', headers(recipient))).body.threads)
+      .toEqual([expect.objectContaining({ peer: contact, lastSeq: 0 })]);
+    expect((await get(app.url, '/v1/dm/threads', headers(contact))).body.threads).toEqual([]);
+
+    const send = (requestId: string, text: string) =>
+      post(app.url, '/v1/dm', { to: recipient, text, requestId }, headers(sender));
+    const pair = await Promise.all([send('request-0001', '第一封'), send('request-0001', '第一封')]);
+    expect(pair.map(item => item.status)).toEqual([200, 200]);
+    const first = pair[0].body.message.seq;
+    expect(pair[1].body.message.seq).toBe(first);
+    expect((await send('request-0001', '另一个正文')).status).toBe(409);
+
+    expect((await add(sender, true)).status).toBe(200);
+    const active = await get(app.url, '/v1/dm/threads', headers(recipient));
+    expect(active.body.unread).toBe(1);
+    expect(active.body.threads.map((item: Json) => item.peer)).toEqual([contact]);
+    const archived = await get(app.url, '/v1/dm/threads?archived=1', headers(recipient));
+    expect(archived.body.threads).toEqual([expect.objectContaining({ peer: sender, unread: 1 })]);
+    const second = await send('request-0002', '第二封');
+    expect(second.status).toBe(200);
+    const read = await post(app.url, '/v1/dm/read', { peer: sender, seqs: [first] }, headers(recipient));
+    expect(read.body).toMatchObject({ changed: 1, unread: 1, mailUnread: 1 });
+    const reopened = await get(app.url, '/v1/dm/threads?limit=1', headers(recipient));
+    expect(reopened.body.threads).toEqual([expect.objectContaining({ peer: sender, unread: 1 })]);
+    const more = await get(app.url, '/v1/dm/threads?limit=1&before=' + reopened.body.next, headers(recipient));
+    expect(more.body.threads).toEqual([expect.objectContaining({ peer: contact })]);
+
+    const newer = await get(app.url, '/v1/dm?peer=' + sender + '&after=' + first, headers(recipient));
+    expect(newer.body.messages).toEqual([expect.objectContaining({ text: '第二封', unread: true })]);
+    const earlier = await get(app.url, '/v1/dm?peer=' + sender + '&before=' + second.body.message.seq, headers(recipient));
+    expect(earlier.body.messages).toEqual([expect.objectContaining({ text: '第一封', unread: false })]);
+    const outgoing = await get(app.url, '/v1/dm?peer=' + recipient, headers(sender));
+    expect(outgoing.body.messages).toHaveLength(2);
+    expect(outgoing.body.messages.every((item: Json) => !('unread' in item))).toBe(true);
+  });
+
   it('搜人按观看者的房间授权显示私密厅位置', async () => {
     const app = await start();
     const viewer = 'coo-roomsearch01';
@@ -333,6 +402,11 @@ describe('网页私聊', () => {
     const joined = await post(app.url, `/v1/rooms/${roomId}/join`, { name: '阿岚' }, headers(owner));
     expect(joined.status).toBe(200);
     expect((await post(app.url, '/v1/dm', { to: viewer, text: '晚上好' }, headers(owner))).status).toBe(200);
+    const inbox = await get(app.url, '/v1/mail?recent=1', headers(viewer));
+    expect(inbox.body.items[0]).toMatchObject({ text: '晚上好', room: '' });
+    const archive = await get(app.url, '/v1/me/message-history?after=0', headers(viewer));
+    expect(archive.body.items[0]).toMatchObject({ text: '晚上好', room: '' });
+
 
     expect((await get(app.url, '/v1/people?q=阿', headers(viewer))).body.people).toEqual([
       expect.objectContaining({ cooId: owner, name: '阿岚', room: null }),

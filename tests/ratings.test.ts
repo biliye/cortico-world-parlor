@@ -17,7 +17,7 @@ it('SQLite v14 升级后活跃榜按结算日期走索引', async () => {
     `);
     await migrateSqlite(db);
     await migrateSqlite(db);
-    expect(await db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: '15' });
+    expect(await db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: '16' });
     const plan = (await db.prepare('EXPLAIN QUERY PLAN ' + ACTIVITY_RESULTS_SQL)
       .all<{ detail: string }>(1, 10)).map(row => row.detail).join('\n');
     expect(plan).toContain('ix_table_finalizations_result_at');

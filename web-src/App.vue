@@ -4,6 +4,7 @@
  * 由 vue-loader 载入；网页只剩这一套客户端（旧 play.js 已在 0.40.0 下线）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { noteWhisper } from './stores/dm.ts';
 import AppShell from './components/AppShell.vue';
 import RoomTransition from './components/RoomTransition.vue';
 import { startAnnouncementWatch } from './stores/announcements.ts';
@@ -109,9 +110,12 @@ function onPopState(): void {
 }
 
 function restoreForeground(): void {
-  if (document.visibilityState !== 'hidden' && seat.value && !standaloneActivity()) void syncLocation().then(() => {
-    if (connection.value !== 'on') connect(); else scheduleRefresh(0);
-  });
+  if (document.visibilityState !== 'hidden' && seat.value && !standaloneActivity()) {
+    noteWhisper();
+    void syncLocation().then(() => {
+      if (connection.value !== 'on') connect(); else scheduleRefresh(0);
+    });
+  }
 }
 
 function syncSharedSeat(event: StorageEvent): void {

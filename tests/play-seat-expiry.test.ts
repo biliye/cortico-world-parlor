@@ -109,11 +109,14 @@ describe('H2/H3席位跟随与私密内容恢复', () => {
   async function privateStores(api: any) {
     vi.resetModules();
     vi.stubGlobal('window', { clearTimeout, setTimeout });
-    vi.stubGlobal('localStorage', { getItem: () => null });
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({
+      cooId: 'old-user', cooSecret: 'seat-only', token: 'old', seatId: 'old', room: 'hall',
+    }) });
     vi.doMock('../web-src/api/client.ts', () => ({ api, scopedPath: (path:string) => path,
       takeKeyFromHash: () => '', beginGlobalEntry: vi.fn(), finishGlobalEntry: vi.fn(), parentPlay: vi.fn() }));
     const dmPath = '../web-src/stores/dm.ts', mailPath = '../web-src/stores/mail.ts';
-    return { dm: await import(dmPath), mail: await import(mailPath) };
+    const sessionPath = '../web-src/stores/session.ts';
+    return { dm: await import(dmPath), mail: await import(mailPath), session: await import(sessionPath) };
   }
 
   it('信箱全部标已读用专用写接口，迟到的旧首屏响应不能恢复旧未读数', async () => {
@@ -139,9 +142,9 @@ describe('H2/H3席位跟随与私密内容恢复', () => {
   it('切换席位后迟到的私聊列表、信箱响应不会填回旧私密内容', async () => {
     let release!: (data:any) => void;
     const pending = new Promise(resolve => { release = resolve; });
-    const { dm, mail } = await privateStores(vi.fn(() => pending));
+    const { dm, mail, session } = await privateStores(vi.fn(() => pending));
     const requests = [dm.loadThreads(), mail.loadMail(true)];
-    dm.resetDmState(); mail.resetMailState();
+    session.adoptSeat({ ...session.seat.value, cooId: 'new-user' }); mail.resetMailState();
     release({ threads: [{ lastText: '旧身份私聊' }], items: [{ text: '旧身份信件' }], unread: 8 });
     await Promise.all(requests);
     expect(dm.threads.value).toEqual([]); expect(mail.items.value).toEqual([]);
@@ -151,9 +154,9 @@ describe('H2/H3席位跟随与私密内容恢复', () => {
   it('旧私聊在途时换身份，不会在新身份下补发已读写操作', async () => {
     let release!: (data:any) => void;
     const request = vi.fn(() => new Promise(resolve => { release = resolve; }));
-    const { dm } = await privateStores(request);
+    const { dm, session } = await privateStores(request);
     const opening = dm.openThread('peer');
-    dm.resetDmState(); release({ messages: [{ text: '旧消息' }] }); await opening;
+    session.adoptSeat({ ...session.seat.value, cooId: 'new-user' }); release({ messages: [{ text: '旧消息' }] }); await opening;
     expect(request).toHaveBeenCalledTimes(1); expect(dm.messages.value).toEqual([]);
   });
 });

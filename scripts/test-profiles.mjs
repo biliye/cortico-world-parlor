@@ -6,7 +6,7 @@ export const unitTests = [
   'history-sync', 'identity', 'ledger', 'local-history-web', 'local-history', 'mail', 'mahjong-table', 'mentions',
   'monopoly-activity', 'monopoly-bot', 'monopoly-hardening', 'monopoly-integration',
   'monopoly-rules', 'monopoly-table', 'monopoly2d-rules', 'monopoly2d-table',
-  'parent-entry-retry', 'parent-web', 'parlor-patch', 'play-seat-expiry', 'play',
+  'dm-web', 'parent-entry-retry', 'parent-web', 'parlor-patch', 'play-seat-expiry', 'play',
   'promise-room', 'ratings', 'reconnect', 'replay', 'room-carousel', 'room',
   'seat-switch', 'social', 'table-art', 'table-chat', 'table', 'theme-toggle', 'theme',
   'visibility-interval', 'wake-budget', 'web-player-network', 'welcome', 'werewolf-e2e-flow',

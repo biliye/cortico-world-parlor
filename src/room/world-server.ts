@@ -1162,6 +1162,7 @@ export class WorldServer {
       return this.route(req, res, url, method);
     }
 
+    res.setHeader('cache-control', 'private, no-store');
     // 搜人先占独立名额，再验通行证或席位，避免认证查询也挤进共享 PG 池。
     if (this.peopleInFlight >= this.peopleConcurrency) {
       throw new HttpError(429, '搜人请求较多，请稍后再试');
@@ -1631,7 +1632,7 @@ export class WorldServer {
 
     if (method === 'GET' && url.pathname === '/v1/dm/threads') {
       const cooId = await this.peopleLookupActor(req);
-      json(res, 200, await this.dm.dmThreads(cooId));
+      json(res, 200, await this.dm.dmThreads(cooId, url.searchParams), req);
       return;
     }
 
@@ -1641,7 +1642,20 @@ export class WorldServer {
       if (!peer) throw new HttpError(400, '要看和谁的会话？');
       const before = Number(url.searchParams.get('before') ?? 0) || 0;
       const limit = Number(url.searchParams.get('limit') ?? 50) || 50;
-      json(res, 200, await this.dm.dmThreadPage(cooId, peer, before, limit));
+      const after = Number(url.searchParams.get('after') ?? 0);
+      if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '私信游标无效');
+      json(res, 200, await this.dm.dmThreadPage(cooId, peer, before, limit, after), req);
+      return;
+    }
+
+    if (method === 'POST' && url.pathname === '/v1/dm/conversation') {
+      const cooId = await this.cooOrSeat(req);
+      const body = await readJson(req);
+      if (typeof body.peer !== 'string' || typeof body.archived !== 'boolean') {
+        throw new HttpError(400, '要选择会话和归档状态');
+      }
+      await this.dm.setConversation(cooId, body.peer, body.archived);
+      json(res, 200, { ok: true });
       return;
     }
 
@@ -1650,8 +1664,14 @@ export class WorldServer {
       const body = await readJson(req);
       const peer = typeof body.peer === 'string' ? body.peer.trim() : '';
       if (!peer) throw new HttpError(400, '要看和谁的会话？');
-      const changed = await new MailDb(this.db, { now: this.now }).markThreadRead(cooId, peer);
-      json(res, 200, { ok: true, changed });
+      const seqs = body.seqs;
+      if (seqs !== undefined && (!Array.isArray(seqs) || seqs.length > 100 ||
+          seqs.some(seq => !Number.isSafeInteger(seq) || seq <= 0))) {
+        throw new HttpError(400, '已读消息编号无效');
+      }
+      const mail = new MailDb(this.db, { now: this.now });
+      const changed = await mail.markThreadRead(cooId, peer, seqs);
+      json(res, 200, { ok: true, changed, unread: await mail.dmUnread(cooId), mailUnread: await mail.unreadCount(cooId) });
       return;
     }
 
