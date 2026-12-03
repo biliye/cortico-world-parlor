@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorldServer } from '../src/room/world-server.ts';
+import { ParlorClient } from '../src/room/client.ts';
 import { MailDb } from '../src/room/mail-db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { withTransaction } from '../src/room/db.ts';
@@ -525,6 +526,144 @@ describe('网页私聊', () => {
       commit();
       await Promise.allSettled([slow, reverse]);
       await db.close();
+    }
+  });
+
+  it('跨厅发给已离席的收件人时，全局补档游标等低序号事务落定再推进', async () => {
+    const app = await start();
+    const alice = 'coo-mailgap001';
+    const bob = 'coo-mailgap002';
+    const reader = 'coo-mailgap003';
+    const other = 'coo-mailgap004';
+    await joinRoom(app, alice, '阿岚');
+    const bobToken = await joinRoom(app, bob, '小满');
+    const readerToken = await joinRoom(app, reader, '小鲸');
+    await joinRoom(app, other, '小柚');
+    const bobMoved = await post(app.url, '/v1/rooms/lobby/switch', { to: 'hall' }, {
+      ...headers(bob), authorization: 'Bearer ' + bobToken,
+    });
+    expect(bobMoved.status).toBe(200);
+    expect((await post(app.url, '/v1/rooms/lobby/leave', {}, { authorization: 'Bearer ' + readerToken })).status).toBe(200);
+    const first = await post(app.url, '/v1/dm', { to: reader, text: '既有游标' }, headers(alice));
+    expect(first.status).toBe(200);
+    const since = first.body.message.seq;
+    const endpoint = '/v1/me/message-history?after=';
+    const read = (after: number) => get(app.url, endpoint + after, headers(reader));
+    expect((await read(0)).body.items.map((item: Json) => item.seq)).toEqual([since]);
+
+    const db = app.dbHandle;
+    let resume!: () => void;
+    const mayCommit = new Promise<void>(resolve => { resume = resolve; });
+    let publish!: (seq: number) => void;
+    const inserted = new Promise<number>(resolve => { publish = resolve; });
+    const slow = withTransaction(db, async () => {
+      const letter = await new MailDb(db).append({
+        fromCooId: alice, to: reader, room: 'lobby', kind: 'whisper', fromName: '阿岚', text: '先拿号后提交',
+      });
+      publish(letter.seq);
+      await mayCommit;
+    });
+    try {
+      const lower = await Promise.race([inserted, slow.then(() => { throw new Error('首封信未进入提交门'); })]);
+      const later = await post(app.url, '/v1/dm', { to: reader, text: '后拿号先提交' }, headers(bob));
+      expect(later.status).toBe(200);
+      const higher = later.body.message.seq;
+      expect(higher).toBeGreaterThan(lower);
+      expect((await get(app.url, '/v1/dm?peer=' + bob, headers(reader))).body.messages)
+        .toMatchObject([{ seq: higher }]);
+      let finished = false;
+      const backfill = read(since).finally(() => { finished = true; });
+      let queued = false;
+      await vi.waitFor(async () => {
+        queued = Boolean(await db.prepare(`SELECT 1 FROM pg_locks WHERE locktype = 'relation'
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND relation = 'mail'::regclass AND mode = 'ShareLock' AND NOT granted`).get());
+        expect(finished || queued).toBe(true);
+      }, { interval: 10, timeout: 3000 });
+      const independent = await post(app.url, '/v1/dm', { to: other, text: '与补档无关的来信' }, headers(bob));
+      expect(independent.status).toBe(200);
+      const busy = await backfill;
+      expect(queued).toBe(false);
+      expect(busy.status).toBe(200);
+      expect(busy.body.items.map((item: Json) => item.seq)).toEqual([]);
+      expect(busy.body).toMatchObject({ stableCursor: true, deferred: true });
+      const known = await read(0);
+      expect(known.body).toMatchObject({ items: [{ seq: since }], deferred: true });
+
+      // 过了探测冷却也不能越过仍未提交的低序号。
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect((await read(since)).body).toMatchObject({ items: [], deferred: true });
+
+      resume();
+      await slow;
+      const settled = [
+        { seq: lower, text: '先拿号后提交', read: false },
+        { seq: higher, text: '后拿号先提交', read: false },
+      ];
+      await vi.waitFor(async () => {
+        expect((await read(since)).body.items).toMatchObject(settled);
+      }, { interval: 100, timeout: 3000 });
+      expect((await read(higher)).body.items).toEqual([]);
+      expect((await read(Number.MAX_SAFE_INTEGER)).body.items).toEqual([]);
+      const client = new ParlorClient(app.url, { cooId: reader, cooSecret: secretFor(reader) });
+      const recovered = await client.messageHistory('', higher, since);
+      expect(recovered)
+        .toMatchObject({ items: settled, stableCursor: true });
+      expect(recovered.deferred).toBeUndefined();
+      const response = await fetch(app.url + endpoint + higher, { headers: headers(reader) });
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      await response.json();
+    } finally {
+      resume();
+      await Promise.allSettled([slow]);
+    }
+  });
+
+  it('无关信箱写事务持续交叠时，已经提交的邮件仍可补档', async () => {
+    const app = await start();
+    const reader = 'coo-mailoverlap1';
+    const other = 'coo-mailoverlap2';
+    await joinRoom(app, reader, '小鲸');
+    await joinRoom(app, other, '小柚');
+    const db = app.dbHandle;
+    const mail = new MailDb(db);
+    const append = (to: string, text: string) => mail.append({ to, room: 'lobby', kind: 'ledger', fromName: '会馆', text });
+    const initial = await append(reader, '既有游标');
+    expect((await mail.historyAfter(reader, 0)).items.map(item => item.seq)).toEqual([initial.seq]);
+    const committed = await append(reader, '已经提交的来信');
+
+    const holdWrite = (text: string) => {
+      let release!: () => void;
+      const mayCommit = new Promise<void>(resolve => { release = resolve; });
+      let publish!: () => void;
+      const inserted = new Promise<void>(resolve => { publish = resolve; });
+      const settled = withTransaction(db, async () => {
+        await append(other, text);
+        publish();
+        await mayCommit;
+      });
+      return { release, settled, inserted: Promise.race([inserted, settled.then(() => { throw new Error('未到达提交门'); })]) };
+    };
+
+    const first = holdWrite('无关邮件 A');
+    let second: ReturnType<typeof holdWrite> | undefined;
+    try {
+      await first.inserted;
+      await mail.historyAfter(reader, initial.seq);
+      second = holdWrite('无关邮件 B');
+      await second.inserted;
+      first.release();
+      await first.settled;
+
+      // B 在 A 结束前已写入并保持未提交，整段时间没有无写入的窗口。
+      await vi.waitFor(async () => {
+        const page = await mail.historyAfter(reader, initial.seq);
+        expect(page.items.map(item => item.seq)).toEqual([committed.seq]);
+      }, { interval: 100, timeout: 1500 });
+    } finally {
+      first.release();
+      second?.release();
+      await Promise.allSettled([first.settled, second?.settled]);
     }
   });
 

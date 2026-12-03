@@ -2,7 +2,7 @@
 import type { CooIdentity } from './identity.ts';
 import { COO_HEADER, COO_SECRET_HEADER } from './identity.ts';
 import { GLOBAL_HEADER, identityOrigin, identityRequest, type IdentityTicket } from './identity-protocol.ts';
-import type { MailPage, MailReadResult, ParentMailView } from './mail.ts';
+import type { MailHistoryPage, MailPage, MailReadResult } from './mail.ts';
 import type { ReplayEventView } from './replay.ts';
 import type { HistorySyncPage } from './history-sync.ts';
 import type { StoryArchive, StoryChatPage, StoryCursor, StoryNotice, StoryPage, StoryState } from './story-protocol.ts';
@@ -378,9 +378,14 @@ export class ParlorClient {
   }
 
   /** 只读补档：包括已读信，按游标向前，不动信箱。 */
-  async messageHistory(token: string, after = 0): Promise<{ items: ParentMailView[]; seats: { id: string; room: string }[] }> {
-    const response = await fetchParlor(this.url(`/v1/me/message-history?after=${after}`), {
-      headers: await this.headers({ authorization: `Bearer ${token}` }),
+  async messageHistory(token: string, after = 0, stableAfter?: number): Promise<MailHistoryPage> {
+    const params = new URLSearchParams({ after: String(after) });
+    if (stableAfter !== undefined) params.set('stableAfter', String(stableAfter));
+    const response = await fetchParlor(this.url('/v1/me/message-history?' + params), {
+      headers: await this.headers({
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        'cache-control': 'no-cache, no-store',
+      }),
       signal: AbortSignal.timeout(15_000),
     });
     return this.parse(response);

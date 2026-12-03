@@ -8,10 +8,14 @@ import type { ParlorConfigSection } from '../src/config.ts';
 import { LocalHistory } from '../src/local-history.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import { historySyncEvent, type HistorySyncEvent } from '../src/room/history-sync.ts';
+import type { ParentMailView } from '../src/room/mail.ts';
 import type { RoomEvent } from '../src/room/protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
 
 const event = (seq: number): HistorySyncEvent => ({ seq, ts: seq, type: 'parlor.say', from: 'friend', text: `消息${seq}` });
+const mail = (seq: number): ParentMailView => ({
+  id: String(seq), seq, ts: seq, room: 'lobby', kind: 'whisper', fromName: '阿岚', fromMe: false, text: '私信' + seq,
+});
 let dir: string;
 let world: ReturnType<typeof PARLOR.create> | undefined;
 let ctx: ReturnType<typeof fakeWorldContext<ParlorConfigSection>>;
@@ -86,6 +90,137 @@ describe('本机档案增量补档', () => {
     source.lobby = [event(201), event(202)]; sync.mockClear(); await tick();
     expect(sync.mock.calls[0]).toEqual(['lobby', 200]);
     expect((await info()).count).toBe(202); expect((await info()).error).toBe('');
+  });
+
+  it('网关升级后用独立游标追回被旧游标跳过的信，重启后继续增量补档', async () => {
+    let upgraded = false;
+    let busy = false;
+    let seqs = [2, 3];
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockImplementation(async (_token, after = 0, stableAfter) => ({
+      seats: [],
+      ...(upgraded ? { stableCursor: true as const } : {}),
+      ...(busy ? { deferred: true as const } : {}),
+      items: busy ? [] : seqs.filter(seq => seq > (upgraded ? stableAfter ?? after : after)).map(mail),
+    }));
+    await start();
+    expect((await info()).count).toBe(2);
+    upgraded = true;
+    seqs = [1, 2, 3, 4];
+    busy = true;
+    await tick();
+    expect((await info()).count).toBe(2);
+    expect((await info()).error).toContain('稍后自动补收');
+    busy = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await idle();
+    expect((await info()).count).toBe(4);
+    expect((await info()).error).toBe('');
+    expect(sync.mock.calls.map(([, after, stableAfter]) => [after, stableAfter])).toEqual([[0, 0], [3, 0], [3, 0]]);
+
+    await world!.stop();
+    await start();
+    expect(sync.mock.lastCall?.slice(1)).toEqual([4, 4]);
+    expect((await info()).count).toBe(4);
+    upgraded = false;
+    seqs.push(5);
+    await tick();
+    expect((await info()).count).toBe(5);
+    upgraded = true;
+    await tick();
+    expect(sync.mock.lastCall?.slice(1)).toEqual([5, 4]);
+    expect((await info()).count).toBe(5);
+  });
+
+  it('信箱退避只重试邮件，三个客厅和说书档案按原间隔补收', async () => {
+    vi.mocked(ParlorClient.prototype.initializeIdentity).mockImplementation(async function (this: ParlorClient) {
+      this.storySupported = true;
+      return true;
+    });
+    vi.spyOn(ParlorClient.prototype, 'inbox').mockResolvedValue({});
+    vi.spyOn(ParlorClient.prototype, 'storyNotice').mockResolvedValue({ now: 0, queued: false, readyUntil: null, round: null });
+    const stories = vi.spyOn(ParlorClient.prototype, 'storyHistory').mockResolvedValue({ rounds: [], next: null });
+    const rooms = vi.mocked(ParlorClient.prototype.historySync);
+    source.third = [];
+    let deferred = true;
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockImplementation(async (_token, _after, stableAfter) => ({
+      stableCursor: true,
+      seats: [{ id: 'old-mine', room: 'other' }, { id: 'older-mine', room: 'third' }],
+      ...(deferred ? { deferred: true as const } : {}),
+      items: deferred || stableAfter === 1 ? [] : [mail(1)],
+    }));
+
+    await start();
+    expect(rooms.mock.calls.map(([room]) => room)).toEqual(['lobby', 'other', 'third']);
+    expect(stories).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(rooms).toHaveBeenCalledTimes(3);
+    expect(stories).toHaveBeenCalledTimes(1);
+
+    deferred = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(3);
+    expect((await info()).count).toBe(1);
+    await vi.advanceTimersByTimeAsync(57_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(4);
+    expect(rooms).toHaveBeenCalledTimes(6);
+    expect(stories).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['legacy', 'stable'])('信箱补档拒绝无效游标的整页，随后从原游标重试（%s）', async protocol => {
+    const page = (seqs: number[]) => ({
+      seats: [],
+      ...(protocol === 'stable' ? { stableCursor: true as const } : {}),
+      items: seqs.map(mail),
+    });
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockResolvedValue(page([1, 2]));
+    await start();
+    expect((await info()).count).toBe(2);
+
+    sync.mockResolvedValue(page([3, 4]))
+      .mockResolvedValueOnce(page([...Array.from({ length: 199 }, (_, i) => i + 3), 2]));
+    await tick();
+    expect((await info()).count).toBe(2);
+    expect((await info()).error).toContain('无效的历史游标');
+    const cursors = protocol === 'stable' ? [2, 2] : [2, 0];
+    expect(sync.mock.calls.map(([, after, stableAfter]) => [after, stableAfter])).toEqual([[0, 0], cursors]);
+
+    await tick();
+    expect(sync.mock.lastCall?.slice(1)).toEqual(cursors);
+    expect((await info()).count).toBe(4);
+    expect((await info()).error).toBe('');
+  });
+
+  it('主动退厅后继续按身份补档，重启时不用入座即可续传', async () => {
+    const seat = { id: 'mine', name: '孩子', kind: 'pet' as const, tier: 'full' as const, joinedAt: 1 };
+    vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'lobby', seat });
+    const leave = vi.spyOn(ParlorClient.prototype, 'leaveSeat').mockResolvedValue({ ok: true, left: true });
+    const seqs = [1];
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockImplementation(async (_token, _after, stableAfter = 0) => ({
+      seats: [{ id: seat.id, room: 'lobby' }],
+      stableCursor: true,
+      items: seqs.filter(seq => seq > stableAfter).map(mail),
+    }));
+    await start();
+    expect((await info()).count).toBe(1);
+    const tool = world!.tools().find(item => item.name === 'parlor_room')!;
+    expect(await tool.handler({ op: 'leave' }, {} as never)).toContain('已离开客厅');
+    expect(leave).toHaveBeenCalledWith(seat.id);
+
+    seqs.push(2);
+    await tick();
+    expect(sync.mock.lastCall).toEqual(['', 1, 1]);
+    expect((await info()).count).toBe(2);
+
+    await world!.stop();
+    seqs.push(3);
+    await start();
+    expect(sync.mock.lastCall).toEqual(['', 2, 2]);
+    expect((await info()).count).toBe(3);
+    expect(ParlorClient.prototype.snapshot).toHaveBeenCalledTimes(1);
   });
 
   it('一页内写盘失败不推进该页游标，重试不会重复或漏消息', async () => {

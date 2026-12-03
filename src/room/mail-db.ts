@@ -70,6 +70,7 @@ const KINDS: readonly MailKind[] = ['whisper', 'gift', 'promise', 'ledger', 'inv
 const MAX_PAGE = 50;
 const DEFAULT_PAGE = 10;
 const DEFAULT_RECENT = 3;
+const HISTORY_FENCE_RETRY_MS = 250;
 
 /** 视图列：带 room 与 read，不带 coo_id。 */
 const VIEW_COLUMNS = `id, seq, ts, room_id, kind, action, from_name, text, entry_id, invitation_id, from_coo_id,
@@ -164,6 +165,10 @@ const parseLegacyFile = (file: string): LegacyMailState => {
 export class MailDb {
   private readonly db: Db;
   private readonly now: () => number;
+  private historyThrough = 0;
+  private historyCandidate?: { through: number; writers: ReadonlySet<string> };
+  private historyFence?: Promise<boolean>;
+  private historyFenceRetryAt = 0;
 
   constructor(db: Db, options: MailDbOptions = {}) {
     this.db = db;
@@ -345,17 +350,61 @@ export class MailDb {
     return Promise.all(rows.map(row => view.item(row)));
   }
 
+  /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
+  async historyAfter(cooId: string, after: number): Promise<{ items: ParentMailView[]; deferred?: true }> {
+    if (this.db.kind !== 'postgres') return { items: await this.parentRecent(cooId, 200, after) };
+    // 同批补档共用一次探测。短暂复用安全上界，避免翻页时反复查询 pg_locks。
+    if (!this.historyFence && performance.now() >= this.historyFenceRetryAt) {
+      this.historyFence = this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });
+    }
+    const refreshed = this.historyFence ? await this.historyFence : false;
+    const through = this.historyThrough;
+    const items = through > after ? await this.parentRecent(cooId, 200, after, through) : [];
+    return refreshed ? { items } : { items, deferred: true };
+  }
+
+  private async refreshHistoryThrough(): Promise<boolean> {
+    // 先取已可见的最大序号，再看写锁。未落定的更小序号一定已取得写锁，
+    // 因为 INSERT 先锁表，再分配默认自增 seq。之后拿号的事务不会留下这批序号的缺口。
+    const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
+    const through = row?.seq ?? 0;
+    if (through <= this.historyThrough) return true;
+
+    const locks = await this.db.prepare(`SELECT virtualtransaction AS vxid, pid FROM pg_catalog.pg_locks
+      WHERE locktype = 'relation' AND relation = 'mail'::regclass AND granted AND mode = 'RowExclusiveLock'
+        AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())`)
+      .all<{ vxid: string; pid: number | null }>();
+    if (!locks.length) {
+      this.historyThrough = through;
+      this.historyCandidate = undefined;
+      return true;
+    }
+
+    // 固定候选上界与当时在途的事务。后来的写入只影响下一批。
+    // PREPARE 会移交锁并换虚拟事务号，仍有 prepared 写锁时保留原上界。
+    const candidate = this.historyCandidate;
+    if (candidate && !locks.some(({ vxid, pid }) => pid === null || candidate.writers.has(vxid))) {
+      this.historyThrough = candidate.through;
+      this.historyCandidate = undefined;
+    }
+    if (through <= this.historyThrough) return true;
+    this.historyCandidate ??= { through, writers: new Set(locks.map(({ vxid }) => vxid)) };
+    this.historyFenceRetryAt = performance.now() + HISTORY_FENCE_RETRY_MS;
+    return false;
+  }
+
   /** 家长可看孩子的来信及发出的私聊；跨厅、离席后仍可看，不标记已读。 */
-  async parentRecent(cooId: string, limit = 80, after?: number): Promise<ParentMailView[]> {
+  async parentRecent(cooId: string, limit = 80, after?: number, through?: number): Promise<ParentMailView[]> {
     const size = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 80));
     const rows = await this.db.prepare(
       `SELECT ${VIEW_COLUMNS}, coo_id,
          (SELECT display_name FROM coos WHERE id = mail.coo_id) AS to_name
        FROM mail
        WHERE (coo_id = ? OR (kind = 'whisper' AND from_coo_id = ?))
-         ${after !== undefined ? 'AND seq > ?' : ''}
+         ${after !== undefined ? 'AND seq > CAST(? AS BIGINT)' : ''}
+         ${through !== undefined ? 'AND seq <= CAST(? AS BIGINT)' : ''}
        ORDER BY seq ${after !== undefined ? 'ASC' : 'DESC'} LIMIT ?`,
-    ).all(cooId, cooId, ...(after !== undefined ? [after] : []), size);
+    ).all(cooId, cooId, ...(after !== undefined ? [after] : []), ...(through !== undefined ? [through] : []), size);
     const roomView = new MailRoomView(this.db, cooId);
     return Promise.all(rows.map(async (row) => {
       const { read, ...view } = await roomView.item(row);
