@@ -2,13 +2,14 @@
  * 网页私聊：按 coo 找人、离线投信箱、会话列表/历史/已读、限速。
  * 这些测试只走 HTTP，不碰浏览器；浮窗本身由本机 ego 冒烟另行目击。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pgServerStorage } from './helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorldServer } from '../src/room/world-server.ts';
 import { MailDb } from '../src/room/mail-db.ts';
+import { withTransaction } from '../src/room/db.ts';
 import { openStorage } from '../src/room/storage/open.ts';
 
 type Json = Record<string, any>;
@@ -389,6 +390,61 @@ describe('网页私聊', () => {
     const outgoing = await get(app.url, '/v1/dm?peer=' + recipient, headers(sender));
     expect(outgoing.body.messages).toHaveLength(2);
     expect(outgoing.body.messages.every((item: Json) => !('unread' in item))).toBe(true);
+  });
+
+  it('不同厅双向发信按会话顺序提交，增量游标不会跳过迟到消息', async () => {
+    const app = await start();
+    const alice = 'coo-pairlock001';
+    const bob = 'coo-pairlock002';
+    await joinRoom(app, alice, '阿岚');
+    const token = await joinRoom(app, bob, '小满');
+    const moved = await post(app.url, '/v1/rooms/lobby/switch', { to: 'hall' }, {
+      ...headers(bob), authorization: 'Bearer ' + token,
+    });
+    expect(moved.status).toBe(200);
+    const bobSeat = { authorization: 'Bearer ' + moved.body.token };
+
+    const first = await post(app.url, '/v1/dm', { to: bob, text: '游标起点' }, headers(alice));
+    expect(first.status).toBe(200);
+    const since = first.body.message.seq;
+    const { databaseUrl } = await pgServerStorage(join(dir!, 'parlor.db'));
+    const db = await openStorage({ url: databaseUrl });
+    const mail = new MailDb(db);
+    let commit!: () => void;
+    const mayCommit = new Promise<void>(resolve => { commit = resolve; });
+    let publish!: (seq: number) => void;
+    const inserted = new Promise<number>(resolve => { publish = resolve; });
+    const slow = withTransaction(db, async () => {
+      const letter = await mail.append({
+        fromCooId: alice, to: bob, room: 'lobby', kind: 'whisper', fromName: '阿岚', text: '先分配序号的消息',
+      });
+      publish(letter.seq);
+      await mayCommit;
+    });
+    let reverse: ReturnType<typeof post> | undefined;
+    try {
+      const lower = await Promise.race([inserted, slow.then(() => { throw new Error('第一笔信未进入提交门'); })]);
+      reverse = post(app.url, '/v1/dm', { to: alice, text: '不同厅的回信' }, headers(bob));
+      await vi.waitFor(async () => {
+        expect(await db.prepare("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND NOT granted").get()).toBeDefined();
+      }, { interval: 20, timeout: 3000 });
+      const incremental = '/v1/dm?peer=' + alice + '&limit=1&after=';
+      expect((await get(app.url, incremental + since, bobSeat)).body.messages).toEqual([]);
+
+      commit();
+      await slow;
+      const reply = await reverse;
+      expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+      expect(reply.body.message.seq).toBeGreaterThan(lower);
+      const page = await get(app.url, incremental + since, bobSeat);
+      expect(page.body).toMatchObject({ hasMore: true, messages: [{ seq: lower, text: '先分配序号的消息' }] });
+      expect((await get(app.url, incremental + lower, bobSeat)).body)
+        .toMatchObject({ hasMore: false, messages: [{ seq: reply.body.message.seq, text: '不同厅的回信' }] });
+    } finally {
+      commit();
+      await Promise.allSettled([slow, reverse]);
+      await db.close();
+    }
   });
 
   it('搜人按观看者的房间授权显示私密厅位置', async () => {

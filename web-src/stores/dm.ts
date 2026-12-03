@@ -78,7 +78,8 @@ let messageTask: Promise<void> | undefined;
 let messageAgain = false;
 let latestLoaded = 0;
 let loaded = false;
-let readTask = false;
+const readQueue = new Map<string, Set<number>>();
+let readTask: Promise<void> | undefined;
 
 function available(): boolean {
   return !!seat.value && !seat.value.guest;
@@ -283,26 +284,53 @@ export async function setConversation(thread: DmThread, remove: boolean): Promis
   }
 }
 
-export async function acknowledge(visible: number[]): Promise<void> {
+export function acknowledge(visible: number[]): Promise<void> {
   const target = peer.value;
-  if (!target || !visible.length || readTask || !open.value || document.hidden) return;
+  if (!target || !visible.length || !open.value || document.hidden) return Promise.resolve();
+  let seqs = readQueue.get(target.cooId);
+  if (!seqs) {
+    seqs = new Set();
+    readQueue.set(target.cooId, seqs);
+  }
+  for (const seq of visible) seqs.add(seq);
+  return readTask ?? drainReads();
+}
+
+function drainReads(): Promise<void> {
   const current = epoch;
-  readTask = true;
-  try {
-    const data = await post<{ unread?: number; mailUnread?: number }>('/v1/dm/read', {
-      peer: target.cooId, seqs: visible.slice(0, 100),
-    });
-    if (current !== epoch) return;
-    const read = new Set(visible.slice(0, 100));
-    if (peer.value === target) {
-      messages.value = messages.value.map(message => read.has(message.seq) ? { ...message, unread: false } : message);
+  const task = (async () => {
+    let updateList = false;
+    for (const [cooId, seqs] of readQueue) {
+      while (current === epoch && seqs.size) {
+        const batch = [...seqs].slice(0, 100);
+        try {
+          const data = await post<{ unread?: number; mailUnread?: number }>('/v1/dm/read', {
+            peer: cooId, seqs: batch,
+          });
+          if (current !== epoch) return;
+          if (peer.value?.cooId === cooId) {
+            const read = new Set(batch);
+            messages.value = messages.value.map(message => read.has(message.seq) ? { ...message, unread: false } : message);
+          }
+          if (typeof data.unread === 'number') unread.value = data.unread;
+          if (typeof data.mailUnread === 'number') setMailUnread(data.mailUnread);
+          listVersion += 1;
+          updateList = true;
+        } catch { /* 保留未读，下次显示或恢复连接时重试。 */ }
+        for (const seq of batch) seqs.delete(seq);
+      }
+      if (current !== epoch) return;
+      readQueue.delete(cooId);
     }
-    if (typeof data.unread === 'number') unread.value = data.unread;
-    if (typeof data.mailUnread === 'number') setMailUnread(data.mailUnread);
-    listVersion += 1;
-    void loadThreads();
-  } catch { /* 后续显示或恢复连接时继续确认。 */ }
-  finally { if (current === epoch) readTask = false; }
+    if (updateList) void loadThreads();
+  })();
+  readTask = task;
+  void task.finally(() => {
+    if (readTask !== task) return;
+    readTask = undefined;
+    if (readQueue.size) void drainReads();
+  });
+  return task;
 }
 
 export async function submit(retry = false): Promise<void> {
@@ -339,6 +367,16 @@ export async function submit(retry = false): Promise<void> {
   }
 }
 
+export function abandonAttempt(): void {
+  const id = peer.value?.cooId;
+  if (!id) return;
+  const pending = attempts.get(id);
+  if (pending?.state !== 'uncertain') return;
+  attempts.delete(id);
+  if (drafts.get(id)?.trim() === pending.text) drafts.delete(id);
+  sendError.value = '';
+}
+
 export function openWindow(): void {
   open.value = true;
   void loadThreads();
@@ -371,7 +409,8 @@ watch(() => seat.value?.cooId, () => {
   refreshTimer = undefined;
   listTask = undefined;
   listAgain = false;
-  readTask = false;
+  readQueue.clear();
+  readTask = undefined;
   close();
   archived.value = false;
   nextThreadPage.value = null;

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { type Db } from '../src/room/db.ts';
 import { migrate } from '../src/room/db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
+import { MailDb } from '../src/room/mail-db.ts';
 import { createRoom, getRoom } from '../src/room/room-seat-db.ts';
 import { runMigration } from '../src/room/migration/run.ts';
 import { openSource, auditSource } from '../src/room/migration/source.ts';
@@ -145,6 +146,41 @@ describe.skipIf(!pgTestEnabled())('SQLite → PostgreSQL 迁移', () => {
       } finally { await target.close(); }
     }
   });
+  it('schema 16 搬运私聊会话和归档游标，schema 15 允许没有会话表', async () => {
+    for (const legacy of [false, true]) {
+      const file = join(dir!, 'dm-' + legacy + '.db');
+      const { db, host } = await seedSource(file);
+      const letter = await host.whisper(A, '小满', '旧私信');
+      if (legacy) {
+        await db.exec('DROP TABLE dm_conversations');
+        await db.prepare("UPDATE meta SET value='15' WHERE key='schema_version'").run();
+      } else {
+        const mail = new MailDb(db);
+        await mail.setConversation(B, A, true);
+        await mail.setConversation(A, B, false);
+      }
+      await db.close();
+
+      const audit = await runMigration({ source: file, dryRun: true });
+      expect(audit.ok, audit.error).toBe(true);
+      const url = await targetUrl();
+      const report = await runMigration({ source: file, targetUrl: url });
+      expect(report.ok, report.error).toBe(true);
+      expect(report.verify?.mismatched).toEqual([]);
+      const target = await openStorage({ storage: 'postgres', url });
+      try {
+        const rows = await target.prepare('SELECT coo_id, peer, archived_after FROM dm_conversations ORDER BY coo_id').all();
+        expect(rows).toEqual(legacy ? [] : [
+          { coo_id: A, peer: B, archived_after: null },
+          { coo_id: B, peer: A, archived_after: letter.mailSeq },
+        ]);
+        expect((await new MailDb(target).thread(B, A)).messages)
+          .toEqual([expect.objectContaining({ seq: letter.mailSeq, text: '旧私信', unread: true })]);
+        if (!legacy) expect((await new MailDb(target).threads(B, { archived: true }))[0]?.peer).toBe(A);
+      } finally { await target.close(); }
+    }
+  });
+
   it('历史升级追加的列顺序不同，仍按相同列名顺序逐行核验', async () => {
     const file = join(dir!, 'parlor.db');
     const { db } = await seedSource(file);

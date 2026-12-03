@@ -198,6 +198,11 @@ export class MailDb {
   }
 
   private async insert(input: MailInput, key: string | null): Promise<MailView> {
+    if (this.db.kind === 'postgres' && input.kind === 'whisper' && input.fromCooId) {
+      // 增量读取按 seq 推进。两个方向必须在分配 seq 前串行，直到前一笔事务提交。
+      const pair = JSON.stringify([input.fromCooId, input.to].sort());
+      await this.db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get('parlor.dm:' + pair);
+    }
     const id = randomUUID();
     const ts = this.now();
     const action = input.action ?? null;

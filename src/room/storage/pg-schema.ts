@@ -686,14 +686,14 @@ export const PG_MIGRATIONS: PgMigration[] = [
     );
   ` },
   { version: 29, name: 'dm-conversations', sql: `
-    CREATE TABLE IF NOT EXISTS dm_conversations (
-      coo_id TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
-      peer TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
-      archived_after BIGINT,
-      PRIMARY KEY (coo_id, peer),
-      CHECK (coo_id <> peer)
-    );
-    CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
-      WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS dm_conversations (
+  coo_id TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  peer TEXT NOT NULL REFERENCES coos(id) ON DELETE CASCADE,
+  archived_after BIGINT,
+  PRIMARY KEY (coo_id, peer),
+  CHECK (coo_id <> peer)
+);
+CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
+  WHERE status = 'active';
   ` },
 ];

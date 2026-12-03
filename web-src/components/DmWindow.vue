@@ -3,7 +3,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { clockText, readable } from '../lib/text.ts';
 import {
-  acknowledge, archived, archiveNotice, attempt, choosePerson, close, draft, earlierLoading,
+  abandonAttempt, acknowledge, archived, archiveNotice, attempt, choosePerson, close, draft, earlierLoading,
   error, hasEarlier, listError, listLoading, loadMessages, loadThreads, loading, messages, nextThreadPage,
   open, openThread, peer, people, pos, query, savePos, searchError, searching, sendError, sent,
   setConversation, setQuery, showArchived, submit, threads,
@@ -296,8 +296,9 @@ onBeforeUnmount(() => {
         <div v-if="sendError || attempt || sent" class="dm-send-status" role="status">
           <span v-if="attempt?.state === 'sending'">发送中…</span>
           <template v-else-if="attempt?.state === 'uncertain'">
-            <span>上条消息待确认</span>
+            <span>上条消息可能已送达</span>
             <button class="btn ghost small" type="button" @click="submit(true)">重试</button>
+            <button class="btn ghost small" type="button" @click="abandonAttempt">放弃重试</button>
           </template>
           <span v-else-if="sent">已送达</span>
           <span v-if="sendError" class="bad">{{ sendError }}</span>

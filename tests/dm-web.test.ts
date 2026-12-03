@@ -2,16 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The Node typecheck intentionally excludes DOM libraries; Vite handles the browser modules.
 const sessionPath = '../web-src/stores/session.ts';
 const dmPath = '../web-src/stores/dm.ts';
+const apiPath = '../web-src/api/client.ts';
+const { ApiError } = await import(apiPath);
 const { seat } = await import(sessionPath);
 const dm = await import(dmPath);
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), setMailUnread: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), setMailUnread: vi.fn(), requestId: vi.fn() }));
 vi.mock('../web-src/api/client.ts', () => ({
   api: mocks.api,
-  ApiError: class extends Error { status = 400; },
+  ApiError: class extends Error {
+    constructor(message: string, readonly status: number) { super(message); }
+  },
 }));
 vi.mock('../web-src/stores/mail.ts', () => ({ setUnread: mocks.setMailUnread }));
-vi.mock('../web-src/stores/parlor.ts', () => ({ newRequestId: () => 'client-id-0001' }));
+vi.mock('../web-src/stores/parlor.ts', () => ({ newRequestId: mocks.requestId }));
 
 const alice = 'coo-test-alice';
 const bob = 'coo-test-bob';
@@ -24,6 +28,7 @@ beforeEach(() => {
   mocks.api.mockReset().mockImplementation(async (path: string) => path.startsWith('/v1/dm/threads?')
     ? { threads: [], unread: 0 } : history([]));
   mocks.setMailUnread.mockReset();
+  mocks.requestId.mockReset().mockReturnValue('client-id-0001');
   seat.value = onSeat('coo-viewer-test', 'hall');
 });
 
@@ -91,5 +96,74 @@ describe('网页私聊状态', () => {
     expect(dm.draft.value).toBe('后一句');
     expect(dm.attempt.value).toBeUndefined();
     expect(dm.messages.value.map((message: { seq: number }) => message.seq)).toEqual([12]);
+  });
+
+  it('在途已读结束后提交下一屏及另一个会话的可见序号', async () => {
+    dm.open.value = true;
+    await dm.openThread(alice);
+    let finish!: (reply: object) => void;
+    const response = new Promise<object>(resolve => { finish = resolve; });
+    const reads: Array<{ peer: string; seqs: number[] }> = [];
+    mocks.api.mockImplementation(async (path: string, options?: { body: string }) => {
+      if (path === '/v1/dm/read') {
+        reads.push(JSON.parse(options!.body));
+        if (reads.length === 1) return response;
+        return { unread: 0, mailUnread: 0 };
+      }
+      return path.startsWith('/v1/dm/threads?') ? { threads: [], unread: 0 } : history([]);
+    });
+    const draining = dm.acknowledge([10]);
+    void dm.acknowledge([10, 11]);
+    await dm.openThread(bob);
+    void dm.acknowledge([25]);
+    expect(reads).toEqual([{ peer: alice, seqs: [10] }]);
+
+    finish({ unread: 2, mailUnread: 3 });
+    await draining;
+    expect(reads).toEqual([
+      { peer: alice, seqs: [10] },
+      { peer: alice, seqs: [11] },
+      { peer: bob, seqs: [25] },
+    ]);
+    expect(dm.unread.value).toBe(0);
+    expect(mocks.setMailUnread).toHaveBeenLastCalledWith(0);
+  });
+
+  it('换账号时丢弃旧账号排队的已读和迟到回执', async () => {
+    dm.open.value = true;
+    await dm.openThread(alice);
+    let finish!: (reply: object) => void;
+    const response = new Promise<object>(resolve => { finish = resolve; });
+    mocks.api.mockImplementationOnce(() => response);
+    const draining = dm.acknowledge([10]);
+    void dm.acknowledge([11]);
+    seat.value = onSeat('coo-another-test', 'hall');
+    finish({ unread: 50, mailUnread: 55 });
+    await draining;
+    expect(mocks.api.mock.calls.filter(([path]) => path === '/v1/dm/read')).toHaveLength(1);
+    expect(dm.unread.value).toBe(0);
+    expect(mocks.setMailUnread).not.toHaveBeenCalled();
+  });
+
+  it('放弃待确认发送后保留新草稿，可以继续发送', async () => {
+    await dm.openThread(alice);
+    dm.draft.value = '可能送达的消息';
+    mocks.api.mockRejectedValueOnce(new TypeError('网络中断'));
+    await dm.submit();
+    dm.draft.value = '新的草稿';
+    mocks.api.mockRejectedValueOnce(new ApiError('没有这个人', 404));
+    await dm.submit(true);
+    expect(dm.attempt.value?.state).toBe('uncertain');
+    dm.abandonAttempt();
+    expect(dm.attempt.value).toBeUndefined();
+    expect(dm.draft.value).toBe('新的草稿');
+
+    mocks.requestId.mockReturnValueOnce('client-id-0002');
+    mocks.api.mockResolvedValueOnce({ message: { seq: 18, fromMe: true, text: '新的草稿' } });
+    await dm.submit();
+    const requests = mocks.api.mock.calls.filter(([path]) => path === '/v1/dm')
+      .map(([, options]) => JSON.parse(options.body).requestId);
+    expect(requests).toEqual(['client-id-0001', 'client-id-0001', 'client-id-0002']);
+    expect(dm.sent.value).toBe(true);
   });
 });

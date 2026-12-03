@@ -23,6 +23,7 @@ export const ADDED_TABLE_VERSIONS: Readonly<Record<string, number>> = {
   table_discovery: 8, table_entry_receipts: 8,
   news_items: 9, support_audit: 10,
   table_seat_results: 13,
+  dm_conversations: 16,
 };
 
 /**
@@ -49,6 +50,7 @@ export const MIGRATION_TABLES: TableMap[] = [
   { name: 'ledger_participants', key: ['entry_id', 'coo_id'] },
   { name: 'ledger_winners', key: ['entry_id', 'coo_id'] },
   { name: 'mail', key: ['seq'], identity: 'seq' },
+  { name: 'dm_conversations', key: ['coo_id', 'peer'] },
   { name: 'tables', key: ['id'], json: ['state_json'] },
   { name: 'table_seats', key: ['table_id', 'seat_id'] },
   { name: 'active_table_players', key: ['coo_id'] },
