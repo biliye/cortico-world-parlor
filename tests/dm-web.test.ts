@@ -38,6 +38,55 @@ afterEach(() => {
 });
 
 describe('网页私聊状态', () => {
+  it('实时通知没有到达时，打开的前台私聊会补拉消息和角标', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout, setInterval, clearInterval });
+    const page = { hidden: false };
+    vi.stubGlobal('document', page);
+    try {
+      const old = { seq: 4, text: '之前的消息', unread: false };
+      const missed = { seq: 5, text: '通知丢失的消息', unread: true };
+      let stored = false;
+      mocks.api.mockImplementation(async (path: string) => {
+        if (path.startsWith('/v1/dm/threads?')) {
+          return { threads: [], unread: stored ? 1 : 0, mailUnread: stored ? 2 : 1 };
+        }
+        if (path.includes('after=4')) return history(stored ? [missed] : []);
+        return history([old]);
+      });
+      await dm.openThread(alice);
+      dm.openWindow();
+      await vi.advanceTimersByTimeAsync(0);
+      mocks.api.mockClear();
+      stored = true; // 模拟信箱已提交，SSE 未发出这封信。
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(mocks.api).not.toHaveBeenCalled();
+      expect(dm.messages.value).toEqual([old]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.api.mock.calls.map(([path]) => path)).toEqual([
+        '/v1/dm/threads?limit=50',
+        '/v1/dm?peer=' + alice + '&limit=60&after=4',
+      ]);
+      expect(dm.messages.value).toEqual([old, missed]);
+      expect(dm.unread.value).toBe(1);
+      expect(mocks.setMailUnread).toHaveBeenLastCalledWith(2);
+
+      mocks.api.mockClear();
+      page.hidden = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mocks.api).not.toHaveBeenCalled();
+      page.hidden = false;
+      dm.close();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.api).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      dm.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('历史拉取失败时不自动标已读，成功后只递交可见序号', async () => {
     mocks.api.mockRejectedValueOnce(new Error('断线'));
     await dm.openThread(alice);

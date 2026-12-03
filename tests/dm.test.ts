@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorldServer } from '../src/room/world-server.ts';
 import { MailDb } from '../src/room/mail-db.ts';
+import { RoomHost } from '../src/room/room-host.ts';
 import { withTransaction } from '../src/room/db.ts';
 import { openStorage } from '../src/room/storage/open.ts';
 
@@ -321,6 +322,51 @@ describe('网页私聊', () => {
       if (sent.status === 429) limited += 1;
     }
     expect(limited).toBeGreaterThan(0);
+  });
+
+  it('私聊通知失败时 SSE 仍推公开消息，补拉能取回已投递的私信', async () => {
+    const app = await start();
+    const sender = 'coo-dmnotify001';
+    const recipient = 'coo-dmnotify002';
+    const senderToken = await joinRoom(app, sender, '阿岚');
+    const recipientToken = await joinRoom(app, recipient, '小满');
+    const auth = { authorization: 'Bearer ' + recipientToken };
+    const controller = new AbortController();
+    const notice = vi.spyOn(RoomHost.prototype, 'whisperNotice').mockRejectedValueOnce(new Error('模拟实时通知失败'));
+    try {
+      const stream = await fetch(app.url + '/v1/stream?since=0', {
+        headers: auth,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
+      });
+      expect(stream.status).toBe(200);
+      const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+
+      const sent = await post(app.url, '/v1/dm', { to: recipient, text: '只存入信箱的私信' }, headers(sender));
+      expect(sent.status).toBe(200);
+      await vi.waitFor(() => expect(notice).toHaveBeenCalledOnce(), { interval: 20, timeout: 3000 });
+      const publicText = '通知失败后仍收到的公开发言';
+      const broadcast = await post(app.url, '/v1/rooms/lobby/action', { type: 'say', text: publicText }, {
+        ...headers(sender), authorization: 'Bearer ' + senderToken,
+      });
+      expect(broadcast.status).toBe(200);
+      let events = '';
+      while (!events.includes(publicText)) {
+        const chunk = await reader.read();
+        expect(chunk.done).toBe(false);
+        events += chunk.value;
+      }
+      expect(events).not.toContain('只存入信箱的私信');
+
+      const page = await get(app.url, '/v1/dm?peer=' + sender + '&after=0', auth);
+      expect(page.body.messages).toEqual([expect.objectContaining({
+        seq: sent.body.message.seq, text: '只存入信箱的私信', unread: true,
+      })]);
+      const summary = await get(app.url, '/v1/dm/threads', auth);
+      expect(summary.body).toMatchObject({ unread: 1, mailUnread: 1 });
+    } finally {
+      controller.abort();
+      notice.mockRestore();
+    }
   });
 
   it('已绑定 Coo 离线且没有聊天时也给家长显示一个会话', async () => {

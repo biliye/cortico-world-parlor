@@ -38,6 +38,7 @@ interface MessagePage {
 type SendAttempt = { text: string; requestId: string; state: 'sending' | 'uncertain' };
 const POS_KEY = 'parlor-dm-pos-v1';
 const PAGE_SIZE = 60;
+const RECONCILE_MS = 30_000;
 
 export const open = ref(false);
 export const threads = ref<DmThread[]>([]);
@@ -70,6 +71,7 @@ export const attempt = computed(() => peer.value ? attempts.get(peer.value.cooId
 
 let searchTimer: number | undefined;
 let refreshTimer: number | undefined;
+let reconcileTimer: number | undefined;
 let epoch = 0;
 let listVersion = 0;
 let listTask: Promise<void> | undefined;
@@ -377,14 +379,27 @@ export function abandonAttempt(): void {
   sendError.value = '';
 }
 
+function refreshDm(): void {
+  if (!available() || document.hidden) return;
+  void loadThreads();
+  if (open.value && peer.value) void loadMessages('newer');
+}
+
 export function openWindow(): void {
   open.value = true;
-  void loadThreads();
-  if (peer.value) void loadMessages('newer');
+  refreshDm();
+  // 信箱先提交，实时提醒可能漏掉一条，即使事件流还连着。窗口开着时低频查漏。
+  reconcileTimer ??= window.setInterval(() => {
+    if (open.value && refreshTimer === undefined) refreshDm();
+  }, RECONCILE_MS);
 }
 
 export function close(): void {
   open.value = false;
+  if (reconcileTimer !== undefined) {
+    window.clearInterval(reconcileTimer);
+    reconcileTimer = undefined;
+  }
   setQuery('');
 }
 
@@ -398,8 +413,7 @@ export function noteWhisper(): void {
   if (!available() || document.hidden || refreshTimer !== undefined) return;
   refreshTimer = window.setTimeout(() => {
     refreshTimer = undefined;
-    void loadThreads();
-    if (open.value && peer.value) void loadMessages('newer');
+    refreshDm();
   }, 300);
 }
 
