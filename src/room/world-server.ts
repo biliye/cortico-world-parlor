@@ -28,7 +28,7 @@ import { GAME_RESPONSE_MAX_BYTES, secondsLeft, type TableLogQuery } from './tabl
 import { TABLE_REPLAY_LIMIT, readTableReplay, type TableReplayQuery } from './table-replay.ts';
 import { parseHandleQuery } from './handles.ts';
 import { isBlockedPort } from './ports.ts';
-import { IdentityRegistry, enableGlobalIdentity, registeredHandle } from './global-identity.ts';
+import { IdentityRegistry, enableGlobalIdentity, registeredHandle, registeredHandles } from './global-identity.ts';
 import { GLOBAL_HEADER, identityOrigin, identityRequest, type GlobalPerson } from './identity-protocol.ts';
 import { HostError, RoomHost } from './room-host.ts';
 import { bearer, clientIpRateKey, headerValue, HttpError, json, readJson } from './http.ts';
@@ -251,6 +251,33 @@ const roomSummary = async (db: Db, room: RoomRow) => {
   };
 };
 
+/** Only aggregate seats and tables for rooms this caller can see. */
+async function roomDirectory(db: Db, cooId: string | null, includeMine = false) {
+  const rows = await db.prepare(`
+    WITH visible_rooms AS (
+      SELECT r.*, COALESCE(r.owner_coo_id = ?, FALSE) OR m.room_id IS NOT NULL AS mine
+      FROM rooms r
+      LEFT JOIN room_members m ON m.room_id = r.id AND m.coo_id = ? AND m.removed_at IS NULL
+      WHERE r.kind = 'room' AND r.archived_at IS NULL
+        AND (r.visibility = 'public' OR r.owner_coo_id = ? OR m.room_id IS NOT NULL)
+    ), seats AS (
+      SELECT s.room_id, COUNT(*) AS n
+      FROM room_seats s JOIN visible_rooms r ON r.id = s.room_id
+      WHERE s.released_at IS NULL AND s.kind <> 'observer' GROUP BY s.room_id
+    ), room_tables AS (
+      SELECT t.room_id, COUNT(*) AS n, array_agg(DISTINCT t.game ORDER BY t.game) AS games
+      FROM tables t JOIN visible_rooms r ON r.id = t.room_id
+      WHERE t.status IN ('open', 'bidding', 'playing') GROUP BY t.room_id
+    )
+    SELECT r.id, r.kind, r.name, r.topic, r.visibility, r.capacity, r.mine,
+           r.last_active_at AS "lastActiveAt", COALESCE(s.n, 0) AS seats,
+           COALESCE(t.n, 0) AS "tableCount", COALESCE(t.games, ARRAY[]::text[]) AS games
+    FROM visible_rooms r LEFT JOIN seats s ON s.room_id = r.id LEFT JOIN room_tables t ON t.room_id = r.id
+    ORDER BY r.last_active_at DESC, r.created_at DESC, r.id ASC
+  `).all<Omit<Awaited<ReturnType<typeof roomSummary>>, 'archived'> & { mine: number }>(cooId, cooId, cooId);
+  return rows.map(({ mine, ...room }) => ({ ...room, archived: false, ...(includeMine ? { mine: Boolean(mine) } : {}) }));
+}
+
 export class WorldServer {
   private readonly story: StoryDb;
   private readonly activity: ActivityHallDb;
@@ -274,6 +301,7 @@ export class WorldServer {
   private readonly activityHallRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 120 }, PUBLIC_RATE_OVERFLOW);
   private readonly activityFeedbackRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: HOUR_MS, limit: 5 }, PUBLIC_RATE_OVERFLOW);
   private peopleInFlight = 0;
+  private webEntryPreviews = 0;
   private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
   private readonly webLoginIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
   private readonly webRedeemIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
@@ -1127,6 +1155,20 @@ export class WorldServer {
     };
   }
 
+  private async tryWebEntryPreview<T>(read: () => Promise<T>): Promise<T | undefined> {
+    if (this.webEntryPreviews >= 2) return undefined;
+    this.webEntryPreviews++;
+    // 收到回执后可以补读。迟到的查询仍占用名额，避免高峰期累积更多查询。
+    const reading = Promise.resolve().then(read).catch(() => undefined).finally(() => { this.webEntryPreviews--; });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 600, undefined); });
+      return await Promise.race([reading, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async webPlayerRoute(req: IncomingMessage, res: ServerResponse, url: URL, method: string): Promise<void> {
     await serveWebPlayerRoute(req, res, url, method, {
       db: this.db,
@@ -1152,6 +1194,8 @@ export class WorldServer {
       assertRoomEntry: (roomId, cooId) => this.assertRoomEntry(roomId, cooId),
       host: (roomId) => this.host(roomId),
       seatOfRow: (roomId, seat) => seatOfRow(this.db, roomId, seat),
+      onlineSeatIds: (roomId) => this.sseHub.onlineSeatIds(roomId),
+      tryEntryPreview: (read) => this.tryWebEntryPreview(read),
       markDirty: (roomId) => this.sseHub.markDirty(roomId),
       pokeClock: () => this.pokeClock(),
     });
@@ -1346,18 +1390,13 @@ export class WorldServer {
     if (method === 'GET' && url.pathname === '/v1/me') {
       const cooId = await this.cooAuth(req);
       const seat = await activeSeatForCoo(this.db, cooId);
-      const visible: RoomRow[] = [];
-      for (const room of await listRooms(this.db, { kind: 'room' })) {
-        if (room.visibility === 'public' || room.ownerCooId === cooId
-          || (await memberOf(this.db, room.id, cooId)) !== null) visible.push(room);
-      }
       json(res, 200, {
         cooId,
         seat: seat ? {
           room: seat.roomId, id: seat.id, name: seat.name, kind: seat.kind, tier: seat.tier,
           handle: await registeredHandle(this.db, seat.cooId),
         } : null,
-        rooms: await Promise.all(visible.map((room) => roomSummary(this.db, room))),
+        rooms: await roomDirectory(this.db, cooId),
       });
       return;
     }
@@ -1507,30 +1546,24 @@ export class WorldServer {
     if (method === 'GET' && url.pathname === '/v1/hall') {
       const cooId = await this.cooOrSeat(req);
       const hall = await this.ensureHall();
-      const hallSeats = await activeSeats(this.db, hall.id);
-      const meSeat = await activeSeatForCoo(this.db, cooId);
-      const visible: RoomRow[] = [];
-      for (const room of await listRooms(this.db, { kind: 'room' })) {
-        if (room.visibility === 'public' || room.ownerCooId === cooId
-          || (await memberOf(this.db, room.id, cooId)) !== null) visible.push(room);
-      }
+      const [hallSeats, meSeat] = await Promise.all([activeSeats(this.db, hall.id), activeSeatForCoo(this.db, cooId)]);
+      const handles = await registeredHandles(this.db, [...hallSeats.map(seat => seat.cooId), cooId]);
+      res.setHeader('cache-control', 'private, no-store');
       json(res, 200, {
         hall: {
           id: hall.id,
           name: hall.name,
           topic: hall.topic,
           capacity: hall.capacity,
-          seats: await Promise.all(hallSeats.map(async (seat) => ({
-            id: seat.id, name: seat.name, kind: seat.kind, handle: await registeredHandle(this.db, seat.cooId),
-          }))),
+          seats: hallSeats.map(seat => ({ id: seat.id, name: seat.name, kind: seat.kind, handle: handles.get(seat.cooId) })),
         },
         me: meSeat
-          ? { room: meSeat.roomId, id: meSeat.id, name: meSeat.name, handle: await registeredHandle(this.db, meSeat.cooId) }
+          ? { room: meSeat.roomId, id: meSeat.id, name: meSeat.name, handle: handles.get(cooId) }
           : null,
-        rooms: await Promise.all(visible.map((room) => roomSummary(this.db, room))),
+        ...(url.searchParams.get('includeRooms') === '0' ? {} : { rooms: await roomDirectory(this.db, cooId) }),
         recruitments: await this.tableDiscovery.recruits(),
         matchables: await this.tableDiscovery.matchables(),
-      });
+      }, req);
       return;
     }
 
@@ -1692,19 +1725,8 @@ export class WorldServer {
     if (method === 'GET' && url.pathname === '/v1/rooms') {
       const all = url.searchParams.get('all') === '1';
       const cooId = all ? await this.cooOrSeat(req) : null;
-      const rooms: RoomRow[] = [];
-      for (const room of await listRooms(this.db, { kind: 'room' })) {
-        if (room.visibility === 'public') {
-          rooms.push(room);
-          continue;
-        }
-        if (!all || cooId === null) continue;
-        if (room.ownerCooId === cooId || (await memberOf(this.db, room.id, cooId)) !== null) rooms.push(room);
-      }
-      json(res, 200, { rooms: await Promise.all(rooms.map(async (room) => ({
-        ...await roomSummary(this.db, room),
-        mine: cooId !== null && (room.ownerCooId === cooId || (await memberOf(this.db, room.id, cooId)) !== null),
-      }))) });
+      if (all) res.setHeader('cache-control', 'private, no-store');
+      json(res, 200, { rooms: await roomDirectory(this.db, cooId, true) }, req);
       return;
     }
 
@@ -2113,6 +2135,7 @@ export class WorldServer {
     }
 
     if (action === 'switch' && method === 'POST') {
+      const started = performance.now();
       const seat = await this.seatAuth(req, roomId);
       const body = await readJson(req);
       const value = typeof body.to === 'string' ? body.to : '';
@@ -2123,22 +2146,35 @@ export class WorldServer {
       const webSession = isWebSeatToken(token) ? await this.webPlayers.seatSession(hashSeatToken(token)) : null;
       if (isWebSeatToken(token) && !webSession) throw new HttpError(401, '网页会话已失效');
       if (webSession?.guest_room_id && target.id !== webSession.guest_room_id) throw new HttpError(403, '游客可在获邀客厅试玩');
+      const moveStarted = performance.now();
+      const timings: { txStartMs?: number; lockRowsMs?: number } = {};
       const moved = await (await this.host(roomId)).switchTo(seat.cooId, target.id, {
+        timings,
         ...(isWebSeatToken(token) ? { token, preserveToken: true } : {}),
         ...(typeof body.name === 'string' ? { name: seat.kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name) } : {}),
       });
       // 网页可在同一次往返取得目的地首屏；继续复用 /room 的本人权限投影。
-      // 换席位已经提交，首屏读取失败仍须交还新令牌，让客户端单独补读。
-      let snapshot: RoomSnapshot | undefined;
-      if (body.includeSnapshot === true) {
-        try {
-          snapshot = await (await this.host(target.id)).snapshot(seat.cooId, { limit: 1 });
-        } catch { /* 不把已成功换席位误报为失败，客户端可用新令牌重读。 */ }
-      }
+      // 换席位已提交，首屏超预算时立即交还新令牌，让客户端单独补读。
+      const snapshotStarted = performance.now();
+      const snapshot = body.includeSnapshot === true
+        ? await this.tryWebEntryPreview(async () => (await this.host(target.id)).snapshot(seat.cooId, { limit: 1 }))
+        : undefined;
+      const snapshotMs = performance.now() - snapshotStarted;
+      const publicSeat = await seatOfRow(this.db, target.id, moved.seat);
+      const segments = [
+        ['room_entry', moveStarted - started],
+        ['seat_move', snapshotStarted - moveStarted],
+        ['tx_start', timings.txStartMs],
+        ['row_locks', timings.lockRowsMs],
+        ['room_snapshot', body.includeSnapshot === true ? snapshotMs : undefined],
+        ['gateway', performance.now() - started],
+      ] as const;
+      res.setHeader('Server-Timing', segments.flatMap(([name, duration]) =>
+        duration === undefined ? [] : [name + ';dur=' + duration.toFixed(1)]).join(', '));
       json(res, 200, {
         ok: true,
         room: target.id,
-        seat: await seatOfRow(this.db, target.id, moved.seat),
+        seat: publicSeat,
         token: moved.token,
         leaveSeq: moved.leaveEvent.seq,
         joinSeq: moved.joinEvent.seq,

@@ -2,7 +2,7 @@
 /** 中性的目的地提示；只有真实请求失败才给出恢复操作。 */
 import Icon from './Icon.vue';
 
-defineProps<{ destination: string; from: string; returning: boolean; error: string }>();
+defineProps<{ destination: string; from: string; returning: boolean; error: string; checkingEntry?: boolean }>();
 defineEmits<{ retry: [] }>();
 </script>
 
@@ -13,8 +13,8 @@ defineEmits<{ retry: [] }>();
       <div class="transit-symbol" aria-hidden="true"><Icon :name="returning ? 'lamp' : 'whale'" /></div>
       <p v-if="from" class="transit-route"><span>{{ from }}</span><span aria-hidden="true">→</span><b>{{ destination }}</b></p>
       <p v-else class="transit-route">即将到达 · {{ destination }}</p>
-      <h1>{{ error ? '暂时没能进入' + destination : returning ? '正在返回大厅' : '正在进入' + destination }}</h1>
-      <p class="transit-description">{{ error || (destination === '大厅' ? '正在为你打开大厅。' : '正在为你打开客厅。') }}</p>
+      <h1>{{ error ? '暂时没能进入' + destination : checkingEntry ? '正在确认入场资格' : returning ? '正在返回大厅' : '正在进入' + destination }}</h1>
+      <p class="transit-description">{{ error || (checkingEntry ? '正在验证这条入场链接。' : '正在读取' + destination + '。') }}</p>
       <div v-if="!error" class="transit-track" aria-hidden="true"><span /></div>
       <button v-else class="btn primary transit-retry" type="button" @click="$emit('retry')">重新连接</button>
     </section>

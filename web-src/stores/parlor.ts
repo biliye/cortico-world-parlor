@@ -2,7 +2,7 @@
  * 状态层：快照、在线名单、客厅目录、SSE、动作与日志。
  * 并发闸门照旧：同一时刻只允许一次快照刷新、一次目录请求；SSE 断了 3 秒后重连。
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api, beginGlobalEntry, finishGlobalEntry, IdentityExpiredError, parentPlay, scopedPath, takeKeyFromHash } from '../api/client.ts';
 import { seatChanged } from '../lib/seat-switch.ts';
 import { decideExpiredSeat } from '../lib/seat-errors.ts';
@@ -15,6 +15,7 @@ import { showToast } from './ui.ts';
 import { backToRoom, enterTable, readView, view, watchTableId } from './view.ts';
 import type { ChatEvent, Directory, HallPayload, HallSeat, RoomCard, SeatConfig, Snapshot, TableSummary } from '../api/types.ts';
 import type { TableEntryResponse, TableRecruitment } from '../../src/room/table-discovery-protocol.ts';
+import type { WebSeatEntry } from '../api/web-player.ts';
 
 export const snapshot = ref<Snapshot | null>(null);
 export const offset = ref(0);
@@ -25,6 +26,7 @@ export const recruitments = ref<TableRecruitment[]>([]);
 export const rooms = ref<RoomCard[]>([]);
 export const hallLoaded = ref(false);
 export const hallError = ref('');
+export const roomDirectoryError = ref('');
 export const bootError = ref('');
 export const log = ref<ChatEvent[]>([]);
 export const roomTransition = ref<{ from: string; to: string; name: string; error: string } | null>(null);
@@ -52,10 +54,11 @@ let reconnectFailures = 0;
 let locationTask: { key: string; promise: Promise<boolean> } | undefined;
 let sharedSeatPending = false;
 let refreshTimer: number | undefined;
-let hallTimer: number | undefined;
 let refreshTask: { key: string; promise: Promise<void> } | undefined;
-let hallFetching = false;
+let hallTask: { promise: Promise<void> } | undefined;
+let directoryTask: { promise: Promise<void> } | undefined;
 let hallAt = 0;
+let directoryAt = 0;
 const seen = new Set<number>();
 let syncEpoch = 0;
 let appliedTableSeq = 0;
@@ -75,6 +78,16 @@ type TablePatch = {
 function seatKey(cfg: SeatConfig | null = seat.value): string {
   return cfg ? JSON.stringify([cfg.room, cfg.seatId, cfg.token, cfg.cooId]) : '';
 }
+
+watch(() => seat.value?.cooId, () => {
+  directoryTask = hallTask = undefined;
+  directoryAt = hallAt = 0;
+  rooms.value = [];
+  hallSeats.value = [];
+  recruitments.value = [];
+  hallLoaded.value = false;
+  roomDirectoryError.value = hallError.value = '';
+}, { flush: 'sync' });
 
 function replaceRoomUrl(room: string, resetView = true): void {
   const params = new URLSearchParams(location.search);
@@ -99,10 +112,6 @@ function adoptSharedSeat(): boolean {
     || stored.seatId !== previous.seatId || stored.cooId !== previous.cooId;
   if (moved) { resetRoomState(); backToRoom(); }
   else syncEpoch += 1; // 同席位只换令牌，保留牌桌视图及输入。
-  if (stored?.cooId !== previous?.cooId) {
-    rooms.value = []; hallSeats.value = []; recruitments.value = [];
-    hallLoaded.value = false; hallAt = 0; hallError.value = '';
-  }
   adoptSeat(stored, stored ? '' : '这台浏览器的席位已退出，请重新加入。');
   if (stored) replaceRoomUrl(stored.room, moved);
   return true;
@@ -373,38 +382,62 @@ export function scheduleRefresh(delay = 120): void {
   }, delay);
 }
 
-/** 大厅目录比快照还贵：加入/离开的高峰期最多 1.2 秒取一次。 */
-export function scheduleHallRefresh(): void {
-  if (!seat.value || hallTimer) return;
-  hallTimer = window.setTimeout(() => {
-    hallTimer = undefined;
-    void loadHall(true);
-  }, 1200);
+const HALL_CACHE_MS = 8000;
+
+export async function loadRoomDirectory(force = false): Promise<void> {
+  const cfg = seat.value;
+  if (!cfg) return;
+  if (directoryTask) return directoryTask.promise;
+  if (!force && hallLoaded.value && Date.now() - directoryAt < HALL_CACHE_MS) return;
+  const task = { promise: Promise.resolve() };
+  directoryTask = task;
+  task.promise = (async () => {
+    try {
+      const directory = await api<Directory>('/v1/rooms?all=1');
+      if (directoryTask !== task) return;
+      rooms.value = (directory.rooms || []).filter((room) => !room.archived);
+      directoryAt = Date.now();
+      hallLoaded.value = true;
+      roomDirectoryError.value = '';
+    } catch (error) {
+      if (directoryTask !== task) return;
+      if ((error as { status?: number }).status === 401) await handleExpiredSeat(cfg.token);
+      if (directoryTask === task) roomDirectoryError.value = (error as Error).message || String(error);
+    } finally {
+      if (directoryTask === task) directoryTask = undefined;
+    }
+  })();
+  return task.promise;
+}
+
+async function loadHallSummary(force: boolean): Promise<void> {
+  const cfg = seat.value;
+  if (!cfg) return;
+  if (hallTask) return hallTask.promise;
+  if (!force && hallAt && Date.now() - hallAt < HALL_CACHE_MS) return;
+  const task = { promise: Promise.resolve() };
+  hallTask = task;
+  task.promise = (async () => {
+    try {
+      const payload = await api<HallPayload>('/v1/hall?includeRooms=0');
+      if (hallTask !== task) return;
+      hallSeats.value = payload.hall?.seats || [];
+      recruitments.value = payload.recruitments || [];
+      hallAt = Date.now();
+      hallError.value = '';
+    } catch (error) {
+      if (hallTask !== task) return;
+      if ((error as { status?: number }).status === 401) await handleExpiredSeat(cfg.token);
+      if (hallTask === task) hallError.value = (error as Error).message || String(error);
+    } finally {
+      if (hallTask === task) hallTask = undefined;
+    }
+  })();
+  return task.promise;
 }
 
 export async function loadHall(force = false): Promise<void> {
-  if (!seat.value || hallFetching) return;
-  if (!force && hallLoaded.value && Date.now() - hallAt < 8000) return;
-  hallFetching = true;
-  try {
-    const [payload, directory] = await Promise.all([
-      api<HallPayload>('/v1/hall'),
-      api<Directory>('/v1/rooms?all=1'),
-    ]);
-    hallSeats.value = payload.hall?.seats || [];
-    recruitments.value = payload.recruitments || [];
-    rooms.value = (directory.rooms || []).filter((room) => !room.archived);
-    hallAt = Date.now();
-    hallLoaded.value = true;
-    hallError.value = '';
-  } catch (error) {
-    if ((error as { status?: number }).status === 401) {
-      await handleExpiredSeat((error as { seatToken?: string }).seatToken || seat.value?.token || '');
-    }
-    hallError.value = (error as Error).message || String(error);
-  } finally {
-    hallFetching = false;
-  }
+  await Promise.all([loadHallSummary(force), loadRoomDirectory(force)]);
 }
 
 function handleEvent(event: ChatEvent): void {
@@ -420,7 +453,6 @@ function handleEvent(event: ChatEvent): void {
   if (type === 'parlor.whisper') noteWhisper();
   if (type === 'parlor.joined' || type === 'parlor.left') {
     scheduleRefresh(1000);
-    scheduleHallRefresh();
   }
   if (type === 'parlor.ledger') {
     scheduleRefresh(120);
@@ -478,6 +510,7 @@ export function connect(refreshOnOpen = true): void {
   const currentSeat = seat.value;
   if (!currentSeat) return;
   disconnect();
+  performance.clearMarks('parlor:sse-first-frame');
   connection.value = 'connecting';
   const source = new AbortController();
   stream = source;
@@ -507,6 +540,7 @@ async function readRoomStream(path: string, token: string, source: AbortControll
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
+    let firstFrame = true;
     while (stream === source) {
       const { value, done } = await reader.read();
       if (done || stream !== source) return;
@@ -514,6 +548,10 @@ async function readRoomStream(path: string, token: string, source: AbortControll
       buffer += value;
       let boundary: RegExpExecArray | null;
       while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        if (firstFrame) {
+          performance.mark('parlor:sse-first-frame');
+          firstFrame = false;
+        }
         const data = buffer.slice(0, boundary.index).split(/\r?\n/)
           .filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
         buffer = buffer.slice(boundary.index + boundary[0].length);
@@ -929,8 +967,12 @@ export async function leaveRoomTable(): Promise<boolean> {
 }
 
 /** 首次进入：钥匙/统一身份票据 → 取第一份快照 → 连 SSE。没有席位时返回 false。 */
-export async function boot(): Promise<boolean> {
+export async function boot(webEntry?: WebSeatEntry): Promise<boolean> {
   const previousSeat = seat.value;
+  if (webEntry) {
+    history.replaceState(history.state, '', webEntry.href);
+    saveSeat(webEntry.seat);
+  }
   const identityArgs = new URLSearchParams(location.hash.slice(1));
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   const explicitEntry = identityArgs.has('identity') || identityArgs.has('key');
@@ -991,7 +1033,11 @@ export async function boot(): Promise<boolean> {
   const target = new URLSearchParams(entrySearch);
   const wanted = useEntryRoom ? target.get('room') || '' : '';
   history.replaceState({ ...history.state, parlor: true }, '', location.pathname + entrySearch);
-  await syncLocation();
+  const initial = webEntry?.snapshot;
+  // 首次入座的回执与快照对应同一个席位；旧网关、接管与恢复仍查当前位置。
+  const useInitial = initial && initial.id === seat.value.room && initial.seat?.id === seat.value.seatId
+    && seatKey(readStoredSeat()) === seatKey() && !readPendingEntry();
+  if (!useInitial) await syncLocation();
   if (!seat.value) return false;
   const unfinishedEntry = readPendingEntry();
   if (unfinishedEntry && await enterDiscoveredTable(unfinishedEntry.target)) return false;
@@ -1002,7 +1048,16 @@ export async function boot(): Promise<boolean> {
   }
   if (wanted) history.replaceState({ ...history.state, parlor: true }, '', location.pathname + entrySearch);
   else if (target.get('room') !== seat.value.room) replaceRoomUrl(seat.value.room);
-  await refreshSnapshot();
+  if (useInitial) {
+    syncEpoch += 1;
+    snapshot.value = initial;
+    offset.value = initial.now - Date.now();
+  } else {
+    await refreshSnapshot();
+  }
+  if (snapshot.value && snapshot.value.id === seat.value?.room && !performance.getEntriesByName('parlor:room-snapshot-ready').length) {
+    performance.mark('parlor:room-snapshot-ready');
+  }
   latest.value = snapshot.value?.latest || 0;
   connect(false);
   void seedLog();

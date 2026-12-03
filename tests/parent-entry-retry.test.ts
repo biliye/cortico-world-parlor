@@ -65,7 +65,7 @@ beforeEach(async () => {
     replaceState: vi.fn(() => { (globalThis as any).location.hash = ''; }),
     pushState: vi.fn(),
   });
-  vi.stubGlobal('performance', { getEntriesByType: () => [] });
+  vi.stubGlobal('performance', { getEntriesByType: () => [], getEntriesByName: () => [], clearMarks: vi.fn(), mark: vi.fn() });
   vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
   vi.stubGlobal('window', { setTimeout, clearTimeout });
@@ -78,6 +78,31 @@ beforeEach(async () => {
   client = await import(clientPath);
   session.seat.value = null;
   session.readStoredSeat.mockImplementation(() => session.seat.value);
+});
+
+it.each(['matched', 'mismatched', 'legacy'])('网页入场的首屏回执 %s 保持席位与快照一致', async (kind) => {
+  const seat = { room: 'room1', seatId: 's1', name: '玩家', token: 'web-fixture', cooId: 'c1', cooSecret: 'seat-only' };
+  const snapshot = { id: 'room1', seat: { id: 's1', name: '玩家' }, now: Date.now(), latest: 5 };
+  session.saveSeat.mockImplementation((next: typeof seat) => { session.seat.value = next; });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
+  mocks.api.mockImplementation(async (path: string) => {
+    if (path === '/v1/me/location') return { room: seat.room, seat: snapshot.seat };
+    if (path === '/v1/room?limit=1') return snapshot;
+    return { events: [] };
+  });
+  const initial = kind === 'legacy' ? undefined : {
+    ...snapshot, seat: { ...snapshot.seat, id: kind === 'matched' ? 's1' : 'superseded' },
+  };
+
+  try {
+    await expect(store.boot({ href: '/play?room=room1', seat, snapshot: initial })).resolves.toBe(true);
+    expect(store.snapshot.value).toEqual(snapshot);
+    const requests = mocks.api.mock.calls.map(([path]) => path).filter(path => !path.startsWith('/v1/replay'));
+    expect(requests).toEqual(kind === 'matched' ? [] : ['/v1/me/location', '/v1/room?limit=1']);
+    expect(performance.mark).toHaveBeenCalledWith('parlor:room-snapshot-ready');
+  } finally {
+    store.disconnect();
+  }
 });
 
 describe('家长钥匙的重试', () => {

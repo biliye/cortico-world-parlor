@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import { ApiError } from '../api/client.ts';
 import { uncertainWebResult, webPlayerRequest } from '../api/web-player.ts';
 
@@ -30,7 +30,10 @@ async function load() {
     loading.value = false;
   }
 }
-onMounted(load);
+function loadWhenOpened(event: Event): void {
+  const details = event.currentTarget as HTMLDetailsElement;
+  if (details.open && !invites.value && !listError.value) void load();
+}
 
 async function change(id?: string) {
   if (busy.value || loading.value || listError.value || !invites.value) return;
@@ -80,7 +83,7 @@ async function copyLink() {
 </script>
 
 <template>
-  <details>
+  <details @toggle="loadWhenOpened">
     <summary>邀请朋友试玩</summary>
     <p>链接 7 天内可用一次，朋友填写昵称后可在试玩客厅玩 24 小时。</p>
     <p v-if="loading" role="status">正在读取邀请…</p>

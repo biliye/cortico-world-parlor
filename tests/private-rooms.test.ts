@@ -45,7 +45,7 @@ const post = async (base: string, path: string, body: unknown, headers: Record<s
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
-  return { status: response.status, body: await response.json() as Record<string, unknown> };
+  return { status: response.status, headers: response.headers, body: await response.json() as Record<string, unknown> };
 };
 
 const get = async (base: string, path: string, headers: Record<string, string>) => {
@@ -67,7 +67,7 @@ const switchTo = async (app: WorldServer, token: string, from: string, to: strin
     headers: { 'content-type': 'application/json', ...bearer(token) },
     body: JSON.stringify({ to }),
   });
-  return { status: response.status, body: await response.json() as Record<string, unknown> };
+  return { status: response.status, headers: response.headers, body: await response.json() as Record<string, unknown> };
 };
 
 const makePrivate = async (app: WorldServer, owner: string, name: string): Promise<string> => {
@@ -96,6 +96,10 @@ describe('切厅首屏快照', () => {
     const room = await makePrivate(app, O, '首屏私密厅');
     const moved = await post(app.url, '/v1/rooms/lobby/switch', { to: room, includeSnapshot: true }, bearer(token));
     expect(moved.status).toBe(200);
+    const timings = moved.headers.get('server-timing');
+    for (const segment of ['room_entry', 'seat_move', 'tx_start', 'row_locks', 'room_snapshot', 'gateway']) {
+      expect(timings).toMatch(new RegExp(segment + ';dur=\\d+\\.\\d'));
+    }
     const next = moved.body.token as string;
     const view = await get(app.url, `/v1/rooms/${room}/room?limit=1`, bearer(next));
     expect(view.status).toBe(200);
@@ -106,25 +110,33 @@ describe('切厅首屏快照', () => {
     try {
       const legacy = await switchTo(app, next, room, 'hall');
       expect(legacy.status).toBe(200);
+      expect(legacy.headers.get('server-timing')).not.toContain('room_snapshot');
       expect(legacy.body).not.toHaveProperty('snapshot');
       expect(spy).not.toHaveBeenCalled();
     } finally { spy.mockRestore(); }
   });
 
-  it('首屏读取失败不丢失已提交的新令牌，客户端仍能补读', async () => {
+  it('首屏读取超预算不扣住已提交的新令牌，客户端仍能补读', async () => {
     const { app } = await start();
     const token = await enter(app, O, '房主');
     const room = await makePrivate(app, O, '可恢复首屏');
-    const spy = vi.spyOn(snapshotHost, 'snapshot').mockRejectedValueOnce(new Error('临时快照失败'));
+    let release: (() => void) | undefined;
+    const spy = vi.spyOn(snapshotHost, 'snapshot').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      release = () => reject(new Error('快照延迟结束'));
+    }));
     try {
       const moved = await post(app.url, '/v1/rooms/lobby/switch', { to: room, includeSnapshot: true }, bearer(token));
       expect(moved.status).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(1);
       expect(moved.body).not.toHaveProperty('snapshot');
       expect(moved.body.token).toBeTruthy();
       const view = await get(app.url, `/v1/rooms/${room}/room?limit=1`, bearer(moved.body.token as string));
       expect(view.status).toBe(200);
       expect(view.body.id).toBe(room);
-    } finally { spy.mockRestore(); }
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
   });
 
   it('请求附带首屏不能绕过私密厅准入', async () => {

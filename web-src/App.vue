@@ -3,26 +3,29 @@
  * 根组件：没有席位显示加入页；有席位按「大厅 / 客厅 / 牌桌」三层渲染。
  * 由 vue-loader 载入；网页只剩这一套客户端（旧 play.js 已在 0.40.0 下线）。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { noteWhisper } from './stores/dm.ts';
 import AppShell from './components/AppShell.vue';
 import RoomTransition from './components/RoomTransition.vue';
 import { startAnnouncementWatch } from './stores/announcements.ts';
 import { boot, snapshot, syncRouteRoom, syncLocation, connect, connection, scheduleRefresh, roomTransition, finishRoomTransition, onSeatStorage } from './stores/parlor.ts';
 import { fetchHealth, IdentityExpiredError } from './api/client.ts';
+import type { WebSeatEntry } from './api/web-player.ts';
 import { entryNotice, seat } from './stores/session.ts';
 import { divinationAvailable, readView, view, wantHall } from './stores/view.ts';
 import JoinView from './views/JoinView.vue';
 import LobbyView from './views/LobbyView.vue';
 import RoomView from './views/RoomView.vue';
-import TableView from './views/TableView.vue';
-import StoryView from './views/StoryView.vue';
-import DivinationView from './views/DivinationView.vue';
-import ActivityHallView from './views/ActivityHallView.vue';
-import DivinationNotice from './components/DivinationNotice.vue';
 import { ACTIVITY_HALL_CAPABILITY } from '../src/room/activity-survey-protocol.ts';
 import { DIVINATION_CAPABILITY, DIVINATION_ROOM } from '../src/room/divination-protocol.ts';
+import { deferredView } from './lib/deferred-view.ts';
 import { parseGuestInvite, wantsWebEntry } from './lib/entry.ts';
+
+const TableView = deferredView(() => import('./views/TableView.vue'));
+const StoryView = deferredView(() => import('./views/StoryView.vue'));
+const DivinationView = deferredView(() => import('./views/DivinationView.vue'));
+const ActivityHallView = deferredView(() => import('./views/ActivityHallView.vue'));
+const DivinationNotice = defineAsyncComponent(() => import('./components/DivinationNotice.vue'));
 
 const ready = ref(false);
 const inviteCode = ref('');
@@ -45,7 +48,7 @@ const storyJoining = () => new URLSearchParams(location.search).get('join') === 
 const activityFromParent = () => new URLSearchParams(location.search).get('from') === 'parent';
 const standaloneActivity = () => view.value === 'activity' && activityFromParent();
 const storyAvailability = ref<'checking' | 'available' | 'unsupported' | 'unreachable'>('checking');
-let entering = false;
+const entering = ref(false);
 const destination = computed(() => roomTransition.value?.name ||
   ((new URLSearchParams(location.search).get('room') || seat.value?.room) === 'hall' ? '大厅' : '客厅'));
 
@@ -71,16 +74,16 @@ async function retry(): Promise<void> {
   }
 }
 
-async function enter(): Promise<void> {
-  entryPage.value = wantsWebEntry(location.search, location.hash);
+async function enter(webEntry?: WebSeatEntry): Promise<void> {
+  if (entering.value) return;
+  entryPage.value = !webEntry && wantsWebEntry(location.search, location.hash);
   if (entryPage.value || standaloneActivity()) return;
-  if (entering) return;
   inviteCode.value = '';
-  entering = true;
+  entering.value = true;
   failed.value = '';
   retryable.value = false;
   try {
-    ready.value = await boot();
+    ready.value = await boot(webEntry);
     if (ready.value) {
       readView();
       startAnnouncementWatch();
@@ -90,7 +93,7 @@ async function enter(): Promise<void> {
     retryable.value = !(error instanceof IdentityExpiredError);
     ready.value = false;
   } finally {
-    entering = false;
+    entering.value = false;
   }
 }
 
@@ -110,7 +113,7 @@ function onPopState(): void {
 }
 
 function restoreForeground(): void {
-  if (document.visibilityState !== 'hidden' && seat.value && !standaloneActivity()) {
+  if (!entering.value && document.visibilityState !== 'hidden' && seat.value && !standaloneActivity()) {
     noteWhisper();
     void syncLocation().then(() => {
       if (connection.value !== 'on') connect(); else scheduleRefresh(0);
@@ -169,7 +172,7 @@ watch(seat, (next) => {
   <DivinationView v-else-if="!seat && view === 'divination'" standalone />
   <StoryView v-else-if="!seat && view === 'story' && !storyJoining()" />
   <ActivityHallView v-else-if="view === 'activity' && (!seat || activityFromParent() || !!failed)" standalone :from-parent="activityFromParent()" />
-  <JoinView v-else-if="entryPage || !seat" :initial-error="failed || entryNotice" :can-retry="!!failed && retryable"
+  <JoinView v-else-if="entryPage || (!seat && !entering)" :initial-error="failed || entryNotice" :can-retry="!!failed && retryable"
     :invite-code="inviteCode" :show-activity="activityAvailable" @redeemed="inviteCode = ''" @entered="enter" @retry="enter" />
   <AppShell v-else-if="ready && !roomTransition" :show-story="storyAvailability === 'available' || storyAvailability === 'unreachable'"
     :show-divination="divinationAvailable" :show-activity="activityAvailable">
@@ -185,6 +188,7 @@ watch(seat, (next) => {
     :destination="destination"
     :from="roomTransition?.from || ''"
     :returning="roomTransition?.to === 'hall'"
+    :checking-entry="entering && !seat"
     :error="roomTransition ? roomTransition.error : failed"
     @retry="retry"
   />

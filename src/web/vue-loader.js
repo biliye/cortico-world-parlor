@@ -18,8 +18,7 @@ document.addEventListener('securitypolicyviolation', (event) => {
   console.error('[parlor] CSP 拦截', event.violatedDirective, event.blockedURI);
 });
 
-// 版本串只改 play.html 里这一处：loader 自己带什么版本，Vue 包与样式就跟着带什么。
-// 静态资源有 5 分钟缓存，改了包却不换串，页面会继续跑旧文件。
+// 发布时同步 play.html 的预载和 loader 版本；正式请求沿用 loader 的同一版本。
 const version = new URL(import.meta.url).searchParams.get('v') || '';
 const withVersion = (path) => (version ? path + '?v=' + encodeURIComponent(version) : path);
 const style = document.createElement('link');
@@ -27,8 +26,25 @@ style.rel = 'stylesheet';
 style.href = new URL(withVersion('./vue/vue-style.css'), import.meta.url).href;
 document.head.append(style);
 
-import(withVersion('./vue/main.js')).catch((error) => {
-  console.error('[parlor] 客户端载入失败', error);
-  const box = document.getElementById('boot-note');
-  if (box) box.textContent = '页面载入失败，请刷新重试。';
-});
+const bootState = document.getElementById('boot-state');
+const bootNote = document.getElementById('boot-note');
+const bootDetail = document.getElementById('boot-detail');
+const bootRetry = document.getElementById('boot-retry');
+bootRetry?.addEventListener('click', () => location.reload());
+const slow = window.setTimeout(() => {
+  if (bootDetail) bootDetail.textContent = '网速较慢，会馆还在加载。';
+  if (bootRetry) bootRetry.hidden = false;
+}, 5000);
+
+import(withVersion('./vue/main.js'))
+  .catch((error) => {
+    console.error('[parlor] 客户端载入失败', error);
+    if (bootState) {
+      bootState.dataset.loading = 'false';
+      if (!bootState.isConnected) document.getElementById('app')?.replaceChildren(bootState);
+    }
+    if (bootNote) bootNote.textContent = '页面载入失败';
+    if (bootDetail) bootDetail.textContent = '可以刷新页面重试。';
+    if (bootRetry) bootRetry.hidden = false;
+  })
+  .finally(() => window.clearTimeout(slow));

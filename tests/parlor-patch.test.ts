@@ -79,6 +79,54 @@ afterEach(() => { store.disconnect(); vi.clearAllTimers(); vi.useRealTimers(); v
 const roomCalls = () => mocks.api.mock.calls.filter(([path]) => path === '/v1/room?limit=1');
 const tableCalls = () => mocks.api.mock.calls.filter(([path]) => path === '/v1/table');
 
+describe('换客厅的目录', () => {
+  it('冷读只请求目录，大厅与弹窗并发复用同一次请求', async () => {
+    const directory = deferred();
+    mocks.api.mockImplementation((path: string) => path === '/v1/rooms?all=1'
+      ? directory.promise : Promise.resolve({ hall: { seats: [{ id: 's1' }] } }));
+
+    const opened = store.loadRoomDirectory();
+    expect(mocks.api.mock.calls).toEqual([['/v1/rooms?all=1']]);
+    const lobby = store.loadHall(true);
+    expect(mocks.api.mock.calls).toEqual([['/v1/rooms?all=1'], ['/v1/hall?includeRooms=0']]);
+    directory.resolve({ rooms: [{ id: 'room1' }] });
+    await Promise.all([opened, lobby]);
+
+    session.seat.value = { ...session.seat.value, room: 'room2', seatId: 's2', token: 'next-token' };
+    await store.loadRoomDirectory();
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+    expect(store.rooms.value).toEqual([{ id: 'room1' }]);
+    expect(store.hallSeats.value).toEqual([{ id: 's1' }]);
+  });
+
+  it('换身份后清目录，新请求不等旧身份的回包', async () => {
+    const oldDirectory = deferred();
+    mocks.api.mockResolvedValueOnce({ rooms: [{ id: 'old-private-room' }] });
+    await store.loadRoomDirectory();
+    mocks.api.mockReturnValueOnce(oldDirectory.promise);
+    const refresh = store.loadRoomDirectory(true);
+
+    session.seat.value = { ...session.seat.value, cooId: 'c2', token: 'other-token' };
+    expect(store.rooms.value).toEqual([]);
+    expect(store.hallLoaded.value).toBe(false);
+    mocks.api.mockResolvedValueOnce({ rooms: [{ id: 'new-room' }] });
+    await store.loadRoomDirectory();
+    oldDirectory.resolve({ rooms: [{ id: 'old-private-room' }] });
+    await refresh;
+
+    expect(store.rooms.value).toEqual([{ id: 'new-room' }]);
+  });
+
+  it('客厅的入离事件只刷新该厅的快照', async () => {
+    mocks.api.mockResolvedValue(snap());
+    store.connect(false);
+    Stream.last.emit(2, 'parlor.joined');
+    Stream.last.emit(3, 'parlor.left');
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(mocks.api.mock.calls).toEqual([['/v1/room?limit=1']]);
+  });
+});
+
 describe('H2/H3：多个窗口跟随最新席位', () => {
   let stored: any;
   let address: any;

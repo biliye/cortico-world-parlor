@@ -5,11 +5,13 @@ import type { CooAccountDb, ParentAccount } from './coo-account-db.ts';
 import { withTransaction, type Db } from './db.ts';
 import type { IdentityRegistry } from './global-identity.ts';
 import { bearer, HttpError, json, readJson } from './http.ts';
-import type { Seat } from './protocol.ts';
+import type { RoomSnapshot, Seat } from './protocol.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo, hashSeatToken, seatByTokenHash, type RoomRow, type SeatRow } from './room-seat-db.ts';
 import { lockCooRows } from './storage/locks.ts';
 import { isWebSeatToken, type WebPlayerDb } from './web-player-db.ts';
+
+const INLINE_SNAPSHOT_MAX_BYTES = 32 * 1024;
 
 export interface WebPlayerRouteContext {
   db: Db;
@@ -35,6 +37,8 @@ export interface WebPlayerRouteContext {
   assertRoomEntry(roomId: string, cooId: string): Promise<void>;
   host(roomId: string): Promise<RoomHost>;
   seatOfRow(roomId: string, seat: SeatRow): Promise<Seat>;
+  onlineSeatIds(roomId: string): string[];
+  tryEntryPreview<T>(read: () => Promise<T>): Promise<T | undefined>;
   markDirty(roomId: string): void;
   pokeClock(): void;
 }
@@ -56,6 +60,13 @@ async function webInviteIssuer(req: IncomingMessage, cookie: string, ctx: WebPla
     }
   }
   throw new HttpError(403, '请用正式会馆账号或家长钥匙登录后发码');
+}
+
+async function playerStatus(ctx: WebPlayerRouteContext, cooId: string, guest: boolean, expiresAt: number) {
+  return {
+    name: await ctx.coo.cooDisplayName(cooId), guest, expiresAt,
+    seated: !!await activeSeatForCoo(ctx.db, cooId),
+  };
 }
 
 export async function serveWebPlayerRoute(
@@ -112,14 +123,19 @@ export async function serveWebPlayerRoute(
     } else if (await ctx.webPlayers.session(cookie)) {
       throw new HttpError(409, '请先退出当前会馆登录');
     }
-    const session = path === 'login' ? await ctx.webPlayers.login(body) : await ctx.webPlayers.redeem(body, async (id, name) => {
+    const redeemed = path === 'redeem' ? await ctx.webPlayers.redeem(body, async (id, name) => {
       const secret = randomBytes(32).toString('base64url');
       if (ctx.identityAuthority === 'self') await ctx.registry.enroll(id, secret, name, 'human');
       else if (await ctx.coo.registerCoo(id, secret, 'human', name) !== 'ok') throw new HttpError(500, '无法建立游客身份');
-    });
+    }) : undefined;
+    const session = redeemed ?? await ctx.webPlayers.login(body);
     await ctx.logoutWebPlayer(cookie);
+    // 旧客户端只取回执。已经建立会话时，摘要读失败可由 /me 补读。
+    const player = body.includePlayer !== true ? undefined : redeemed
+      ? { name: redeemed.guestName, guest: true, expiresAt: redeemed.expiresAt, seated: false }
+      : await ctx.tryEntryPreview(() => playerStatus(ctx, session.cooId, false, session.expiresAt));
     res.setHeader('set-cookie', ctx.webCookie(session.token, session.expiresAt));
-    json(res, 200, { ok: true });
+    json(res, 200, { ok: true, ...(player ? { player } : {}) });
     return;
   }
   if (path === 'logout' && method === 'POST') {
@@ -164,18 +180,13 @@ export async function serveWebPlayerRoute(
   if (path === 'me' && method === 'GET') {
     const session = await ctx.webPlayers.session(cookie);
     if (!session) throw new HttpError(401, '请登录会馆');
-    json(res, 200, {
-      name: await ctx.coo.cooDisplayName(session.coo_id),
-      guest: !session.account_id,
-      expiresAt: Number(session.expires_at),
-      seated: !!await activeSeatForCoo(ctx.db, session.coo_id),
-    });
+    json(res, 200, await playerStatus(ctx, session.coo_id, !session.account_id, Number(session.expires_at)));
     return;
   }
   if (path === 'play' && method === 'POST') {
     const body = await readJson(req);
     const hall = await ctx.ensureHall();
-    const result = await withTransaction(ctx.db, async () => {
+    const { tookNewSeat, ...result } = await withTransaction(ctx.db, async () => {
       const session = await ctx.webPlayers.session(cookie, true);
       if (!session) throw new HttpError(401, '网页会话已失效，请重新登录或领取邀请');
       const player = session.coo_id;
@@ -197,13 +208,24 @@ export async function serveWebPlayerRoute(
         : await host.join(player, { token, name, kind: 'human', tier: 'off' });
       await ctx.webPlayers.bindSeat(session, token);
       return {
+        tookNewSeat: !current,
         room: roomId, token, guest: !session.account_id, tableId: (await host.tableLock(player))?.tableId,
         seat: await ctx.seatOfRow(roomId, joined.seat),
         identity: { cooId: player, cooSecret: 'seat-only' },
       };
     });
     ctx.markDirty(result.room);
-    json(res, 200, result);
+    let snapshot: RoomSnapshot | undefined;
+    if (tookNewSeat && body.includeSnapshot === true) {
+      snapshot = await ctx.tryEntryPreview(async () => {
+        const projected = await (await ctx.host(result.room)).snapshot(result.identity.cooId, { limit: 1 });
+        if (projected.seat.id !== result.seat.id) return undefined;
+        const initial = { ...projected, online: ctx.onlineSeatIds(result.room) };
+        // 大快照由独立接口压缩返回，避免拖长带令牌的未压缩回执。
+        if (Buffer.byteLength(JSON.stringify(initial)) <= INLINE_SNAPSHOT_MAX_BYTES) return initial;
+      });
+    }
+    json(res, 200, { ...result, ...(snapshot ? { snapshot } : {}) });
     return;
   }
   throw new HttpError(404, '没有这个会馆登录接口');

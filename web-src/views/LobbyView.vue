@@ -14,7 +14,7 @@ import { isFavorite, toggleFavorite } from '../stores/club.ts';
 import { sheetOpen } from '../stores/chat.ts';
 import { hallSection } from '../stores/hall.ts';
 import {
-  goRoom, hallError, hallLoaded, hallSeats, loadHall, refreshSnapshot, rooms, snapshot,
+  goRoom, hallError, hallLoaded, hallSeats, loadHall, refreshSnapshot, roomDirectoryError, rooms, snapshot,
 } from '../stores/parlor.ts';
 import type { RoomCard } from '../api/types.ts';
 
@@ -345,8 +345,8 @@ async function createRoom(): Promise<void> {
           <span v-if="roomPageCount > 1" class="directory-page-status" role="status">第 {{ roomPage }} / {{ roomPageCount }} 页</span>
 
           <p v-if="notice" class="warn">{{ notice }}</p>
-          <p v-if="!hallLoaded" class="muted hall-note">正在加载客厅…</p>
-          <p v-else-if="hallError && !rooms.length" class="warn hall-note">取不到大厅：{{ hallError }}</p>
+          <p v-if="roomDirectoryError && !rooms.length" class="warn hall-note" role="status">取不到客厅目录：{{ roomDirectoryError }}</p>
+          <p v-else-if="!hallLoaded" class="muted hall-note" role="status">正在加载客厅…</p>
           <div v-else class="posters hall-rooms-list">
             <div v-if="!filteredRooms.length" class="club-empty">
               <p>{{ emptyText() }}</p>

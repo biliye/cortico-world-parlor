@@ -22,7 +22,7 @@ it.each([
   const root = mkdtempSync(join(scratch, 'parlor-release-'));
   try {
     mkdirSync(join(root, 'src/room'), { recursive: true });
-    mkdirSync(join(root, 'src/web'), { recursive: true });
+    mkdirSync(join(root, 'src/web/vue'), { recursive: true });
     mkdirSync(join(root, 'scripts'));
     if (kind === 'world') {
       writeFileSync(join(root, 'package.json'), JSON.stringify({
@@ -48,7 +48,7 @@ it.each([
       const html = readFileSync(new URL(`../src/web/${name}.html`, import.meta.url), 'utf8');
       writeFileSync(join(root, `src/web/${name}.html`), html);
     }
-    for (const file of ['theme.js', 'play.css', 'club.css', 'appearance.css', 'night.css', 'vue-loader.js',
+    for (const file of ['theme.js', 'play.css', 'club.css', 'appearance.css', 'night.css', 'vue-loader.js', 'vue/main.js', 'vue/vue-style.css',
       'parent.css', 'parent.js', 'support.css', 'support.js', 'identity.js', 'brand-new.js', 'new-style.css']) {
       writeFileSync(join(root, 'src/web', file), '');
     }

@@ -19,7 +19,7 @@ import { MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './d
 import { DIVINATION_ROOM, isDivinationRoom } from './divination-protocol.ts';
 import { EventDb } from './event-db.ts';
 import { parseHandleQuery } from './handles.ts';
-import { registeredHandle } from './global-identity.ts';
+import { registeredHandle, registeredHandles } from './global-identity.ts';
 import { LedgerDb } from './ledger-db.ts';
 import { MailDb } from './mail-db.ts';
 import { mentionsInText } from './mentions.ts';
@@ -398,7 +398,14 @@ export class RoomHost {
   }
 
   /** 原子换房：源客厅写离开事件并释放席位，目标客厅拿新席位并写入加入事件。 */
-  async switchTo(cooId: string, targetRoomId: string, input: { name?: string; token?: string; preserveToken?: boolean; idleBefore?: number; allowIdleMove?: () => boolean } = {}): Promise<SwitchResult> {
+  async switchTo(cooId: string, targetRoomId: string, input: {
+    name?: string;
+    token?: string;
+    preserveToken?: boolean;
+    idleBefore?: number;
+    allowIdleMove?: () => boolean;
+    timings?: { txStartMs?: number; lockRowsMs?: number };
+  } = {}): Promise<SwitchResult> {
     if (targetRoomId === this.roomId) throw new HostError('invalid', '已经在这个客厅里');
     const source = await this.requireRoom();
     const target = await getRoom(this.db, targetRoomId);
@@ -412,9 +419,13 @@ export class RoomHost {
     const now = this.now();
     const targetFrom = await this.events.latest(targetRoomId);
 
+    const txRequested = performance.now();
     return withTransaction(this.db, async () => {
+      const lockStarted = performance.now();
+      if (input.timings) input.timings.txStartMs = lockStarted - txRequested;
       await lockCooRows(this.db, [cooId]);
       for (const roomId of [this.roomId, targetRoomId].sort()) await lockRoomRow(this.db, roomId);
+      if (input.timings) input.timings.lockRowsMs = performance.now() - lockStarted;
       const current = await this.seatOf(cooId);
       if (!current || current.id !== seat.id) throw new HostError('conflict', '席位已经变化，请刷新后重试');
       if (input.preserveToken && (current.tokenHash !== seat.tokenHash
@@ -594,9 +605,8 @@ export class RoomHost {
     const latest = await this.events.latest(this.roomId);
     const room = await this.requireRoom();
     const seatRows = await this.seats();
-    const handles = seatRows.length ? await this.db.prepare(`SELECT coo_id,handle FROM global_handles WHERE coo_id IN (${seatRows.map(() => '?').join(',')})`).all(...seatRows.map(row => row.cooId)) as { coo_id: string; handle: string }[] : [];
-    const handleMap = new Map(handles.map(row => [row.coo_id, row.handle]));
-    const seats: Seat[] = seatRows.map(row => ({ id: row.id, name: row.name, kind: row.kind, tier: row.tier, joinedAt: row.joinedAt, handle: handleMap.get(row.cooId) ?? row.cooId.slice(0,8).toLowerCase() }));
+    const handles = await registeredHandles(this.db, seatRows.map(row => row.cooId));
+    const seats: Seat[] = seatRows.map(row => ({ id: row.id, name: row.name, kind: row.kind, tier: row.tier, joinedAt: row.joinedAt, handle: handles.get(row.cooId) }));
     const tablePublic = await this.tableHost.public(cooId);
     return {
       id: this.roomId,
