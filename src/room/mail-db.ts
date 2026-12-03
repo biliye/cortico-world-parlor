@@ -70,6 +70,7 @@ const KINDS: readonly MailKind[] = ['whisper', 'gift', 'promise', 'ledger', 'inv
 const MAX_PAGE = 50;
 const DEFAULT_PAGE = 10;
 const DEFAULT_RECENT = 3;
+const HISTORY_FENCE_RETRY_MS = 250;
 
 /** 视图列：带 room 与 read，不带 coo_id。 */
 const VIEW_COLUMNS = `id, seq, ts, room_id, kind, action, from_name, text, entry_id, invitation_id, from_coo_id,
@@ -166,6 +167,7 @@ export class MailDb {
   private readonly now: () => number;
   private historyThrough = 0;
   private historyFence?: Promise<boolean>;
+  private historyFenceRetryAt = 0;
 
   constructor(db: Db, options: MailDbOptions = {}) {
     this.db = db;
@@ -350,9 +352,11 @@ export class MailDb {
   /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
   async historyAfter(cooId: string, after: number): Promise<{ items: ParentMailView[]; deferred?: true }> {
     if (this.db.kind !== 'postgres') return { items: await this.parentRecent(cooId, 200, after) };
-    // 同批补档共用一次锁请求，避免并发轮询在写入前排上一串表锁。
-    this.historyFence ??= this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });
-    const refreshed = await this.historyFence;
+    // 同批补档共用一次探测。遇到竞争短暂复用安全上界，避免每页都去抢锁。
+    if (!this.historyFence && performance.now() >= this.historyFenceRetryAt) {
+      this.historyFence = this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });
+    }
+    const refreshed = this.historyFence ? await this.historyFence : false;
     const through = this.historyThrough;
     const items = through > after ? await this.parentRecent(cooId, 200, after, through) : [];
     return refreshed ? { items } : { items, deferred: true };
@@ -362,16 +366,18 @@ export class MailDb {
     try {
       const through = await withTransaction(this.db, async () => {
         // INSERT 在分配 seq 之前持有表写锁，直到提交或回滚。只在取上界时挡住新写入。
-        await this.db.exec("SET LOCAL lock_timeout = '250ms'");
-        await this.db.exec('LOCK TABLE mail IN SHARE MODE');
+        // NOWAIT 不把 SHARE 放进等待队列，后来的无关写入可以继续。
+        await this.db.exec('LOCK TABLE mail IN SHARE MODE NOWAIT');
         const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
         return row?.seq ?? 0;
       });
       this.historyThrough = Math.max(this.historyThrough, through);
       return true;
     } catch (error) {
-      // 锁超时仍可读到上次确认的序号，调用者稍后再补其余邮件。
-      if ((error as { code?: string } | null)?.code === '55P03') return false;
+      if ((error as { code?: string } | null)?.code === '55P03') {
+        this.historyFenceRetryAt = performance.now() + HISTORY_FENCE_RETRY_MS;
+        return false;
+      }
       throw error;
     }
   }

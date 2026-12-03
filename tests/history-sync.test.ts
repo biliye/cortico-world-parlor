@@ -131,6 +131,45 @@ describe('本机档案增量补档', () => {
     expect((await info()).count).toBe(5);
   });
 
+  it('信箱退避只重试邮件，三个客厅和说书档案按原间隔补收', async () => {
+    vi.mocked(ParlorClient.prototype.initializeIdentity).mockImplementation(async function (this: ParlorClient) {
+      this.storySupported = true;
+      return true;
+    });
+    vi.spyOn(ParlorClient.prototype, 'inbox').mockResolvedValue({});
+    vi.spyOn(ParlorClient.prototype, 'storyNotice').mockResolvedValue({ now: 0, queued: false, readyUntil: null, round: null });
+    const stories = vi.spyOn(ParlorClient.prototype, 'storyHistory').mockResolvedValue({ rounds: [], next: null });
+    const rooms = vi.mocked(ParlorClient.prototype.historySync);
+    source.third = [];
+    let deferred = true;
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockImplementation(async (_token, _after, stableAfter) => ({
+      stableCursor: true,
+      seats: [{ id: 'old-mine', room: 'other' }, { id: 'older-mine', room: 'third' }],
+      ...(deferred ? { deferred: true as const } : {}),
+      items: deferred || stableAfter === 1 ? [] : [mail(1)],
+    }));
+
+    await start();
+    expect(rooms.mock.calls.map(([room]) => room)).toEqual(['lobby', 'other', 'third']);
+    expect(stories).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(rooms).toHaveBeenCalledTimes(3);
+    expect(stories).toHaveBeenCalledTimes(1);
+
+    deferred = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(3);
+    expect((await info()).count).toBe(1);
+    await vi.advanceTimersByTimeAsync(57_000);
+    await idle();
+    expect(sync).toHaveBeenCalledTimes(4);
+    expect(rooms).toHaveBeenCalledTimes(6);
+    expect(stories).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['legacy', 'stable'])('信箱补档拒绝无效游标的整页，随后从原游标重试（%s）', async protocol => {
     const page = (seqs: number[]) => ({
       seats: [],

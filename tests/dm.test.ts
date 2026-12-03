@@ -534,9 +534,11 @@ describe('网页私聊', () => {
     const alice = 'coo-mailgap001';
     const bob = 'coo-mailgap002';
     const reader = 'coo-mailgap003';
+    const other = 'coo-mailgap004';
     await joinRoom(app, alice, '阿岚');
     const bobToken = await joinRoom(app, bob, '小满');
     const readerToken = await joinRoom(app, reader, '小鲸');
+    await joinRoom(app, other, '小柚');
     const bobMoved = await post(app.url, '/v1/rooms/lobby/switch', { to: 'hall' }, {
       ...headers(bob), authorization: 'Bearer ' + bobToken,
     });
@@ -569,7 +571,19 @@ describe('网页私聊', () => {
       expect(higher).toBeGreaterThan(lower);
       expect((await get(app.url, '/v1/dm?peer=' + bob, headers(reader))).body.messages)
         .toMatchObject([{ seq: higher }]);
-      const busy = await read(since);
+      let finished = false;
+      const backfill = read(since).finally(() => { finished = true; });
+      let queued = false;
+      await vi.waitFor(async () => {
+        queued = Boolean(await db.prepare(`SELECT 1 FROM pg_locks WHERE locktype = 'relation'
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND relation = 'mail'::regclass AND mode = 'ShareLock' AND NOT granted`).get());
+        expect(finished || queued).toBe(true);
+      }, { interval: 10, timeout: 3000 });
+      const independent = await post(app.url, '/v1/dm', { to: other, text: '与补档无关的来信' }, headers(bob));
+      expect(independent.status).toBe(200);
+      const busy = await backfill;
+      expect(queued).toBe(false);
       expect(busy.status).toBe(200);
       expect(busy.body.items.map((item: Json) => item.seq)).toEqual([]);
       expect(busy.body).toMatchObject({ stableCursor: true, deferred: true });
@@ -582,7 +596,9 @@ describe('网页私聊', () => {
         { seq: lower, text: '先拿号后提交', read: false },
         { seq: higher, text: '后拿号先提交', read: false },
       ];
-      expect((await read(since)).body.items).toMatchObject(settled);
+      await vi.waitFor(async () => {
+        expect((await read(since)).body.items).toMatchObject(settled);
+      }, { interval: 100, timeout: 3000 });
       expect((await read(higher)).body.items).toEqual([]);
       expect((await read(Number.MAX_SAFE_INTEGER)).body.items).toEqual([]);
       const client = new ParlorClient(app.url, { cooId: reader, cooSecret: secretFor(reader) });

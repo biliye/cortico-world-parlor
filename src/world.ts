@@ -156,7 +156,10 @@ export class ParlorWorld implements World {
   private readonly hintedRecruits = new Map<string, number>();
   private history?: LocalHistory;
   private historyTimer?: NodeJS.Timeout;
-  private historyRetryMs = 0;
+  private mailHistoryTimer?: NodeJS.Timeout;
+  private mailHistoryTask?: Promise<void>;
+  private mailHistoryRetryMs = 0;
+  private mailHistoryError = '';
   private storyNoticeTimer?: NodeJS.Timeout;
   private storyNoticeTask?: Promise<void>;
   private storyNoticeRefreshPending = false;
@@ -340,8 +343,8 @@ export class ParlorWorld implements World {
         }
         const history = this.historyStore();
         const privateHidden = this.focused || !this.seat || this.stopped;
-        if (method === 'info') return { ...history.info(), error: this.historyError,
-          syncing: !!this.historyTask, privateHidden, server: this.baseUrl, name: this.seat?.name };
+        if (method === 'info') return { ...history.info(), error: this.historyError || this.mailHistoryError,
+          syncing: !!(this.historyTask || this.mailHistoryTask), privateHidden, server: this.baseUrl, name: this.seat?.name };
         if (method === 'query') return history.query((args[0] ?? {}) as HistoryQuery, privateHidden);
         if (method === 'stories') {
           const query = (args[0] ?? {}) as { id?: string; before?: import('./room/story-protocol.ts').StoryCursor };
@@ -377,7 +380,8 @@ export class ParlorWorld implements World {
     this.history?.close(); this.history = undefined;
     this.historySeats.clear(); this.historyRooms.clear(); this.historyError = '';
     this.historySyncUnsupported = false;
-    this.historyRetryMs = 0;
+    this.mailHistoryRetryMs = 0;
+    this.mailHistoryError = '';
     await this.connect();
     // connect 可能修复/重建身份；写入必须使用连接后实际的孩子身份。
     this.history = new LocalHistory(this.ctx.dataDir,
@@ -416,6 +420,8 @@ export class ParlorWorld implements World {
     this.storyHintPending = undefined;
     if (this.historyTimer) clearTimeout(this.historyTimer);
     this.historyTimer = undefined;
+    if (this.mailHistoryTimer) clearTimeout(this.mailHistoryTimer);
+    this.mailHistoryTimer = undefined;
     if (this.storyNoticeTimer) clearTimeout(this.storyNoticeTimer);
     this.storyNoticeTimer = undefined;
     if (this.supportTimer) clearInterval(this.supportTimer);
@@ -435,7 +441,7 @@ export class ParlorWorld implements World {
       ]);
       if (timer) clearTimeout(timer);
     }
-    await this.historyTask;
+    await Promise.all([this.historyTask, this.mailHistoryTask]);
     await this.storyNoticeTask;
     this.history?.close();
     await this.server?.close();
@@ -1077,61 +1083,74 @@ export class ParlorWorld implements World {
     }).finally(() => {
       this.historyTask = undefined;
       if (this.stopped) return;
-      const delay = this.historyRetryMs || 60_000;
-      this.historyRetryMs = Math.min(this.historyRetryMs * 2, 30_000);
-      this.historyTimer = setTimeout(() => this.scheduleHistorySync(), delay);
+      this.historyTimer = setTimeout(() => this.scheduleHistorySync(), 60_000);
       this.historyTimer.unref?.();
     });
+  }
+
+  private async scheduleMailHistorySync(history: LocalHistory, client: ParlorClient): Promise<void> {
+    if (this.stopped || this.mailHistoryTask) return this.mailHistoryTask;
+    if (this.mailHistoryTimer) clearTimeout(this.mailHistoryTimer);
+    this.mailHistoryTimer = undefined;
+    this.mailHistoryTask = this.syncMailHistory(history, client).then(deferred => {
+      this.mailHistoryRetryMs = deferred ? this.mailHistoryRetryMs || 1_000 : 0;
+      this.mailHistoryError = deferred ? '信箱有写入正在处理，稍后自动补收。' : '';
+    }).catch(error => {
+      const unsupported = error instanceof ParlorHttpError && error.status === 404;
+      if (unsupported) this.mailHistoryRetryMs = 0;
+      const message = unsupported ? '客厅服务器尚不支持完整信箱补档；需更新服务器。实时客厅事件仍会保存。'
+        : `本地信箱补收失败：${messageOf(error)}`;
+      if (message !== this.mailHistoryError) this.host?.log.error(message);
+      this.mailHistoryError = message;
+    }).finally(() => {
+      this.mailHistoryTask = undefined;
+      if (this.stopped || !this.mailHistoryRetryMs) return;
+      this.mailHistoryTimer = setTimeout(() => { void this.scheduleMailHistorySync(history, client); }, this.mailHistoryRetryMs);
+      this.mailHistoryTimer.unref?.();
+      this.mailHistoryRetryMs = Math.min(this.mailHistoryRetryMs * 2, 30_000);
+    });
+    return this.mailHistoryTask;
+  }
+
+  private async syncMailHistory(history: LocalHistory, client: ParlorClient): Promise<boolean> {
+    // 信箱按全局游标补收，包含已读信，不把查看行为写回服务器。
+    let after = history.progress('mail');
+    // 旧游标可能越过尚未提交的信；新版网关从独立游标重扫并按 mail.seq 去重。
+    let stableAfter = history.progress('mail:stable');
+    while (!this.stopped) {
+      const page = await client.messageHistory(this.token, after, stableAfter);
+      if (this.stopped) return false;
+      let last = page.stableCursor ? stableAfter : after;
+      for (const { seq } of page.items) {
+        if (!Number.isSafeInteger(seq) || seq <= last) throw new Error('信箱补档返回了无效的历史游标');
+        last = seq;
+      }
+      for (const seat of page.seats) { this.historySeats.add(seat.id); this.historyRooms.add(seat.room); }
+      for (const item of page.items) {
+        history.append({ id: `mail:${item.seq}`, ts: item.ts, room: item.room,
+          type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
+          direction: item.fromMe ? 'sent' : 'received', sender: item.fromName,
+          recipient: item.fromMe ? `${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}` : this.seat?.name || '孩子',
+          text: item.text, private: item.action === 'mail-turn' });
+      }
+      // 只有整页成功落盘后推进；崩溃重拉同一页也不会重复。
+      if (last > after) {
+        after = last;
+        history.advance('mail', after);
+      }
+      if (page.stableCursor && last > stableAfter) {
+        stableAfter = last;
+        history.advance('mail:stable', stableAfter);
+      }
+      if (page.items.length < 200) return page.deferred === true;
+    }
+    return false;
   }
 
   private async syncHistory(): Promise<void> {
     const history = this.history!;
     const client = this.client!;
-    let unsupported = false;
-    // 信箱按全局游标补收，包含已读信，不把查看行为写回服务器。
-    if (this.multiRoom) {
-      let after = history.progress('mail');
-      // 旧游标可能越过尚未提交的信；新版网关从独立游标重扫并按 mail.seq 去重。
-      let stableAfter = history.progress('mail:stable');
-      for (;;) {
-        if (this.stopped) return;
-        let page;
-        try { page = await client.messageHistory(this.token, after, stableAfter); }
-        catch (error) {
-          if (!(error instanceof ParlorHttpError) || error.status !== 404) throw error;
-          this.historyRetryMs = 0;
-          this.historyFailure('客厅服务器尚不支持完整信箱补档；需更新服务器。实时客厅事件仍会保存。');
-          unsupported = true;
-          break;
-        }
-        let last = page.stableCursor ? stableAfter : after;
-        for (const { seq } of page.items) {
-          if (!Number.isSafeInteger(seq) || seq <= last) throw new Error('信箱补档返回了无效的历史游标');
-          last = seq;
-        }
-        for (const seat of page.seats) { this.historySeats.add(seat.id); this.historyRooms.add(seat.room); }
-        for (const item of page.items) {
-          history.append({ id: `mail:${item.seq}`, ts: item.ts, room: item.room,
-            type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
-            direction: item.fromMe ? 'sent' : 'received', sender: item.fromName,
-            recipient: item.fromMe ? `${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}` : this.seat?.name || '孩子',
-            text: item.text, private: item.action === 'mail-turn' });
-        }
-        // 只有整页成功落盘后推进；崩溃重拉同一页也不会重复。
-        if (last > after) {
-          after = last;
-          history.advance('mail', after);
-        }
-        if (page.stableCursor && last > stableAfter) {
-          stableAfter = last;
-          history.advance('mail:stable', stableAfter);
-        }
-        if (page.items.length < 200) {
-          this.historyRetryMs = page.deferred ? this.historyRetryMs || 1_000 : 0;
-          break;
-        }
-      }
-    }
+    if (this.multiRoom) await this.scheduleMailHistorySync(history, client);
     for (const room of [...this.historyRooms]) {
       if (this.stopped) return;
       if (this.multiRoom && await this.syncRoomHistory(room)) continue;
@@ -1153,8 +1172,8 @@ export class ParlorWorld implements World {
       }
       history.advance(`room:${room}`, high);
     }
-    if (!unsupported) this.historyError = this.historyRetryMs ? '信箱有写入正在处理，稍后自动补收。' : '';
     if (client.storySupported && !this.stopped) await this.syncStories(history, client);
+    this.historyError = '';
   }
 
   private async syncStories(history: LocalHistory, client: ParlorClient): Promise<void> {
