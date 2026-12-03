@@ -68,6 +68,8 @@ export interface MailHistoryPage {
   seats: { id: string; room: string }[];
   /** 本页支持按已落定的序号读取，并接受请求中的 stableAfter。 */
   stableCursor?: true;
+  /** 只读到了上一次确认的上界，数据库中的其余邮件稍后重试。 */
+  deferred?: true;
 }
 
 export interface MailPage {

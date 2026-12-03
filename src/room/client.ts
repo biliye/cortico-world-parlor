@@ -382,7 +382,10 @@ export class ParlorClient {
     const params = new URLSearchParams({ after: String(after) });
     if (stableAfter !== undefined) params.set('stableAfter', String(stableAfter));
     const response = await fetchParlor(this.url('/v1/me/message-history?' + params), {
-      headers: await this.headers({ authorization: `Bearer ${token}` }),
+      headers: await this.headers({
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        'cache-control': 'no-cache, no-store',
+      }),
       signal: AbortSignal.timeout(15_000),
     });
     return this.parse(response);

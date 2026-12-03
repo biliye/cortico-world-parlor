@@ -9,6 +9,7 @@ import type { WorldContext } from 'cortico/world.ts';
 import { PARLOR } from '../src/definition.ts';
 import type { ParlorConfigSection } from '../src/config.ts';
 import { ParlorClient } from '../src/room/client.ts';
+import { MailDb } from '../src/room/mail-db.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { FakeHost } from './helpers/fake-host.ts';
 import { toolForOperation } from './helpers/tool-operations.ts';
@@ -163,11 +164,16 @@ it('主动退厅保持无席位，重启后可用原身份按名字再次进厅'
   expect(await query('history', { room: 'hall' })).toContain('留给退厅后的回放');
 
   await world.stop();
+  await new MailDb(server.dbHandle).append({ to: cooId, room: 'hall', kind: 'ledger', fromName: '会馆', text: '离席时收到的邮件' });
   // 游标中的退厅意图优先于可能残留的旧令牌。
   secrets.PARLOR_SEAT_TOKEN = oldToken;
   world = PARLOR.create(ctx);
   await world.start(new FakeHost());
   expect(await invoke('parlor_rooms')).toContain('我不在任何客厅');
+  await until(async () => {
+    const archive = await world!.webUi!().invoke!('history', 'query', []) as { messages: { text: string }[] };
+    return archive.messages.some(item => item.text === '离席时收到的邮件');
+  });
   await server.dbHandle.prepare(`INSERT INTO coo_sessions (coo_id, created_at, last_seen_at, return_room_id)
     VALUES (?, ?, ?, 'hall') ON CONFLICT (coo_id) DO UPDATE SET return_room_id = 'hall'`).run(cooId, Date.now(), Date.now());
   expect(await invoke('parlor_room_visit', { room: room.name })).toContain('已进入');

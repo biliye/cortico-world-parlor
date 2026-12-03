@@ -164,6 +164,8 @@ const parseLegacyFile = (file: string): LegacyMailState => {
 export class MailDb {
   private readonly db: Db;
   private readonly now: () => number;
+  private historyThrough = 0;
+  private historyFence?: Promise<boolean>;
 
   constructor(db: Db, options: MailDbOptions = {}) {
     this.db = db;
@@ -346,22 +348,32 @@ export class MailDb {
   }
 
   /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
-  async historyAfter(cooId: string, after: number): Promise<ParentMailView[]> {
-    if (this.db.kind !== 'postgres') return this.parentRecent(cooId, 200, after);
-    let through: number;
+  async historyAfter(cooId: string, after: number): Promise<{ items: ParentMailView[]; deferred?: true }> {
+    if (this.db.kind !== 'postgres') return { items: await this.parentRecent(cooId, 200, after) };
+    // 同批补档共用一次锁请求，避免并发轮询在写入前排上一串表锁。
+    this.historyFence ??= this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });
+    const refreshed = await this.historyFence;
+    const through = this.historyThrough;
+    const items = through > after ? await this.parentRecent(cooId, 200, after, through) : [];
+    return refreshed ? { items } : { items, deferred: true };
+  }
+
+  private async refreshHistoryThrough(): Promise<boolean> {
     try {
-      through = await withTransaction(this.db, async () => {
+      const through = await withTransaction(this.db, async () => {
         // INSERT 在分配 seq 之前持有表写锁，直到提交或回滚。只在取上界时挡住新写入。
-        await this.db.exec('LOCK TABLE mail IN SHARE MODE NOWAIT');
+        await this.db.exec("SET LOCAL lock_timeout = '250ms'");
+        await this.db.exec('LOCK TABLE mail IN SHARE MODE');
         const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
         return row?.seq ?? 0;
       });
+      this.historyThrough = Math.max(this.historyThrough, through);
+      return true;
     } catch (error) {
-      // 遇到在途写事务先交回空页，调用者保留游标，其他补档也能继续。
-      if ((error as { code?: string } | null)?.code === '55P03') return [];
+      // 锁超时仍可读到上次确认的序号，调用者稍后再补其余邮件。
+      if ((error as { code?: string } | null)?.code === '55P03') return false;
       throw error;
     }
-    return through > after ? this.parentRecent(cooId, 200, after, through) : [];
   }
 
   /** 家长可看孩子的来信及发出的私聊；跨厅、离席后仍可看，不标记已读。 */

@@ -572,7 +572,9 @@ describe('网页私聊', () => {
       const busy = await read(since);
       expect(busy.status).toBe(200);
       expect(busy.body.items.map((item: Json) => item.seq)).toEqual([]);
-      expect(busy.body.stableCursor).toBe(true);
+      expect(busy.body).toMatchObject({ stableCursor: true, deferred: true });
+      const known = await read(0);
+      expect(known.body).toMatchObject({ items: [{ seq: since }], deferred: true });
 
       resume();
       await slow;
@@ -582,9 +584,15 @@ describe('网页私聊', () => {
       ];
       expect((await read(since)).body.items).toMatchObject(settled);
       expect((await read(higher)).body.items).toEqual([]);
+      expect((await read(Number.MAX_SAFE_INTEGER)).body.items).toEqual([]);
       const client = new ParlorClient(app.url, { cooId: reader, cooSecret: secretFor(reader) });
-      expect(await client.messageHistory(readerToken, higher, since))
+      const recovered = await client.messageHistory('', higher, since);
+      expect(recovered)
         .toMatchObject({ items: settled, stableCursor: true });
+      expect(recovered.deferred).toBeUndefined();
+      const response = await fetch(app.url + endpoint + higher, { headers: headers(reader) });
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      await response.json();
     } finally {
       resume();
       await Promise.allSettled([slow]);

@@ -55,6 +55,8 @@ jobs:
             filter: tests/divination.test.ts
           - suite: activity-hall
             filter: tests/activity-hall.test.ts
+          - suite: dm
+            filter: tests/dm.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
