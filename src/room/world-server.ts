@@ -1299,6 +1299,7 @@ export class WorldServer {
       if (!name) throw new HttpError(400, '名字不能为空');
       if (name.length > MAX_DISPLAY_NAME) throw new HttpError(400, `名字最多 ${MAX_DISPLAY_NAME} 个字`);
       await withTransaction(this.db, async () => {
+        await lockCooRows(this.db, [seat.cooId]);
         await renameSeat(this.db, seat.roomId, seat.id, name);
         await this.coo.renameCooDisplay(seat.cooId, name);
       });

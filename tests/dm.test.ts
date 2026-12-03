@@ -565,6 +565,38 @@ describe('网页私聊', () => {
     }
   });
 
+  it('改名等待私信的身份锁时不占用同一席位', async () => {
+    const app = await start();
+    const sender = 'coo-dmrename01';
+    const token = await joinRoom(app, sender, '阿岚');
+    const db = app.dbHandle;
+    let releaseIdentity!: () => void;
+    const mayRelease = new Promise<void>(resolve => { releaseIdentity = resolve; });
+    let reportPid!: (pid: number) => void;
+    const senderPid = new Promise<number>(resolve => { reportPid = resolve; });
+    const sending = withTransaction(db, async () => {
+      const identity = await db.prepare('SELECT pg_backend_pid() AS pid FROM coos WHERE id = ? FOR NO KEY UPDATE')
+        .get<{ pid: number }>(sender);
+      reportPid(identity!.pid);
+      await mayRelease;
+    });
+    let rename: ReturnType<typeof post> | undefined;
+    try {
+      const pid = await Promise.race([senderPid, sending.then(() => { throw new Error('私信未进入暂停点'); })]);
+      rename = post(app.url, '/v1/me/rename', { name: '阿满' }, { authorization: 'Bearer ' + token });
+      await vi.waitFor(async () => {
+        expect(await db.prepare('SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))').get(pid)).toBeDefined();
+      }, { interval: 20, timeout: 3000 });
+      expect(await db.prepare('SELECT name FROM room_seats WHERE coo_id = ? AND released_at IS NULL FOR NO KEY UPDATE NOWAIT')
+        .get(sender)).toEqual({ name: '阿岚' });
+      releaseIdentity();
+      expect(await rename).toMatchObject({ status: 200, body: { name: '阿满' } });
+    } finally {
+      releaseIdentity();
+      await Promise.allSettled([sending, rename]);
+    }
+  });
+
   it('搜人、信箱、实时通知和回放按当前授权显示私密厅来源', async () => {
     const app = await start();
     const viewer = 'coo-roomsearch01';
