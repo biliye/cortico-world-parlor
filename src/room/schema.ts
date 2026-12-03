@@ -16,7 +16,7 @@
 export const MAX_USER_ROOM_CAPACITY = 30;
 
 /** 所有人入场和客厅满员时的落点。 */
-export const HALL_CAPACITY = 1000;
+export const HALL_CAPACITY = 1500;
 
 /** SQLite 修改容量 CHECK 需要重建 rooms 表。 */
 export const DB_MAX_ROOM_CAPACITY = HALL_CAPACITY;

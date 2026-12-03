@@ -21,7 +21,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-const start = async (accountLimit: number): Promise<WorldServer> => {
+const start = async (accountLimit?: number): Promise<WorldServer> => {
   server = await WorldServer.create({
     ...(await pgServerStorage(':memory:')),
     port: 0,
@@ -87,5 +87,23 @@ describe('家长账户满了：拒绝但不要伤人', () => {
     expect(second.status).toBe(200);
     expect(await seatsOf(app, A)).toBe(1);
     expect(await seatsOf(app, B)).toBe(1);
+  });
+
+  it('默认允许第 10000 个家长账户，第 10001 个满额拒绝', async () => {
+    const app = await start();
+    await app.dbHandle.exec(`
+      INSERT INTO coos(id, kind, display_name, created_at)
+        SELECT 'coo-existing-' || n, 'pet', '已有 Coo', 0
+        FROM generate_series(1, 9999) AS n;
+      INSERT INTO accounts(id, coo_id, display_name, owner_key_hash, created_at)
+        SELECT 'account-existing-' || n, 'coo-existing-' || n, '已有家长', lpad(n::text, 64, '0'), 0
+        FROM generate_series(1, 9999) AS n;
+    `);
+
+    expect((await join(app, A, '阿岚')).status).toBe(200);
+    const full = await join(app, B, '小满');
+    expect(full.status).toBe(503);
+    expect(full.body.error).toContain('上限 10000 位家人');
+    expect(await seatsOf(app, B)).toBe(0);
   });
 });

@@ -40,7 +40,7 @@ export const DEFAULT_SERVER_URL = 'https://parlor.com.cn';
 export const DEFAULT_INVITE_CODE = 'parlor-cPBpxGcsOhzd';
 
 /**
- * 多客厅网关里的「大厅」：装完默认落这里，1000 席，能看谁在线、有哪些客厅、去哪串门。
+ * 多客厅网关里的「大厅」：装完默认落这里，能看谁在线、有哪些客厅、去哪串门。
  * 大厅不能开桌（`room-host.ts`），要打牌先进一个客厅。自己开客厅（单间服务器）没有大厅，
  * 会退回 `lobby`。
  */

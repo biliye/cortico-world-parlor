@@ -44,7 +44,7 @@ describe('SQLite 地基', () => {
     const rooms = await db.prepare("SELECT capacity FROM rooms WHERE kind = 'room'").all();
     expect(rooms).toHaveLength(5);
     expect(rooms.every(row => row.capacity === 30)).toBe(true);
-    expect((await db.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get())?.capacity).toBe(1000);
+    expect((await db.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get())?.capacity).toBe(1500);
     expect((await db.prepare("SELECT archived_at FROM rooms WHERE id = 'room-8'").get())?.archived_at).toBe(123);
     expect((await db.prepare("SELECT token_hash FROM room_seats WHERE id = 'seat-kept'").get())?.token_hash).toBe('token-kept');
     expect(await db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
@@ -115,21 +115,21 @@ describe('SQLite 地基', () => {
 
       await migrate(oldDb);
 
-      // 大厅从 32 抬到 1000；普通客厅从 64 收到 30。
+      // 大厅扩到 1500 席，普通客厅统一到 30 席。
       const hall = await oldDb.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get() as { capacity: number };
-      expect(hall.capacity).toBe(1000);
+      expect(hall.capacity).toBe(1500);
       const big = await oldDb.prepare("SELECT capacity FROM rooms WHERE id = 'big'").get() as { capacity: number };
       expect(big.capacity).toBe(30);
 
-      // 库级 CHECK 允许 300、拒绝 1001（接口层才是 30）。
+      // 库级 CHECK 允许 300、拒绝 1501（接口层才是 30）。
       await oldDb.prepare("UPDATE rooms SET capacity = 300 WHERE id = 'big'").run();
-      await expect(oldDb.prepare("UPDATE rooms SET capacity = 1001 WHERE id = 'hall'").run())
+      await expect(oldDb.prepare("UPDATE rooms SET capacity = 1501 WHERE id = 'hall'").run())
         .rejects.toThrow(/CHECK|check constraint/i);
 
       // 再跑一次 migrate：大房被收回 30，大厅不动。
       await migrate(oldDb);
       expect((await oldDb.prepare("SELECT capacity FROM rooms WHERE id = 'big'").get() as { capacity: number }).capacity).toBe(30);
-      expect((await oldDb.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get() as { capacity: number }).capacity).toBe(1000);
+      expect((await oldDb.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get() as { capacity: number }).capacity).toBe(1500);
 
       // 外键、索引与触发器都还在。
       expect(await oldDb.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
