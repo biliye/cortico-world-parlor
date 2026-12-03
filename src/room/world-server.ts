@@ -1363,12 +1363,13 @@ export class WorldServer {
     // 身份级读取：被移出客厅、大厅满员时，自己的信箱/账本/历史还看得到。
     if (method === 'GET' && url.pathname === '/v1/me/message-history') {
       const cooId = await this.cooOrSeat(req);
-      const after = Number(url.searchParams.get('after') ?? 0);
+      const after = Number(url.searchParams.get('stableAfter') ?? url.searchParams.get('after') ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '历史游标须为非负整数');
       // 包括已读来信与本人发出的私聊，补档不改变任意一方的已读状态。
       json(res, 200, {
-        items: await new MailDb(this.db).parentRecent(cooId, 200, after),
+        items: await new MailDb(this.db).historyAfter(cooId, after),
         seats: await this.db.prepare('SELECT id,room_id AS room FROM room_seats WHERE coo_id=?').all(cooId),
+        stableCursor: true,
       });
       return;
     }

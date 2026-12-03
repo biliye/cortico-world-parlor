@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorldServer } from '../src/room/world-server.ts';
+import { ParlorClient } from '../src/room/client.ts';
 import { MailDb } from '../src/room/mail-db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { withTransaction } from '../src/room/db.ts';
@@ -525,6 +526,68 @@ describe('网页私聊', () => {
       commit();
       await Promise.allSettled([slow, reverse]);
       await db.close();
+    }
+  });
+
+  it('跨厅发给已离席的收件人时，全局补档游标等低序号事务落定再推进', async () => {
+    const app = await start();
+    const alice = 'coo-mailgap001';
+    const bob = 'coo-mailgap002';
+    const reader = 'coo-mailgap003';
+    await joinRoom(app, alice, '阿岚');
+    const bobToken = await joinRoom(app, bob, '小满');
+    const readerToken = await joinRoom(app, reader, '小鲸');
+    const bobMoved = await post(app.url, '/v1/rooms/lobby/switch', { to: 'hall' }, {
+      ...headers(bob), authorization: 'Bearer ' + bobToken,
+    });
+    expect(bobMoved.status).toBe(200);
+    expect((await post(app.url, '/v1/rooms/lobby/leave', {}, { authorization: 'Bearer ' + readerToken })).status).toBe(200);
+    const first = await post(app.url, '/v1/dm', { to: reader, text: '既有游标' }, headers(alice));
+    expect(first.status).toBe(200);
+    const since = first.body.message.seq;
+    const endpoint = '/v1/me/message-history?after=';
+    const read = (after: number) => get(app.url, endpoint + after, headers(reader));
+    expect((await read(0)).body.items.map((item: Json) => item.seq)).toEqual([since]);
+
+    const db = app.dbHandle;
+    let resume!: () => void;
+    const mayCommit = new Promise<void>(resolve => { resume = resolve; });
+    let publish!: (seq: number) => void;
+    const inserted = new Promise<number>(resolve => { publish = resolve; });
+    const slow = withTransaction(db, async () => {
+      const letter = await new MailDb(db).append({
+        fromCooId: alice, to: reader, room: 'lobby', kind: 'whisper', fromName: '阿岚', text: '先拿号后提交',
+      });
+      publish(letter.seq);
+      await mayCommit;
+    });
+    try {
+      const lower = await Promise.race([inserted, slow.then(() => { throw new Error('首封信未进入提交门'); })]);
+      const later = await post(app.url, '/v1/dm', { to: reader, text: '后拿号先提交' }, headers(bob));
+      expect(later.status).toBe(200);
+      const higher = later.body.message.seq;
+      expect(higher).toBeGreaterThan(lower);
+      expect((await get(app.url, '/v1/dm?peer=' + bob, headers(reader))).body.messages)
+        .toMatchObject([{ seq: higher }]);
+      const busy = await read(since);
+      expect(busy.status).toBe(200);
+      expect(busy.body.items.map((item: Json) => item.seq)).toEqual([]);
+      expect(busy.body.stableCursor).toBe(true);
+
+      resume();
+      await slow;
+      const settled = [
+        { seq: lower, text: '先拿号后提交', read: false },
+        { seq: higher, text: '后拿号先提交', read: false },
+      ];
+      expect((await read(since)).body.items).toMatchObject(settled);
+      expect((await read(higher)).body.items).toEqual([]);
+      const client = new ParlorClient(app.url, { cooId: reader, cooSecret: secretFor(reader) });
+      expect(await client.messageHistory(readerToken, higher, since))
+        .toMatchObject({ items: settled, stableCursor: true });
+    } finally {
+      resume();
+      await Promise.allSettled([slow]);
     }
   });
 

@@ -1082,10 +1082,12 @@ export class ParlorWorld implements World {
     // 信箱按全局游标补收，包含已读信，不把查看行为写回服务器。
     if (this.multiRoom) {
       let after = history.progress('mail');
+      // 旧游标可能越过尚未提交的信；新版网关从独立游标重扫并按 mail.seq 去重。
+      let stableAfter = history.progress('mail:stable');
       for (;;) {
         if (this.stopped) return;
         let page;
-        try { page = await client.messageHistory(this.token, after); }
+        try { page = await client.messageHistory(this.token, after, stableAfter); }
         catch (error) {
           if (!(error instanceof ParlorHttpError) || error.status !== 404) throw error;
           this.historyFailure('客厅服务器尚不支持完整信箱补档；需更新服务器。实时客厅事件仍会保存。');
@@ -1093,16 +1095,24 @@ export class ParlorWorld implements World {
           break;
         }
         for (const seat of page.seats) { this.historySeats.add(seat.id); this.historyRooms.add(seat.room); }
+        let last = page.stableCursor ? stableAfter : after;
         for (const item of page.items) {
           history.append({ id: `mail:${item.seq}`, ts: item.ts, room: item.room,
             type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
             direction: item.fromMe ? 'sent' : 'received', sender: item.fromName,
             recipient: item.fromMe ? `${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}` : this.seat?.name || '孩子',
             text: item.text, private: item.action === 'mail-turn' });
-          after = item.seq;
+          last = item.seq;
         }
         // 只有整页成功落盘后推进；崩溃重拉同一页也不会重复。
-        history.advance('mail', after);
+        if (last > after) {
+          after = last;
+          history.advance('mail', after);
+        }
+        if (page.stableCursor && last > stableAfter) {
+          stableAfter = last;
+          history.advance('mail:stable', stableAfter);
+        }
         if (page.items.length < 200) break;
       }
     }

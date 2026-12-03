@@ -88,6 +88,44 @@ describe('本机档案增量补档', () => {
     expect((await info()).count).toBe(202); expect((await info()).error).toBe('');
   });
 
+  it('网关升级后用独立游标追回被旧游标跳过的信，重启后继续增量补档', async () => {
+    let upgraded = false;
+    let busy = false;
+    let seqs = [2, 3];
+    const sync = vi.mocked(ParlorClient.prototype.messageHistory).mockImplementation(async (_token, after = 0, stableAfter) => ({
+      seats: [],
+      ...(upgraded ? { stableCursor: true as const } : {}),
+      items: busy ? [] : seqs.filter(seq => seq > (upgraded ? stableAfter ?? after : after)).map(seq => ({
+        id: String(seq), seq, ts: seq, room: 'lobby', kind: 'whisper', fromName: '阿岚',
+        fromMe: false, text: '私信' + seq,
+      })),
+    }));
+    await start();
+    expect((await info()).count).toBe(2);
+    upgraded = true;
+    seqs = [1, 2, 3, 4];
+    busy = true;
+    await tick();
+    expect((await info()).count).toBe(2);
+    busy = false;
+    await tick();
+    expect((await info()).count).toBe(4);
+    expect(sync.mock.calls.map(([, after, stableAfter]) => [after, stableAfter])).toEqual([[0, 0], [3, 0], [3, 0]]);
+
+    await world!.stop();
+    await start();
+    expect(sync.mock.lastCall?.slice(1)).toEqual([4, 4]);
+    expect((await info()).count).toBe(4);
+    upgraded = false;
+    seqs.push(5);
+    await tick();
+    expect((await info()).count).toBe(5);
+    upgraded = true;
+    await tick();
+    expect(sync.mock.lastCall?.slice(1)).toEqual([5, 4]);
+    expect((await info()).count).toBe(5);
+  });
+
   it('一页内写盘失败不推进该页游标，重试不会重复或漏消息', async () => {
     source.lobby = [event(1), event(2), event(3)];
     const append = LocalHistory.prototype.append;

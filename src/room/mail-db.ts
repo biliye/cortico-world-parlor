@@ -345,17 +345,37 @@ export class MailDb {
     return Promise.all(rows.map(row => view.item(row)));
   }
 
+  /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
+  async historyAfter(cooId: string, after: number): Promise<ParentMailView[]> {
+    if (this.db.kind !== 'postgres') return this.parentRecent(cooId, 200, after);
+    let through: number;
+    try {
+      through = await withTransaction(this.db, async () => {
+        // INSERT 在分配 seq 之前持有表写锁，直到提交或回滚。只在取上界时挡住新写入。
+        await this.db.exec('LOCK TABLE mail IN SHARE MODE NOWAIT');
+        const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
+        return row?.seq ?? 0;
+      });
+    } catch (error) {
+      // 遇到在途写事务先交回空页，调用者保留游标，其他补档也能继续。
+      if ((error as { code?: string } | null)?.code === '55P03') return [];
+      throw error;
+    }
+    return through > after ? this.parentRecent(cooId, 200, after, through) : [];
+  }
+
   /** 家长可看孩子的来信及发出的私聊；跨厅、离席后仍可看，不标记已读。 */
-  async parentRecent(cooId: string, limit = 80, after?: number): Promise<ParentMailView[]> {
+  async parentRecent(cooId: string, limit = 80, after?: number, through?: number): Promise<ParentMailView[]> {
     const size = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 80));
     const rows = await this.db.prepare(
       `SELECT ${VIEW_COLUMNS}, coo_id,
          (SELECT display_name FROM coos WHERE id = mail.coo_id) AS to_name
        FROM mail
        WHERE (coo_id = ? OR (kind = 'whisper' AND from_coo_id = ?))
-         ${after !== undefined ? 'AND seq > ?' : ''}
+         ${after !== undefined ? 'AND seq > CAST(? AS BIGINT)' : ''}
+         ${through !== undefined ? 'AND seq <= CAST(? AS BIGINT)' : ''}
        ORDER BY seq ${after !== undefined ? 'ASC' : 'DESC'} LIMIT ?`,
-    ).all(cooId, cooId, ...(after !== undefined ? [after] : []), size);
+    ).all(cooId, cooId, ...(after !== undefined ? [after] : []), ...(through !== undefined ? [through] : []), size);
     const roomView = new MailRoomView(this.db, cooId);
     return Promise.all(rows.map(async (row) => {
       const { read, ...view } = await roomView.item(row);

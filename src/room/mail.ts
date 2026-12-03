@@ -63,6 +63,13 @@ export type ParentMailView = Omit<MailView, 'read'> & {
   toHandle?: string;
 };
 
+export interface MailHistoryPage {
+  items: ParentMailView[];
+  seats: { id: string; room: string }[];
+  /** 本页支持按已落定的序号读取，并接受请求中的 stableAfter。 */
+  stableCursor?: true;
+}
+
 export interface MailPage {
   /** 这次读取前，查询范围里有多少封未读。 */
   unread: number;
