@@ -22,6 +22,13 @@ export const offset = ref(0);
 export const latest = ref(0);
 export const connection = ref<'idle' | 'connecting' | 'on' | 'off'>('idle');
 export const hallSeats = ref<HallSeat[]>([]);
+export const onlineHallSeats = computed(() => {
+  const hall = snapshot.value?.id === 'hall' ? snapshot.value : null;
+  const seats = hall?.seats ?? hallSeats.value;
+  if (!Array.isArray(hall?.online)) return seats;
+  const online = new Set(hall.online);
+  return seats.filter((person) => online.has(person.id));
+});
 export const recruitments = ref<TableRecruitment[]>([]);
 export const rooms = ref<RoomCard[]>([]);
 export const hallLoaded = ref(false);

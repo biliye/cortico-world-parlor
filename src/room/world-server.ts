@@ -2166,11 +2166,14 @@ export class WorldServer {
         ['seat_move', snapshotStarted - moveStarted],
         ['tx_start', timings.txStartMs],
         ['row_locks', timings.lockRowsMs],
-        ['room_snapshot', body.includeSnapshot === true ? snapshotMs : undefined],
         ['gateway', performance.now() - started],
       ] as const;
-      res.setHeader('Server-Timing', segments.flatMap(([name, duration]) =>
-        duration === undefined ? [] : [name + ';dur=' + duration.toFixed(1)]).join(', '));
+      const serverTiming = segments.flatMap(([name, duration]) =>
+        duration === undefined ? [] : [name + ';dur=' + duration.toFixed(1)]);
+      if (body.includeSnapshot === true) {
+        serverTiming.push('room_snapshot;dur=' + snapshotMs.toFixed(1) + ';desc="' + (snapshot ? 'attached' : 'fallback') + '"');
+      }
+      res.setHeader('Server-Timing', serverTiming.join(', '));
       json(res, 200, {
         ok: true,
         room: target.id,

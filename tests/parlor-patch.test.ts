@@ -125,6 +125,26 @@ describe('换客厅的目录', () => {
     await vi.advanceTimersByTimeAsync(1400);
     expect(mocks.api.mock.calls).toEqual([['/v1/room?limit=1']]);
   });
+
+  it('大厅入离后名单与人数跟随快照，不等大厅轮询', async () => {
+    session.seat.value = { ...session.seat.value, room: 'hall' };
+    const self = { id: 's1', name: '本人' };
+    const leaving = { id: 's2', name: '要离开的朋友' };
+    const arriving = { id: 's3', name: '刚入座的朋友' };
+    store.hallSeats.value = [self, leaving];
+    expect(store.onlineHallSeats.value).toEqual([self, leaving]);
+
+    const hall = { ...snap(), id: 'hall', seats: [self, leaving], online: ['s1', 's2'] };
+    store.snapshot.value = hall;
+    mocks.api.mockResolvedValue({ ...hall, latest: 3, seats: [self, arriving, { id: 's4', name: '离线' }], online: ['s1', 's3'] });
+    store.connect(false);
+    Stream.last.emit(2, 'parlor.joined');
+    Stream.last.emit(3, 'parlor.left');
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.onlineHallSeats.value).toEqual([self, arriving]);
+    expect(mocks.api.mock.calls).toEqual([['/v1/room?limit=1']]);
+  });
 });
 
 describe('H2/H3：多个窗口跟随最新席位', () => {

@@ -100,6 +100,7 @@ describe('切厅首屏快照', () => {
     for (const segment of ['room_entry', 'seat_move', 'tx_start', 'row_locks', 'room_snapshot', 'gateway']) {
       expect(timings).toMatch(new RegExp(segment + ';dur=\\d+\\.\\d'));
     }
+    expect(timings).toMatch(/room_snapshot;dur=[\d.]+;desc="attached"/);
     const next = moved.body.token as string;
     const view = await get(app.url, `/v1/rooms/${room}/room?limit=1`, bearer(next));
     expect(view.status).toBe(200);
@@ -128,6 +129,7 @@ describe('切厅首屏快照', () => {
       const moved = await post(app.url, '/v1/rooms/lobby/switch', { to: room, includeSnapshot: true }, bearer(token));
       expect(moved.status).toBe(200);
       expect(spy).toHaveBeenCalledTimes(1);
+      expect(moved.headers.get('server-timing')).toMatch(/room_snapshot;dur=[\d.]+;desc="fallback"/);
       expect(moved.body).not.toHaveProperty('snapshot');
       expect(moved.body.token).toBeTruthy();
       const view = await get(app.url, `/v1/rooms/${room}/room?limit=1`, bearer(moved.body.token as string));
