@@ -132,7 +132,7 @@ describe('家长下场', () => {
     const retry = await post(app.url, '/v1/parent/play', {}, { cookie });
     expect(retry.status).toBe(200);
     expect(retry.body).toMatchObject({ room: 'hall', fallback: 'room_full', seat: first.body.seat });
-    expect(await app.dbHandle.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get()).toEqual({ capacity: 1000 });
+    expect(await app.dbHandle.prepare("SELECT capacity FROM rooms WHERE id = 'hall'").get()).toEqual({ capacity: 1500 });
     const hall = await getWith(app.url, '/v1/rooms/hall/room', { authorization: `Bearer ${retry.body.token}` });
     expect(hall.status).toBe(200);
     expect(hall.body).toMatchObject({ seat: { id: (first.body.seat as { id: string }).id } });

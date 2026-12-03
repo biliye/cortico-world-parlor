@@ -157,19 +157,37 @@ it.each([
   await migrate(db);
   expect(await schemaVersion(db)).toBe(PG_SCHEMA_VERSION);
   expect(await db.prepare('SELECT id, capacity FROM rooms ORDER BY id').all()).toEqual([
-    { id: 'hall', capacity: 1000 }, { id: 'r-hall-upgrade', capacity: 30 },
+    { id: 'hall', capacity: 1500 }, { id: 'r-hall-upgrade', capacity: 30 },
   ]);
   expect(await db.prepare('SELECT id FROM room_seats WHERE room_id=? AND released_at IS NULL').get('hall'))
     .toEqual({ id: seat.id });
-  await expect(db.prepare('UPDATE rooms SET capacity = 1001 WHERE id=?').run('hall'))
+  await expect(db.prepare('UPDATE rooms SET capacity = 1501 WHERE id=?').run('hall'))
     .rejects.toThrow(/rooms_capacity_check/);
   expect(await db.prepare("SELECT conname FROM pg_constraint WHERE conrelid='rooms'::regclass AND conname=?")
     .get('room_capacity_is_positive')).toEqual({ conname: 'room_capacity_is_positive' });
 
-  // 离线导入先建 v20 结构再复制旧数据库数据；下一次启动仍要扩容。
+  // 离线导入先建当前结构再复制旧数据库数据，下一次启动仍要扩容。
   await db.prepare('UPDATE rooms SET capacity = 400 WHERE id=?').run('hall');
   await migrate(db);
-  expect(await db.prepare('SELECT capacity FROM rooms WHERE id=?').get('hall')).toEqual({ capacity: 1000 });
+  expect(await db.prepare('SELECT capacity FROM rooms WHERE id=?').get('hall')).toEqual({ capacity: 1500 });
+});
+
+it('PG v30 扩容时替换改名的 1000 席约束', async () => {
+  db = await openTestDb();
+  await db.exec(`
+    ALTER TABLE rooms DROP CONSTRAINT rooms_capacity_check;
+    ALTER TABLE rooms ADD CONSTRAINT legacy_hall_capacity CHECK (capacity BETWEEN 2 AND 1000);
+    INSERT INTO rooms (id, kind, name, visibility, capacity, epoch, seq, created_at, last_active_at)
+      VALUES ('hall', 'hall', '大厅', 'public', 1000, 'previous-hall', 0, 1, 1);
+    UPDATE meta SET value='30' WHERE key='schema_version';
+  `);
+
+  await migrate(db);
+  await migrate(db);
+  expect(await schemaVersion(db)).toBe(PG_SCHEMA_VERSION);
+  expect(await db.prepare('SELECT capacity FROM rooms WHERE id=?').get('hall')).toEqual({ capacity: 1500 });
+  await expect(db.prepare('UPDATE rooms SET capacity = 1501 WHERE id=?').run('hall'))
+    .rejects.toThrow(/rooms_capacity_check/);
 });
 
 it('当前 PG 约束允许所有注册玩法及旧长局，拒绝未知玩法', async () => {

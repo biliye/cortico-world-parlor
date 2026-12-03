@@ -5,7 +5,7 @@
  * --coo-idle-minutes 60 / PARLOR_COO_IDLE_MINUTES，0 关闭闲置回大厅。
  * --room-archive-hours 48 / PARLOR_ROOM_ARCHIVE_HOURS，0 关闭自动归档。
  * --pool-max 8 / PARLOR_PG_POOL_MAX；--statement-timeout-ms 30000。
- * --account-limit 5000 / PARLOR_ACCOUNT_LIMIT；家长账户（家人）容量上限，满了新的 Coo 进不来。
+ * --account-limit <数量> / PARLOR_ACCOUNT_LIMIT；家长账户容量上限，满了新的 Coo 进不来。
  * --trust-loopback-proxy true|false / PARLOR_TRUST_LOOPBACK_PROXY；只接受回环对端的转发地址。
  * --offline-release-hours / --coo-offline-release-hours 仍是独立的离线回收策略。
  * PARLOR_ACTIVITY_OPEN_AT / PARLOR_ACTIVITY_CLOSE_AT 使用带时区的 ISO 时间。
