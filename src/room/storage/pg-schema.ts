@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 30;
+export const PG_SCHEMA_VERSION = 31;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -698,5 +698,21 @@ CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
   ` },
   { version: 30, name: 'dm-request-receipts', sql: `
     ALTER TABLE mail ADD COLUMN IF NOT EXISTS dm_request_json JSONB;
+  ` },
+  { version: 31, name: 'hall-capacity-1500', sql: `
+    ALTER TABLE rooms DROP CONSTRAINT IF EXISTS rooms_capacity_check;
+    DO $migration$
+    DECLARE legacy_name text;
+    BEGIN
+      FOR legacy_name IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'rooms'::regclass AND contype = 'c'
+          AND pg_get_expr(conbin, conrelid) = '((capacity >= 2) AND (capacity <= 1000))'
+      LOOP
+        EXECUTE format('ALTER TABLE rooms DROP CONSTRAINT %I', legacy_name);
+      END LOOP;
+    END;
+    $migration$;
+    ALTER TABLE rooms ADD CONSTRAINT rooms_capacity_check CHECK (capacity BETWEEN 2 AND 1500);
   ` },
 ];

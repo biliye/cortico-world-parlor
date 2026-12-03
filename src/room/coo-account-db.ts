@@ -18,12 +18,9 @@ import { isCooId, isCooSecret, type ClaimResult } from './ledger.ts';
 /**
  * 家长账户的默认容量。
  *
- * 这是**应用层**的一个上限（accounts 表没有库级 CHECK），只用来兜住异常增长；
- * 0.37.5 及以前是 500，把自己钉死在「一个客厅最多 500 位家人」上——Coo 身份 882 个、
- * 账户已经 500 条、连续多天新增 15～131 条，于是新的 Coo 全都进不来。
- * 现在按「够用很多年」取 5000，并允许用 `--account-limit` / `PARLOR_ACCOUNT_LIMIT` 覆盖。
+ * 应用层总量上限，用于限制异常增长。可用 `--account-limit` / `PARLOR_ACCOUNT_LIMIT` 覆盖。
  */
-export const DEFAULT_ACCOUNT_LIMIT = 5000;
+export const DEFAULT_ACCOUNT_LIMIT = 10_000;
 
 /**
  * 账户表满：这是**容量**问题，不是请求写错了。
