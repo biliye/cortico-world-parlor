@@ -22,9 +22,10 @@ const request = async (path: string, body?: unknown, headers: Record<string, str
   return { status: response.status, body: await response.json() as Record<string, any> };
 };
 
-const setup = async (global: boolean) => {
+const setup = async (global: boolean, now?: () => number) => {
   server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv',
     trustLoopbackProxy: true,
+    now,
     ...(global ? { identityAuthority: 'self' } : {}) });
   await server.listen();
   const child = await request('/v1/rooms/hall/join', { name: '房主Coo', kind: 'pet' },
@@ -171,15 +172,22 @@ describe('删除客厅', () => {
   });
 
   it('普通厅新建固定 30 席，旧小容量兼容；第 31 个会说话的席位被拒绝', async () => {
-    const { player } = await setup(false);
+    let now = Date.now();
+    const { player } = await setup(false, () => now);
+    const createRoom = (body: object) => {
+      // 容量验证独立于同一房主的建厅限速。
+      now += 11 * 60_000;
+      return request('/v1/rooms', body, bearer(player.token));
+    };
     for (const capacity of [undefined, 2, 8, 16, 30]) {
-      const made = await request('/v1/rooms', { name: '固定人数厅', visibility: 'public', capacity }, bearer(player.token));
+      const made = await createRoom({ name: '固定人数厅', visibility: 'public', capacity });
       expect(made.status).toBe(200);
       expect(made.body.room.capacity).toBe(30);
     }
-    expect((await request('/v1/rooms', { name: '非法人数厅', capacity: 0 }, bearer(player.token))).status).toBe(400);
-    expect((await request('/v1/rooms', { name: '非法人数厅', capacity: 31 }, bearer(player.token))).status).toBe(400);
-    const made = await request('/v1/rooms', { name: '三十人边界厅', visibility: 'public' }, bearer(player.token));
+    expect((await createRoom({ name: '非法人数厅', capacity: 0 })).status).toBe(400);
+    expect((await createRoom({ name: '非法人数厅', capacity: 31 })).status).toBe(400);
+    const made = await createRoom({ name: '三十人边界厅', visibility: 'public' });
+    expect(made.status).toBe(200);
     for (let i=0; i<31; i++) {
       const joined = await request('/v1/rooms/' + made.body.room.id + '/join', { name: '客人' + i }, {
         'x-parlor-invite': 'inv', 'x-parlor-coo': 'coo-capacity-test-' + i,

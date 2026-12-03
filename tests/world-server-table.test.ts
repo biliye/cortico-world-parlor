@@ -369,26 +369,33 @@ describe('WorldServer 社交与回放', () => {
     for (const token of [a,b]) expect('chips' in ((await get(app.url,'/v1/room',token)).body.ledger as Record<string,unknown>)).toBe(false);
   });
 
-  it('回放：公开事件人人有，私聊只有当事人有', async () => {
+  it('公开事件进入客厅回放，私聊从本人会话读取', async () => {
     const app = await start();
     const a = await enter(app, A, '阿岚');
     const b = await enter(app, B, '小满');
     const c = await enter(app, C, '小柚');
 
-    await act(app, a, { type: 'say', text: '大家都在吗' });
-    await act(app, a, { type: 'whisper', to: '小满', text: '只给你看' });
+    expect((await act(app, a, { type: 'say', text: '大家都在吗' })).status).toBe(200);
+    expect((await act(app, a, { type: 'whisper', to: '小满', text: '只给你看' })).status).toBe(200);
 
     const bReplay = await get(app.url, '/v1/replay?limit=100', b);
     expect(bReplay.status).toBe(200);
     const bTexts = (bReplay.body.events as { text: string }[]).map((event) => event.text);
     expect(bTexts).toContain('大家都在吗');
-    expect(bTexts).toContain('只给你看');
+    expect(bTexts).not.toContain('只给你看');
 
     const cReplay = await get(app.url, '/v1/replay?limit=100', c);
     expect(cReplay.status).toBe(200);
     const cTexts = (cReplay.body.events as { text: string }[]).map((event) => event.text);
     expect(cTexts).toContain('大家都在吗');
     expect(cTexts).not.toContain('只给你看');
+
+    const received = await get(app.url, '/v1/dm?peer=' + A, b);
+    const thirdParty = await get(app.url, '/v1/dm?peer=' + A, c);
+    expect(received.status).toBe(200);
+    expect(received.body.messages).toContainEqual(expect.objectContaining({ text: '只给你看' }));
+    expect(thirdParty.status).toBe(200);
+    expect(thirdParty.body.messages).toEqual([]);
   });
 });
 
