@@ -590,6 +590,10 @@ describe('网页私聊', () => {
       const known = await read(0);
       expect(known.body).toMatchObject({ items: [{ seq: since }], deferred: true });
 
+      // 过了探测冷却也不能越过仍未提交的低序号。
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect((await read(since)).body).toMatchObject({ items: [], deferred: true });
+
       resume();
       await slow;
       const settled = [
@@ -612,6 +616,54 @@ describe('网页私聊', () => {
     } finally {
       resume();
       await Promise.allSettled([slow]);
+    }
+  });
+
+  it('无关信箱写事务持续交叠时，已经提交的邮件仍可补档', async () => {
+    const app = await start();
+    const reader = 'coo-mailoverlap1';
+    const other = 'coo-mailoverlap2';
+    await joinRoom(app, reader, '小鲸');
+    await joinRoom(app, other, '小柚');
+    const db = app.dbHandle;
+    const mail = new MailDb(db);
+    const append = (to: string, text: string) => mail.append({ to, room: 'lobby', kind: 'ledger', fromName: '会馆', text });
+    const initial = await append(reader, '既有游标');
+    expect((await mail.historyAfter(reader, 0)).items.map(item => item.seq)).toEqual([initial.seq]);
+    const committed = await append(reader, '已经提交的来信');
+
+    const holdWrite = (text: string) => {
+      let release!: () => void;
+      const mayCommit = new Promise<void>(resolve => { release = resolve; });
+      let publish!: () => void;
+      const inserted = new Promise<void>(resolve => { publish = resolve; });
+      const settled = withTransaction(db, async () => {
+        await append(other, text);
+        publish();
+        await mayCommit;
+      });
+      return { release, settled, inserted: Promise.race([inserted, settled.then(() => { throw new Error('未到达提交门'); })]) };
+    };
+
+    const first = holdWrite('无关邮件 A');
+    let second: ReturnType<typeof holdWrite> | undefined;
+    try {
+      await first.inserted;
+      await mail.historyAfter(reader, initial.seq);
+      second = holdWrite('无关邮件 B');
+      await second.inserted;
+      first.release();
+      await first.settled;
+
+      // B 在 A 结束前已写入并保持未提交，整段时间没有无写入的窗口。
+      await vi.waitFor(async () => {
+        const page = await mail.historyAfter(reader, initial.seq);
+        expect(page.items.map(item => item.seq)).toEqual([committed.seq]);
+      }, { interval: 100, timeout: 1500 });
+    } finally {
+      first.release();
+      second?.release();
+      await Promise.allSettled([first.settled, second?.settled]);
     }
   });
 

@@ -166,6 +166,7 @@ export class MailDb {
   private readonly db: Db;
   private readonly now: () => number;
   private historyThrough = 0;
+  private historyCandidate?: { through: number; writers: ReadonlySet<string> };
   private historyFence?: Promise<boolean>;
   private historyFenceRetryAt = 0;
 
@@ -352,7 +353,7 @@ export class MailDb {
   /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
   async historyAfter(cooId: string, after: number): Promise<{ items: ParentMailView[]; deferred?: true }> {
     if (this.db.kind !== 'postgres') return { items: await this.parentRecent(cooId, 200, after) };
-    // 同批补档共用一次探测。遇到竞争短暂复用安全上界，避免每页都去抢锁。
+    // 同批补档共用一次探测。短暂复用安全上界，避免翻页时反复查询 pg_locks。
     if (!this.historyFence && performance.now() >= this.historyFenceRetryAt) {
       this.historyFence = this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });
     }
@@ -363,23 +364,33 @@ export class MailDb {
   }
 
   private async refreshHistoryThrough(): Promise<boolean> {
-    try {
-      const through = await withTransaction(this.db, async () => {
-        // INSERT 在分配 seq 之前持有表写锁，直到提交或回滚。只在取上界时挡住新写入。
-        // NOWAIT 不把 SHARE 放进等待队列，后来的无关写入可以继续。
-        await this.db.exec('LOCK TABLE mail IN SHARE MODE NOWAIT');
-        const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
-        return row?.seq ?? 0;
-      });
-      this.historyThrough = Math.max(this.historyThrough, through);
+    // 先取已可见的最大序号，再看写锁。未落定的更小序号一定已取得写锁，
+    // 因为 INSERT 先锁表，再分配默认自增 seq。之后拿号的事务不会留下这批序号的缺口。
+    const row = await this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM mail').get<{ seq: number }>();
+    const through = row?.seq ?? 0;
+    if (through <= this.historyThrough) return true;
+
+    const locks = await this.db.prepare(`SELECT virtualtransaction AS vxid, pid FROM pg_catalog.pg_locks
+      WHERE locktype = 'relation' AND relation = 'mail'::regclass AND granted AND mode = 'RowExclusiveLock'
+        AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())`)
+      .all<{ vxid: string; pid: number | null }>();
+    if (!locks.length) {
+      this.historyThrough = through;
+      this.historyCandidate = undefined;
       return true;
-    } catch (error) {
-      if ((error as { code?: string } | null)?.code === '55P03') {
-        this.historyFenceRetryAt = performance.now() + HISTORY_FENCE_RETRY_MS;
-        return false;
-      }
-      throw error;
     }
+
+    // 固定候选上界与当时在途的事务。后来的写入只影响下一批。
+    // PREPARE 会移交锁并换虚拟事务号，仍有 prepared 写锁时保留原上界。
+    const candidate = this.historyCandidate;
+    if (candidate && !locks.some(({ vxid, pid }) => pid === null || candidate.writers.has(vxid))) {
+      this.historyThrough = candidate.through;
+      this.historyCandidate = undefined;
+    }
+    if (through <= this.historyThrough) return true;
+    this.historyCandidate ??= { through, writers: new Set(locks.map(({ vxid }) => vxid)) };
+    this.historyFenceRetryAt = performance.now() + HISTORY_FENCE_RETRY_MS;
+    return false;
   }
 
   /** 家长可看孩子的来信及发出的私聊；跨厅、离席后仍可看，不标记已读。 */
