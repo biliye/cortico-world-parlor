@@ -90,6 +90,48 @@ describe('网页私聊状态', () => {
     expect(dm.hasEarlier.value).toBe(false);
   });
 
+  it('空会话先插入本地发送回执时，向前翻页仍能补齐最新页前的消息', async () => {
+    const threadPath = '/v1/dm?peer=' + alice + '&limit=60';
+    await dm.openThread(alice);
+    dm.draft.value = '第一条';
+    mocks.api.mockResolvedValueOnce({ message: { seq: 1, fromMe: true, text: '第一条' } });
+    await dm.submit();
+    mocks.api.mockResolvedValueOnce({
+      messages: Array.from({ length: 60 }, (_, index) => ({ seq: index + 3 })),
+      hasMore: true,
+    });
+    await dm.loadMessages('newer');
+    expect(dm.hasEarlier.value).toBe(true);
+    mocks.api.mockImplementation(async (path: string) => path === threadPath + '&before=3'
+      ? history([{ seq: 1, fromMe: true, text: '第一条' }, { seq: 2 }]) : history([]));
+    await dm.loadMessages('earlier');
+    expect(mocks.api).toHaveBeenLastCalledWith(threadPath + '&before=3');
+    expect(dm.messages.value.map((message: { seq: number }) => message.seq))
+      .toEqual(Array.from({ length: 62 }, (_, index) => index + 1));
+    expect(dm.hasEarlier.value).toBe(false);
+  });
+
+  it('再次输入相同查询时，先前搜索的回执不会覆盖新结果', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      let finish!: (reply: object) => void;
+      mocks.api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      dm.setQuery('小鲸');
+      await vi.advanceTimersByTimeAsync(250);
+      dm.setQuery('小满');
+      dm.setQuery('小鲸');
+      mocks.api.mockResolvedValueOnce({ people: [{ cooId: bob }] });
+      await vi.advanceTimersByTimeAsync(250);
+      finish({ people: [{ cooId: alice }] });
+      await Promise.resolve();
+      expect(dm.people.value).toEqual([{ cooId: bob }]);
+    } finally {
+      dm.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('添加搜索结果的迟到回执不覆盖后来打开的会话', async () => {
     let finish!: (reply: object) => void;
     mocks.api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -306,5 +348,47 @@ describe('网页私聊状态', () => {
       .map(([, options]) => JSON.parse(options.body).requestId);
     expect(requests).toEqual(['client-id-0001', 'client-id-0001', 'client-id-0002']);
     expect(dm.sent.value).toBe(true);
+  });
+
+  it('大厅匹配重载后保留同身份的草稿和发送编号，换账号时清除', async () => {
+    const contents = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => contents.get(key) ?? null,
+      setItem: (key: string, value: string) => contents.set(key, value),
+      removeItem: (key: string) => contents.delete(key),
+    });
+    await dm.openThread(alice);
+    dm.draft.value = '可能已送达';
+    mocks.api.mockRejectedValueOnce(new TypeError('断线'));
+    await dm.submit();
+    dm.draft.value = '继续聊';
+    await dm.openThread(bob);
+    dm.draft.value = '给 Bob';
+
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'parlor-play-v1'
+        ? JSON.stringify(onSeat('coo-viewer-test', 'matched-room')) : null,
+    });
+    vi.resetModules();
+    const reloaded = await import(dmPath);
+    const { seat: newSeat } = await import(sessionPath);
+    expect(newSeat.value?.room).toBe('matched-room');
+    await reloaded.openThread(alice);
+    expect(reloaded.draft.value).toBe('继续聊');
+    expect(reloaded.attempt.value).toMatchObject({ text: '可能已送达', requestId: 'client-id-0001', state: 'uncertain' });
+    mocks.api.mockResolvedValueOnce({ message: { seq: 1, fromMe: true, text: '可能已送达' } });
+    await reloaded.submit(true);
+    const requests = mocks.api.mock.calls.filter(([path]) => path === '/v1/dm')
+      .map(([, options]) => JSON.parse(options.body).requestId);
+    expect(requests).toEqual(['client-id-0001', 'client-id-0001']);
+    expect(reloaded.draft.value).toBe('继续聊');
+    await reloaded.openThread(bob);
+    expect(reloaded.draft.value).toBe('给 Bob');
+
+    newSeat.value = onSeat('coo-another-test', 'matched-room');
+    await reloaded.openThread(alice);
+    expect(reloaded.draft.value).toBe('');
+    expect(reloaded.attempt.value).toBeUndefined();
+    expect(contents.size).toBe(0);
   });
 });

@@ -44,6 +44,7 @@ interface ThreadPage {
 
 type SendAttempt = { text: string; requestId: string; state: 'sending' | 'uncertain' };
 const POS_KEY = 'parlor-dm-pos-v1';
+const COMPOSER_KEY = 'parlor-dm-composer-v1';
 const PAGE_SIZE = 60;
 const THREAD_PAGE_SIZE = 50;
 const RECONCILE_MS = 30_000;
@@ -74,11 +75,20 @@ const drafts = reactive(new Map<string, string>());
 const attempts = reactive(new Map<string, SendAttempt>());
 export const draft = computed({
   get: () => (peer.value ? drafts.get(peer.value.cooId) : undefined) ?? '',
-  set: text => { if (peer.value) drafts.set(peer.value.cooId, text); sent.value = false; },
+  set: text => {
+    if (peer.value) {
+      const id = peer.value.cooId;
+      if (text) drafts.set(id, text);
+      else drafts.delete(id);
+      saveComposer();
+    }
+    sent.value = false;
+  },
 });
 export const attempt = computed(() => peer.value ? attempts.get(peer.value.cooId) : undefined);
 
 let searchTimer: number | undefined;
+let searchVersion = 0;
 let refreshTimer: number | undefined;
 let reconcileTimer: number | undefined;
 let epoch = 0;
@@ -91,6 +101,7 @@ let messageAgain = false;
 let earlierTask: Promise<void> | undefined;
 let selectionVersion = 0;
 let latestLoaded = 0;
+let oldestLoaded: number | undefined;
 let loaded = false;
 const readQueue = new Map<string, Set<number>>();
 let readTask: Promise<void> | undefined;
@@ -98,6 +109,42 @@ let readAgain = false;
 
 function available(): boolean {
   return !!seat.value && !seat.value.guest;
+}
+
+function restoreComposer(): void {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(COMPOSER_KEY) || 'null');
+    if (!saved) return;
+    if (!available() || saved.cooId !== seat.value?.cooId) {
+      sessionStorage.removeItem(COMPOSER_KEY);
+      return;
+    }
+    for (const entry of Array.isArray(saved.drafts) ? saved.drafts : []) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string') drafts.set(entry[0], entry[1]);
+    }
+    for (const entry of Array.isArray(saved.attempts) ? saved.attempts : []) {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+      const [id, pending] = entry;
+      if (typeof pending?.text === 'string' && typeof pending.requestId === 'string') {
+        // 重载可能发生在服务端提交之后、浏览器收到回执之前。
+        attempts.set(id, { text: pending.text, requestId: pending.requestId, state: 'uncertain' });
+      }
+    }
+  } catch { /* 会话存储不可用时，本页仍保留输入。 */ }
+}
+
+function saveComposer(): void {
+  try {
+    if (!available() || (!drafts.size && !attempts.size)) {
+      sessionStorage.removeItem(COMPOSER_KEY);
+      return;
+    }
+    sessionStorage.setItem(COMPOSER_KEY, JSON.stringify({
+      cooId: seat.value?.cooId,
+      drafts: [...drafts],
+      attempts: [...attempts],
+    }));
+  } catch { /* 会话存储不可用时，本页仍保留输入。 */ }
 }
 
 function readPos(): { left: number; top: number } | null {
@@ -187,6 +234,7 @@ export function showArchived(next: boolean): void {
 
 export function setQuery(value: string): void {
   selectionVersion += 1;
+  const version = ++searchVersion;
   query.value = value;
   people.value = [];
   searchError.value = '';
@@ -194,15 +242,14 @@ export function setQuery(value: string): void {
   const text = value.trim();
   searching.value = !!text;
   if (!text) return;
-  const current = epoch;
   searchTimer = window.setTimeout(async () => {
     try {
       const result = await api<{ people: DmPerson[] }>('/v1/people?q=' + encodeURIComponent(text));
-      if (current === epoch && query.value === value) people.value = result.people || [];
+      if (version === searchVersion) people.value = result.people || [];
     } catch (cause) {
-      if (current === epoch && query.value === value) searchError.value = reason(cause, '搜索失败，请重试');
+      if (version === searchVersion) searchError.value = reason(cause, '搜索失败，请重试');
     } finally {
-      if (current === epoch && query.value === value) searching.value = false;
+      if (version === searchVersion) searching.value = false;
     }
   }, 250);
 }
@@ -238,7 +285,11 @@ export function loadMessages(direction: 'latest' | 'newer' | 'earlier' = 'latest
         mergeMessages(page.messages ?? []);
         const last = page.messages?.at(-1)?.seq ?? 0;
         latestLoaded = Math.max(latestLoaded, last);
-        if (!params.has('after')) hasEarlier.value = page.hasMore;
+        if (!params.has('after') && oldestLoaded === undefined) {
+          // 本地发送回执可以显示在这一页之前，历史游标只跟服务端分页走。
+          oldestLoaded = page.messages?.[0]?.seq;
+          hasEarlier.value = page.hasMore;
+        }
         loaded = true;
         error.value = '';
         if (!params.has('after') || !page.hasMore || !last) break;
@@ -263,9 +314,8 @@ export function loadMessages(direction: 'latest' | 'newer' | 'earlier' = 'latest
 
 function loadEarlier(target: DmPerson): Promise<void> {
   if (earlierTask) return earlierTask;
-  const first = messages.value[0];
-  if (!first || !hasEarlier.value) return Promise.resolve();
-  const params = new URLSearchParams({ peer: target.cooId, limit: String(PAGE_SIZE), before: String(first.seq) });
+  if (oldestLoaded === undefined || !hasEarlier.value) return Promise.resolve();
+  const params = new URLSearchParams({ peer: target.cooId, limit: String(PAGE_SIZE), before: String(oldestLoaded) });
   earlierLoading.value = true;
   earlierError.value = '';
   const task = (async () => {
@@ -273,6 +323,7 @@ function loadEarlier(target: DmPerson): Promise<void> {
       const page = await api<MessagePage>('/v1/dm?' + params);
       if (peer.value !== target) return;
       mergeMessages(page.messages ?? []);
+      oldestLoaded = page.messages?.[0]?.seq ?? oldestLoaded;
       hasEarlier.value = page.hasMore;
     } catch (cause) {
       if (peer.value === target) earlierError.value = reason(cause, '暂时取不到更早的聊天');
@@ -298,6 +349,7 @@ function clearThread(): void {
   earlierError.value = '';
   hasEarlier.value = false;
   latestLoaded = 0;
+  oldestLoaded = undefined;
   loaded = false;
   messageTask = undefined;
   messageAgain = false;
@@ -414,6 +466,7 @@ export async function submit(retry = false): Promise<void> {
   if (previous?.state === 'sending' || (retry ? !previous : !!previous || !text)) return;
   const payload = previous ?? { text, requestId: newRequestId() };
   attempts.set(id, { ...payload, state: 'sending' });
+  saveComposer();
   sendError.value = '';
   sent.value = false;
   try {
@@ -435,6 +488,8 @@ export async function submit(retry = false): Promise<void> {
       attempts.set(id, { ...payload, state: 'uncertain' });
       if (peer.value === target && cause instanceof ApiError && cause.status < 500) sendError.value = cause.message;
     }
+  } finally {
+    if (current === epoch) saveComposer();
   }
 }
 
@@ -445,6 +500,7 @@ export function abandonAttempt(): void {
   if (pending?.state !== 'uncertain') return;
   attempts.delete(id);
   if (drafts.get(id)?.trim() === pending.text) drafts.delete(id);
+  saveComposer();
   sendError.value = '';
 }
 
@@ -488,6 +544,7 @@ export function noteWhisper(): void {
   }, 300);
 }
 
+restoreComposer();
 watch(() => seat.value?.cooId, () => {
   epoch += 1;
   window.clearTimeout(refreshTimer);
@@ -508,5 +565,6 @@ watch(() => seat.value?.cooId, () => {
   unread.value = 0;
   drafts.clear();
   attempts.clear();
+  saveComposer();
   clearThread();
 }, { flush: 'sync' });
