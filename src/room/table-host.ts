@@ -382,13 +382,14 @@ export class TableHost {
         || this.now() >= table.openDeadlineAt) return false;
       const seat = await this.seats.activeSeat(cooId);
       if (!seat || seat.kind !== 'pet') return false;
+      // 轮询和重连会重复上报同一版本，在桌队列内先判断是否需要写入。
+      const draft = await this.draft(table);
+      if (!draft.updateClientVersion?.(seat.id, version)) return false;
       return await withTransaction(this.db, async () => {
         await lockRoomRow(this.db, this.roomId);
         if (await lockTableRow(this.db, table.id) !== table.revision) {
           throw new HostError('conflict', '这张桌子已经变化，请刷新后重试');
         }
-        const draft = await this.draft(table);
-        if (!draft.updateClientVersion?.(seat.id, version)) return false;
         const revision = table.revision + 1;
         const stateJson = JSON.stringify(draft.exportState());
         await this.db.prepare('UPDATE tables SET state_json = ?, revision = ?, turn_seq = ?, updated_at = ? WHERE id = ?')

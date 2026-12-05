@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Db } from '../src/room/db.ts';
+import { withTransaction, type Db } from '../src/room/db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { createRoom, getRoom, renameSeat } from '../src/room/room-seat-db.ts';
 import { LedgerDb } from '../src/room/ledger-db.ts';
 import { TABLE_FULL_NOTICE_COOLDOWN_MS } from '../src/room/protocol.ts';
+import { lockRoomRow } from '../src/room/storage/locks.ts';
 import { DiceTable } from '../src/room/table.ts';
+import { pgTestEnabled } from './helpers/pg.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 
 const A = 'coo-aaaaaaaa';
@@ -790,6 +792,42 @@ describe('随机先手与再来一局的边界', () => {
     const twelve = await host.rematchTable(B, { game: 'werewolf', seatCount: 12 }, 'w12-rematch');
     expect(twelve.created).toBe(true);
     expect(twelve.tableId).not.toBe(sixSeat.tableId);
+  });
+
+  it.runIf(pgTestEnabled())('狼人杀候场只在客户端版本变化时等待房间写锁', async () => {
+    fixture = await setup();
+    const { host, db, clock } = fixture;
+    await enter(host, A, '阿岚');
+    const opened = await host.openTable(A, { game: 'werewolf', clientVersion: '0.59.0' });
+    const before = await host.tablePublic(A);
+    clock.now += 1000;
+
+    let markLocked!: () => void;
+    let unlock!: () => void;
+    const locked = new Promise<void>(resolve => { markLocked = resolve; });
+    const held = new Promise<void>(resolve => { unlock = resolve; });
+    const writer = withTransaction(db, async () => {
+      await lockRoomRow(db, host.roomId);
+      markLocked();
+      await held;
+    });
+    const refreshUnderLock = (version: string) => withTransaction(db, async () => {
+      await db.exec("SET LOCAL lock_timeout = '250ms'");
+      return host.refreshClientVersion(A, version);
+    });
+    try {
+      await Promise.race([locked, writer]);
+      await expect(refreshUnderLock('0.59.0')).resolves.toBe(false);
+      await expect(refreshUnderLock('0.60.0')).rejects.toMatchObject({ code: '55P03' });
+    } finally {
+      unlock();
+      await writer;
+    }
+
+    expect(await host.tablePublic(A)).toMatchObject({ revision: opened.receipt.revision });
+    await expect(host.refreshClientVersion(A, '0.60.0')).resolves.toBe(true);
+    await expect(host.refreshClientVersion(A, '0.60.0')).resolves.toBe(false);
+    expect(await host.tablePublic(A)).toMatchObject({ revision: opened.receipt.revision + 1, openDeadline: before?.openDeadline });
   });
 
   it('狼人杀 12 人桌按实际人数在第 12 人入座时提醒', async () => {
