@@ -4,6 +4,7 @@ export const GO_KOMI = 7.5;
 export const GO_MAX_PLIES = GO_POINTS * 4;
 export const GO_COO_MS = 60_000;
 export const GO_HUMAN_MS = 180_000;
+const GO_LATE_PASS_DEFICIT = 30;
 
 export const GO_RULES = [
   '两席坐满后由桌主开局，随机分黑白，黑先。棋盘 9×9，行列从左上角 0 到 8。',
@@ -102,7 +103,66 @@ export function scoreGo(board: readonly number[]) {
   return { black: area[1], white: area[2], komi: GO_KOMI, whiteTotal: area[2] + GO_KOMI };
 }
 
-/** 枚举一手，通过提子、救棋和气数排序。只返回首选，逐手搜索量由 9 路棋盘限制。 */
+function scoreLead(board: readonly number[], color: GoColor): number {
+  const { black, whiteTotal } = scoreGo(board);
+  return color === 1 ? black - whiteTotal : whiteTotal - black;
+}
+
+/** 对手假设停着。多次紧气只沿已有己方棋块推进，避免把任意远处入侵当作威胁。 */
+function readCapture(
+  board: readonly number[], color: GoColor, seen: ReadonlySet<string>, liberties: ReadonlySet<number>, first: number,
+) {
+  const remaining = new Set(liberties);
+  let position = board;
+  while (remaining.size > 1) {
+    let approach: { point: number; board: number[] } | undefined;
+    const candidates = remaining.size === liberties.size ? [first] : remaining;
+    for (const point of candidates) {
+      const move = tryPlace(position, point, color, seen);
+      if (move.error !== undefined || move.group.liberties.size < 2) continue;
+      if (liberties.size > 2 && move.group.stones.length < 2) continue;
+      approach = { point, board: move.board };
+      break;
+    }
+    if (!approach) return;
+    remaining.delete(approach.point);
+    position = approach.board;
+  }
+  return tryPlace(position, [...remaining][0], color, seen);
+}
+
+function findComebackThreat(
+  board: readonly number[], color: GoColor, seen: ReadonlySet<string>, plies: number, preferred: GoPoint,
+): GoHint | undefined {
+  const enemy = opposite(color);
+  const preferredPoint = indexOf(preferred);
+  const grouped = new Set<number>();
+  let bestMoves = Infinity;
+  let bestLead = 0;
+  let best: GoHint | undefined;
+  for (let at = 0; at < GO_POINTS; at++) {
+    if (board[at] !== enemy || grouped.has(at)) continue;
+    const { stones, liberties } = groupAt(board, at);
+    for (const stone of stones) grouped.add(stone);
+    // 每次紧气后有一手对方应手，最后一手是提子。
+    const moves = liberties.size;
+    if (moves < 2 || moves > bestMoves || plies + moves * 2 - 1 > GO_MAX_PLIES) continue;
+    for (const attack of liberties) {
+      const capture = readCapture(board, color, seen, liberties, attack);
+      if (!capture || capture.error !== undefined) continue;
+      const lead = scoreLead(capture.board, color);
+      if (lead <= 0) continue;
+      if (moves === bestMoves && (lead < bestLead || (lead === bestLead && attack !== preferredPoint))) continue;
+      bestMoves = moves;
+      bestLead = lead;
+      const action = moves === 2 ? '打吃' : '紧气';
+      best = { point: pointAt(attack), reason: `${action}，可争取提 ${capture.captured.length} 子` };
+    }
+  }
+  return best;
+}
+
+/** 枚举落点，通过提子、救棋和气数排序。大幅落后准备停着时再检查反超机会。 */
 export function suggestGo(
   board: readonly number[], color: GoColor, seen: ReadonlySet<string>, plies: number, previousPass: boolean,
 ): GoHint {
@@ -143,8 +203,12 @@ export function suggestGo(
   }
   if (!best) return { point: null, reason: '没有找到有利的安全落点' };
   if (previousPass && !best.tactical && plies >= GO_POINTS / 2) {
-    const { black, whiteTotal } = scoreGo(board);
-    if (color === (black > whiteTotal ? 1 : 2)) return { point: null, reason: '对方已停着，按当前盘面计分领先' };
+    const lead = scoreLead(board, color);
+    if (lead > 0) return { point: null, reason: '对方已停着，按当前盘面计分领先' };
+    if (lead < -GO_LATE_PASS_DEFICIT) {
+      const threat = findComebackThreat(board, color, seen, plies, best.point);
+      return threat ?? { point: null, reason: '对方已停着，按当前盘面计分落后较多' };
+    }
   }
   return { point: best.point, reason: best.reason };
 }
