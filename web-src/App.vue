@@ -171,7 +171,9 @@ watch(seat, (next) => {
   </main>
   <DivinationView v-else-if="!seat && view === 'divination'" standalone />
   <StoryView v-else-if="!seat && view === 'story' && !storyJoining()" />
-  <ActivityHallView v-else-if="view === 'activity' && (!seat || activityFromParent() || !!failed)" standalone :from-parent="activityFromParent()" />
+  <main v-else-if="view === 'activity' && (!seat || activityFromParent() || !!failed)" id="main" class="activity-entry">
+    <ActivityHallView standalone :from-parent="activityFromParent()" />
+  </main>
   <JoinView v-else-if="entryPage || (!seat && !entering)" :initial-error="failed || entryNotice" :can-retry="!!failed && retryable"
     :invite-code="inviteCode" :show-activity="activityAvailable" @redeemed="inviteCode = ''" @entered="enter" @retry="enter" />
   <AppShell v-else-if="ready && !roomTransition" :show-story="storyAvailability === 'available' || storyAvailability === 'unreachable'"
@@ -196,6 +198,7 @@ watch(seat, (next) => {
 </template>
 
 <style scoped>
+.activity-entry { height: 100%; overflow-y: auto; }
 .story-entry-status { width: min(100%, 49rem); margin-inline: auto; padding: clamp(1rem, 4vw, 2.75rem); }
 .story-entry-status button { margin-inline-end: .75rem; }
 </style>
