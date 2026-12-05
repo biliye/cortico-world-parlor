@@ -1754,6 +1754,101 @@ html.vue-app .dm-input {
   border-radius: 10px;
 }
 
+/* 浮窗里的按钮：描边只留给输入框——主动作填色，其余用文字，不再是一串描边圆圈。
+   行内「移出」在鼠标悬停或键盘聚焦时显示，触摸操作时也可直接看到。 */
+html.vue-app .dm .dm-row-action {
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s, color .15s, background .15s;
+}
+html.vue-app .dm .dm-thread-row:hover .dm-row-action,
+html.vue-app .dm .dm-thread-row:focus-within .dm-row-action,
+html.vue-app .dm .dm-threads.is-archived .dm-row-action,
+html.vue-app .dm.dm-touch-input .dm-row-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+html.vue-app .dm .dm-row-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+/* 无悬停的设备常显；主指针支持悬停的设备根据实际触摸操作显示。 */
+@media (hover: none) {
+  html.vue-app .dm .dm-row-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+/* 悬停高亮给整行（含右侧动作区），否则「移出」会飘在亮块外面。 */
+html.vue-app .dm .dm-thread-row { border-radius: 10px; }
+html.vue-app .dm .dm-thread-row:hover { background: color-mix(in srgb, var(--lime) 8%, transparent); }
+html.vue-app .dm .dm-thread-row:has(> .dm-thread.is-active) {
+  background: color-mix(in srgb, var(--lime) 14%, transparent);
+}
+html.vue-app .dm .dm-thread-row > .dm-thread { background: none; }
+
+/* 头部「返回会话」：一行带箭头的文字。 */
+html.vue-app .dm .dm-back {
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+html.vue-app .dm .dm-back:hover:not(:disabled) { background: none; color: var(--text); }
+html.vue-app .dm .dm-back-arrow { margin-right: 4px; font-size: 16px; line-height: 1; color: var(--dim); }
+
+/* 「私聊列表 / 已归档」：一条细线上的文字页签，选中的那条下面压一道强调色。 */
+html.vue-app .dm .dm-list-nav {
+  gap: 16px;
+  padding: 2px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+html.vue-app .dm .dm-list-nav .btn {
+  height: 28px;
+  padding: 0 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+html.vue-app .dm .dm-list-nav .btn:hover:not(:disabled) { background: none; color: var(--text); }
+html.vue-app .dm .dm-list-nav [aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--lime);
+}
+
+/* 「发送」：和输入框同高、同圆角。 */
+html.vue-app .dm .dm-send .dm-input { line-height: 20px; }
+html.vue-app .dm .dm-send .btn.primary {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+/* 右上角关闭：命中区 28px，悬停给一点底。 */
+html.vue-app .dm .dm-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+html.vue-app .dm .dm-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+
 html.vue-app .toast {
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--lime) 40%, transparent);
@@ -1798,6 +1893,12 @@ html.vue-app[data-theme="light"] .club-page-nav .btn:hover { background: rgba(38
 /* 浅色下只有次级按钮要那层淡底；主按钮必须保住自己的深底浅字，不能被这条覆盖。 */
 html.vue-app[data-theme="light"] .btn:not(.primary) { background: rgba(38, 53, 44, .05); }
 html.vue-app[data-theme="light"] .btn:not(.primary):hover:not(:disabled) { background: rgba(38, 53, 44, .09); }
+/* 私聊的文字按钮沿用无底样式，行内动作仅在悬停时铺底。 */
+html.vue-app[data-theme="light"] .dm :is(.dm-row-action, .dm-back, .dm-list-nav .btn) { background: none; }
+html.vue-app[data-theme="light"] .dm :is(.dm-back, .dm-list-nav .btn):hover:not(:disabled) { background: none; }
+html.vue-app[data-theme="light"] .dm .dm-row-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
 /* 浅色下「Coo」「牌桌」这类浅黄标签在白底上读不出来，换成深一档的绿。 */
 html.vue-app[data-theme="light"] :is(.tag-coo, .tag-table) {
   color: #4c6a30;
