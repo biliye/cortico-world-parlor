@@ -282,6 +282,8 @@ export async function refreshSnapshot(): Promise<void> {
       snapshot.value = next;
       appliedTableSeq = Math.max(appliedTableSeq, coveredSeq);
       offset.value = next.now - Date.now();
+      // 首屏未落地时，提前接入的 SSE 可能已经推进牌桌游标。
+      if (tableTargetSeq > appliedTableSeq) scheduleTableRefresh(0);
     } catch (error) {
       if (key !== seatKey() || (signal.aborted && !stillSeated())) return;
       if ((error as { status?: number }).status === 401) {
@@ -358,8 +360,8 @@ async function refreshTable(): Promise<void> {
     }
     if (applyTablePatch(patch)) appliedTableSeq = Math.max(appliedTableSeq, coveredSeq);
   } catch (error) {
-    failed = true;
     if (key !== seatKey()) return;
+    failed = true;
     if ((error as { status?: number }).status === 401) await handleExpiredSeat(seat.value?.token || '');
     else scheduleRefresh(0); // 旧服务器没有 /table 时保留全量兜底。
   } finally {

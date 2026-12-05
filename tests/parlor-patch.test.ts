@@ -681,6 +681,47 @@ describe('大厅与客厅就地转场', () => {
     expect(store.roomTransition.value).toBeNull();
   });
 
+  it.each([
+    { scenario: '仅目的厅首屏在途', oldInFlight: false },
+    { scenario: '旧厅牌桌请求迟到失败', oldInFlight: true },
+  ])('换厅首屏在途收到牌桌事件后补读增量（$scenario）', async ({ oldInFlight }) => {
+    const firstSnapshot = deferred();
+    let rejectOld!: (error: Error) => void;
+    const oldTable = new Promise((_, reject) => { rejectOld = reject; });
+    mocks.api.mockImplementation((path: string) => {
+      if (path.endsWith('/switch')) return Promise.resolve(moved());
+      if (path === '/v1/room?limit=1') return firstSnapshot.promise;
+      if (path === '/v1/table') return session.seat.value.room === 'room1' ? oldTable : Promise.resolve(patch(2, 7));
+      return Promise.resolve({ events: [] });
+    });
+    const oldCalls = Number(oldInFlight);
+    if (oldInFlight) {
+      store.connect(false);
+      Stream.last.emit(3);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(tableCalls()).toHaveLength(oldCalls);
+    }
+    const hopping = store.goRoom('hall');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(roomCalls()).toHaveLength(1);
+    Stream.last.emit(7);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(store.snapshot.value).toBeNull();
+    expect(tableCalls()).toHaveLength(oldCalls);
+
+    firstSnapshot.resolve({ ...snap(), id: 'hall', latest: 5 });
+    expect(await hopping).toBe(true);
+    await vi.advanceTimersByTimeAsync(150);
+    if (oldInFlight) {
+      expect(tableCalls()).toHaveLength(oldCalls);
+      rejectOld(new Error('旧厅牌桌请求失败'));
+      await vi.advanceTimersByTimeAsync(150);
+    }
+    expect(roomCalls()).toHaveLength(1);
+    expect(tableCalls()).toHaveLength(oldCalls + 1);
+    expect(store.snapshot.value.table.revision).toBe(2);
+  });
+
   it('旧厅快照在途不阻塞新厅，迟到响应和回放不串厅', async () => {
     const oldSnapshot = deferred();
     const oldReplay = deferred();
