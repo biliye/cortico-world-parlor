@@ -29,12 +29,13 @@ const entered: TableEntryResult = {
 };
 const tableLink = '/play?room=target&view=table&table=t-gomoku';
 const readGatewaySnapshot = ParlorClient.prototype.snapshot;
+const snapshotBusy = (retryAfter = '0') => new ParlorHttpError(429, '客厅快照请求较多，请稍后重试', 'rate_limited', retryAfter);
 const call = async (name: string, args: Record<string, unknown>) => {
   const result = await toolForOperation(world, name)!.handler(args, {} as ToolCallContext);
   return typeof result === 'string' ? result : result.text;
 };
 
-beforeEach(async () => {
+beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'parlor-room-transition-'));
   streams = [];
   secrets = { PARLOR_SEAT_TOKEN: 'old-token', PARLOR_INVITE_CODE: 'inv' };
@@ -62,7 +63,6 @@ beforeEach(async () => {
   });
   world = PARLOR.create(ctx);
   host = new FakeHost();
-  await world.start(host);
 });
 
 afterEach(async () => {
@@ -71,7 +71,55 @@ afterEach(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
+describe('启动首屏快照', () => {
+  it('沿用原席位的启动快照遇到一次 429 后继续连接 SSE', async () => {
+    const read = vi.mocked(ParlorClient.prototype.snapshot).mockRejectedValueOnce(snapshotBusy());
+    const join = vi.spyOn(ParlorClient.prototype, 'join');
+
+    await world.start(host);
+
+    expect(read.mock.calls.map(([token, , , room]) => [token, room])).toEqual([
+      ['old-token', 'lobby'], ['old-token', 'lobby'],
+    ]);
+    expect(join).not.toHaveBeenCalled();
+    expect(secrets.PARLOR_SEAT_TOKEN).toBe('old-token');
+    expect(streams.map(({ args }) => [args[0], args[1], args[4]])).toEqual([['old-token', 10, 'lobby']]);
+  });
+
+  it('停用会取消启动快照的 Retry-After 等待', async () => {
+    const read = vi.mocked(ParlorClient.prototype.snapshot).mockRejectedValueOnce(snapshotBusy('5'));
+    const starting = expect(world.start(host)).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+
+    await world.stop();
+    await starting;
+
+    expect(read).toHaveBeenCalledOnce();
+    expect(streams).toHaveLength(0);
+  });
+
+  it.each([401, 404])('旧席位快照返回 %s 后重入座，新令牌的快照可对 429 补读', async status => {
+    const read = vi.mocked(ParlorClient.prototype.snapshot)
+      .mockRejectedValueOnce(new ParlorHttpError(status, '旧席位不可用'))
+      .mockRejectedValueOnce(snapshotBusy());
+    const join = vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({
+      ...moved, ownerToken: '', maxSeats: 30,
+    });
+
+    await world.start(host);
+
+    expect(join).toHaveBeenCalledOnce();
+    expect(read.mock.calls.map(([token, , , room]) => [token, room])).toEqual([
+      ['old-token', 'lobby'], ['new-token', 'target'], ['new-token', 'target'],
+    ]);
+    expect(secrets.PARLOR_SEAT_TOKEN).toBe('new-token');
+    expect(streams.map(({ args }) => [args[0], args[4]])).toEqual([['new-token', 'target']]);
+  });
+});
+
 describe('换厅与旧连接隔离', () => {
+  beforeEach(async () => { await world.start(host); });
+
   it('先退出旧流再换厅，迟到401和事件不会重领新令牌或污染新厅', async () => {
     const rejoin = vi.spyOn(ParlorClient.prototype, 'join');
     vi.mocked(ParlorClient.prototype.switchTo).mockImplementationOnce(async () => {
@@ -171,13 +219,30 @@ describe('换厅与旧连接隔离', () => {
   });
 
   it('当前流真正401时仍按原机制重入座，不能把所有401都忽略', async () => {
+    const read = vi.mocked(ParlorClient.prototype.snapshot).mockClear().mockRejectedValueOnce(snapshotBusy());
     const rejoin = vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({
       room: 'lobby', seat: oldSeat, token: 'renewed-token', ownerToken: '', maxSeats: 30,
     });
     streams[0].reject(new ParlorHttpError(401, '当前席位被释放'));
     await vi.waitFor(() => expect(streams).toHaveLength(2));
     expect(rejoin).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls.map(([token]) => token)).toEqual(['renewed-token', 'renewed-token']);
     expect(secrets.PARLOR_SEAT_TOKEN).toBe('renewed-token');
     expect(streams[1].args[0]).toBe('renewed-token');
+  });
+
+  it('自动重入座补读等待中停用，不再续流或发送掉线提示', async () => {
+    const read = vi.mocked(ParlorClient.prototype.snapshot).mockClear().mockRejectedValueOnce(snapshotBusy('5'));
+    vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({
+      room: 'lobby', seat: oldSeat, token: 'renewed-token', ownerToken: '', maxSeats: 30,
+    });
+    streams[0].reject(new ParlorHttpError(401, '当前席位被释放'));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+
+    await world.stop();
+
+    expect(read).toHaveBeenCalledOnce();
+    expect(streams).toHaveLength(1);
+    expect(host.events.some(event => event.type === 'parlor.link' && event.text.includes('连接断了'))).toBe(false);
   });
 });

@@ -88,6 +88,21 @@ const isSeatConflict = (error: unknown): boolean => error instanceof ParlorHttpE
     || error.message === '这个 Coo 已经有一个活跃席位'
     || /^这个 Coo 已经在 \S+\/\S+ 坐着，先释放席位$/.test(error.message));
 
+async function retryRoomSnapshot<T>(read: () => Promise<T>, options: { signal?: AbortSignal; ref?: boolean }): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    options.signal?.throwIfAborted();
+    try {
+      const snapshot = await read();
+      options.signal?.throwIfAborted();
+      return snapshot;
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof ParlorHttpError) || error.status !== 429) throw error;
+      const retryAfterMs = error.retryAfterMs ?? 1000;
+      if (retryAfterMs > 5000) throw error;
+      await wait(retryAfterMs, undefined, options);
+    }
+  }
+}
 
 export class ParlorWorld implements World {
   readonly id = 'parlor';
@@ -383,7 +398,10 @@ export class ParlorWorld implements World {
     this.historySyncUnsupported = false;
     this.mailHistoryRetryMs = 0;
     this.mailHistoryError = '';
-    await this.connect();
+    const startup = new AbortController();
+    this.abort = startup;
+    await this.connect(startup.signal);
+    startup.signal.throwIfAborted();
     // connect 可能修复/重建身份；写入必须使用连接后实际的孩子身份。
     this.history = new LocalHistory(this.ctx.dataDir,
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
@@ -511,7 +529,7 @@ export class ParlorWorld implements World {
     }
   }
 
-  private async connect(): Promise<void> {
+  private async connect(signal: AbortSignal): Promise<void> {
     const cfg = this.ctx.cfg;
     const defaultRoom = cfg.room || DEFAULT_ROOM_ID;
     this.currentRoom = this.ctx.secret(CURRENT_ROOM_SECRET).trim() || defaultRoom;
@@ -580,7 +598,8 @@ export class ParlorWorld implements World {
         } catch { /* older servers may not provide identity location */ }
       }
       try {
-        snapshot = await client.snapshot(stored, 0, 1, this.roomArg());
+        const room = this.roomArg();
+        snapshot = await retryRoomSnapshot(() => client.snapshot(stored, 0, 1, room, signal), { signal });
       } catch (error) {
         // 令牌失效或那个客厅已经不在了：重新入场（当前客厅仍然有效时优先回它）。
         if (!(error instanceof ParlorHttpError) || (error.status !== 401 && error.status !== 404)) throw error;
@@ -599,11 +618,12 @@ export class ParlorWorld implements World {
     if (!invite) {
       throw new Error('客厅：扩展设置里的「邀请码」是空的，部署 .env 里也没有 PARLOR_INVITE_CODE。连房主的客厅要填对方的邀请码；自己开客厅就留空让 World 生成。');
     }
-    await this.joinRoom(client);
+    await this.joinRoom(client, { signal });
   }
 
   /** 用现有身份入座，拿一枚新令牌；启动和「席位被释放后自动重连」共用。 */
-  private async joinRoom(client: ParlorClient, target?: string): Promise<void> {
+  private async joinRoom(client: ParlorClient, { target, signal }: { target?: string; signal?: AbortSignal } = {}): Promise<void> {
+    signal?.throwIfAborted();
     const request = { name: this.baseSeatName(), kind: 'pet' as const, tier: this.ctx.cfg.wakeTier };
     let joined: JoinResponse;
     let recovered = false;
@@ -635,7 +655,8 @@ export class ParlorWorld implements World {
       this.ctx.storeSecret(SEAT_SECRET, joined.token);
     } catch { /* 假上下文或不可写 */ }
     if (target) this.writeCursor();
-    const snapshot = await client.snapshot(this.token, 0, 1, this.roomArg());
+    const room = this.roomArg();
+    const snapshot = await retryRoomSnapshot(() => client.snapshot(joined.token, 0, 1, room, signal), { signal });
     if (this.identity?.authority) saveIdentity(this.identityFile, this.identity);
     this.lastSeq = this.resumeFrom(snapshot.latest);
     this.saveCursor();
@@ -810,11 +831,11 @@ export class ParlorWorld implements World {
    * 席位被服务器释放了（离线太久、被房主请出去），手里的令牌已经失效：
    * 用同一身份重新入座，换新令牌接着收流。失败就交给下一轮退避。
    */
-  private async rejoinSeat(): Promise<boolean> {
+  private async rejoinSeat(signal: AbortSignal): Promise<boolean> {
     const client = this.client;
     if (!client || !this.inviteCode || this.voluntarilyLeft) return false;
     try {
-      await this.joinRoom(client);
+      await this.joinRoom(client, { signal });
       await this.reportLink('external', `已重新连上席位：${this.seat?.name ?? '未知'}。`);
       return true;
     } catch {
@@ -923,19 +944,13 @@ export class ParlorWorld implements World {
     const signal = this.abort?.signal;
     const current = () => !signal?.aborted && !this.stopped && this.client === client
       && this.token === token && this.roomArg() === room && this.seat?.id === seat;
-    for (let attempt = 0; current(); attempt++) {
-      try {
-        const snapshot = await client.snapshot(token, 0, 1, room, signal);
-        if (!current()) return null;
-        this.applySnapshot(snapshot);
-        return snapshot;
-      } catch (error) {
-        if (!retryBusy || attempt >= 2 || !(error instanceof ParlorHttpError) || error.status !== 429 || !current()) break;
-        const retryAfterMs = error.retryAfterMs ?? 1000;
-        if (retryAfterMs > 5000) break;
-        await wait(retryAfterMs, undefined, { signal, ref: false }).catch(() => {});
-      }
-    }
+    const read = async () => current() ? client.snapshot(token, 0, 1, room, signal) : null;
+    try {
+      const snapshot = retryBusy ? await retryRoomSnapshot(read, { signal, ref: false }) : await read();
+      if (!snapshot || !current()) return null;
+      this.applySnapshot(snapshot);
+      return snapshot;
+    } catch { /* 下一轮再说；专注状态不因此误改 */ }
     return null;
   }
 
@@ -1012,10 +1027,13 @@ export class ParlorWorld implements World {
         if (error instanceof ParlorHttpError && [401,403,404].includes(error.status)) {
           if (await this.syncLocation() || !current()) continue;
         }
-        if (error instanceof ParlorHttpError && error.status === 401 && await this.rejoinSeat()) {
+        if (error instanceof ParlorHttpError && error.status === 401) {
+          const rejoined = await this.rejoinSeat(signal);
           if (signal.aborted || this.stopped) return;
-          backoff = 1000;
-          continue;
+          if (rejoined) {
+            backoff = 1000;
+            continue;
+          }
         }
         if (!disconnected) {
           await reportDisconnected('external', `客厅连接断了：${messageOf(error)}。会自动重试，恢复后通知。`);
@@ -1869,7 +1887,7 @@ export class ParlorWorld implements World {
         if (!room) return this.failed('目标客厅不存在或没有进入权限');
         roomId = room.id;
       }
-      await this.joinRoom(client, roomId);
+      await this.joinRoom(client, { target: roomId });
       this.queueOwnerKeyRepair();
       return `已进入${this.currentRoom === DEFAULT_ROOM_ID ? '大厅' : `「${this.currentRoom}」`}。`;
     } catch (error) {
