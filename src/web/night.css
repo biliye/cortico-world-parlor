@@ -1774,7 +1774,10 @@ html.vue-app .dm .dm-row-action:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
 }
-@media (hover: none), (any-pointer: coarse) {
+/* 只看主指针能不能悬停：触屏手机和平板常显。
+   不要改成 any-pointer: coarse —— 带触控板的笔记本在 Chrome 里也命中它，
+   五行的「移出」会全部常显，悬停才出现的设计就失效了。 */
+@media (hover: none) {
   html.vue-app .dm .dm-row-action { opacity: 1; }
 }
 /* 悬停高亮给整行（含右侧动作区），否则「移出」会飘在亮块外面。 */
