@@ -10,6 +10,7 @@ import type { Announcement, Feedback } from './support-protocol.ts';
 import type { ActivityAnswers, ActivityHall, ActivitySurveyResponse, ActivitySurveySession } from './activity-survey-protocol.ts';
 import type { TableEntryInput, TableEntryResponse } from './table-discovery-protocol.ts';
 import type { GameQuery } from './game-api.ts';
+import { rewoundStreamSince, STREAM_SINCE_HEADER } from './stream-protocol.ts';
 import type {
   ActionRequest, ActionResponse, HallView, InboxView, InviteResponse, JoinRequest, JoinResponse, MeView,
   NewsItemView, NewsSummaryView, RoomEvent, RoomSnapshot, RoomSummary, SwitchResponse,
@@ -678,14 +679,14 @@ export class ParlorClient {
     return this.parse<InviteResponse>(response);
   }
 
-  /** 读 SSE，直到 signal 中止或连接结束。`onOpen` 只在拿到 200 响应时调一次。 */
+  /** 读 SSE，直到 signal 中止或连接结束。`onOpen` 在首帧前收到服务器校正后的游标（若有）。 */
   async stream(
     token: string,
     since: number,
     onEvent: (event: RoomEvent) => unknown,
     signal?: AbortSignal,
     roomId?: string,
-    onOpen?: () => void,
+    onOpen?: (rewoundSince?: number) => void,
   ): Promise<void> {
     // 服务端每 15 秒发心跳；覆盖连响应头都收不到、以及 TCP 半开不再收数据的情况。
     const connection = new AbortController();
@@ -714,7 +715,7 @@ export class ParlorClient {
         throw new ParlorHttpError(response.status, await errorText(response));
       }
       reader = response.body.getReader();
-      onOpen?.();
+      onOpen?.(rewoundStreamSince(response.headers.get(STREAM_SINCE_HEADER), since));
       const decoder = new TextDecoder();
       let buffer = '';
       while (!requestSignal.aborted) {

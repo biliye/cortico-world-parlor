@@ -131,6 +131,8 @@ export class ParlorWorld implements World {
   /** 对面是不是多客厅网关；旧单客厅服务器只认 /v1/... 别名。 */
   private multiRoom = false;
   private lastSeq = 0;
+  /** SSE 回退后，先前发出的请求不能再更新当前桌面。 */
+  private roomCursorEpoch = 0;
   /** 每个客厅上次读到的游标；回到客厅/重启时用它续读。 */
   private cursors: Record<string, number> = {};
   private mailUnread = 0;
@@ -530,6 +532,7 @@ export class ParlorWorld implements World {
   }
 
   private async connect(signal: AbortSignal): Promise<void> {
+    const epoch = this.roomCursorEpoch;
     const cfg = this.ctx.cfg;
     const defaultRoom = cfg.room || DEFAULT_ROOM_ID;
     this.currentRoom = this.ctx.secret(CURRENT_ROOM_SECRET).trim() || defaultRoom;
@@ -609,7 +612,7 @@ export class ParlorWorld implements World {
         this.ownerToken = this.adoptStoredOwnerKey();
         this.seat = snapshot.seat;
         this.lastSeq = this.resumeFrom(snapshot.latest);
-        this.applySnapshot(snapshot);
+        this.applySnapshot(snapshot, epoch);
         await this.syncSeatName(client);
         return;
       }
@@ -672,9 +675,10 @@ export class ParlorWorld implements World {
     const backgroundSnapshot = deferSnapshot && this.multiRoom && !sameSeat;
     if (!backgroundSnapshot) {
       const roomArg = this.roomArg();
+      const epoch = this.roomCursorEpoch;
       const snapshot = await retryRoomSnapshot(() => client.snapshot(joined.token, 0, 1, roomArg, signal), { signal });
       this.lastSeq = this.resumeFrom(snapshot.latest);
-      this.applySnapshot(snapshot);
+      this.applySnapshot(snapshot, epoch);
     }
     this.saveCursor();
     if (this.identity?.authority) saveIdentity(this.identityFile, this.identity);
@@ -912,8 +916,8 @@ export class ParlorWorld implements World {
   }
 
   /** 专注 B：坐在未结束的牌桌上时，客厅普通聊只攒不叫。 */
-  private applySnapshot(snapshot: RoomSnapshot): void {
-    if (snapshot.seat.id !== this.seat?.id) return;
+  private applySnapshot(snapshot: RoomSnapshot, epoch: number): void {
+    if (epoch !== this.roomCursorEpoch || snapshot.seat.id !== this.seat?.id) return;
     for (const event of snapshot.events) this.recordHistoryEvent(event, snapshot.id);
     const priv = snapshot.tablePrivate;
     if (priv?.tableId === this.myTableId && typeof priv?.revision === 'number'
@@ -961,13 +965,14 @@ export class ParlorWorld implements World {
     const room = this.roomArg();
     const seat = this.seat?.id;
     const signal = this.abort?.signal;
+    const epoch = this.roomCursorEpoch;
     const current = () => !signal?.aborted && !this.stopped && this.client === client
-      && this.token === token && this.roomArg() === room && this.seat?.id === seat;
+      && this.token === token && this.roomArg() === room && this.seat?.id === seat && this.roomCursorEpoch === epoch;
     const read = async () => current() ? client.snapshot(token, 0, 1, room, signal) : null;
     try {
       const snapshot = retryBusy ? await retryRoomSnapshot(read, { signal, ref: false }) : await read();
       if (!snapshot || !current()) return null;
-      this.applySnapshot(snapshot);
+      this.applySnapshot(snapshot, epoch);
       return snapshot;
     } catch { /* 下一轮再说；专注状态不因此误改 */ }
     return null;
@@ -1021,8 +1026,16 @@ export class ParlorWorld implements World {
           token, this.lastSeq, (event) => { if (current()) this.onRoomEvent(event); }, signal, room,
           // 连上了就说明上一次退避已经过期：别让「断过很久」留下的 60 秒等待
           // 拖到下一次掉线。下一次真的断了，从 1 秒重试开始。
-          () => {
+          (rewoundSince) => {
             if (!current()) return;
+            if (rewoundSince !== undefined) {
+              this.lastSeq = rewoundSince;
+              this.roomCursorEpoch += 1;
+              this.tableStateCursor = undefined;
+              this.myTableId = this.myTableGame = this.myTableRevision = undefined;
+              this.saveCursor();
+              this.scheduleFocusRefresh();
+            }
             backoff = 1000;
             this.historySeats.add(this.seat!.id);
             this.historyRooms.add(this.currentRoom);
@@ -1034,7 +1047,7 @@ export class ParlorWorld implements World {
                 lastUpAt = Date.now();
                 void this.reportLink('internal', '客厅连接已恢复，继续从上次游标接收消息。');
               }
-              void this.refreshFocus();
+              if (rewoundSince === undefined) void this.refreshFocus();
             }
           },
         );
@@ -2073,8 +2086,9 @@ export class ParlorWorld implements World {
         this.saveCursor();
       } catch { /* 假上下文或不可写 */ }
       try {
+        const epoch = this.roomCursorEpoch;
         const snapshot = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-        this.applySnapshot(snapshot);
+        this.applySnapshot(snapshot, epoch);
         return `${done}\n现在在「${snapshot.name ?? this.currentRoom}」，席位 ${snapshot.seat.name}。`;
       } catch {
         return done;
@@ -2111,9 +2125,10 @@ export class ParlorWorld implements World {
     // 没给 since 时要看「最近 limit 条」，不是「最近 20 条里最旧的 limit 条」。
     const window = explicitSince ? limit : Math.min(200, Math.max(limit, limit * 3));
     const from = explicitSince ? since : Math.max(0, this.lastSeq - window);
+    const epoch = this.roomCursorEpoch;
     try {
       const snapshot = await this.client.snapshot(this.token, from, window, this.roomArg());
-      this.applySnapshot(snapshot);
+      this.applySnapshot(snapshot, epoch);
       const events = explicitSince ? snapshot.events : snapshot.events.slice(-limit);
       return this.formatSnapshot({ ...snapshot, events });
     } catch (error) {
@@ -2388,7 +2403,8 @@ export class ParlorWorld implements World {
       this.myTableId = undefined; this.myTableRevision = undefined; this.tableStateCursor = undefined;
       this.lastSeq = this.cursors[this.currentRoom] ?? 0;
       this.saveCursor();
-      this.applySnapshot(await this.client.snapshot(this.token, this.lastSeq, 1, this.currentRoom));
+      const epoch = this.roomCursorEpoch;
+      this.applySnapshot(await this.client.snapshot(this.token, this.lastSeq, 1, this.currentRoom), epoch);
       await this.reportLink('internal', '服务器已更新席位位置，现已回到大厅。');
       return true;
     } catch { return false; }
@@ -2616,13 +2632,14 @@ export class ParlorWorld implements World {
       }
       const token = this.token;
       const room = this.currentRoom;
+      const epoch = this.roomCursorEpoch;
       const result = await this.client.games(token, query as GameQuery, this.roomArg());
       if (args.op === 'state' && this.seat && this.token === token && this.currentRoom === room
         && Number.isSafeInteger(result.seq) && (!args.table || args.table === this.myTableId
           || (result.tablePrivate as { seat?: string } | null)?.seat === this.seat.id)) {
         this.applySnapshot({ ...(result as unknown as RoomSnapshot), id: room, seat: this.seat,
           latest: result.seq as number, events: [], seats: [], maxSeats: 30, now: Date.now(), at: String(result.at ?? ''),
-        });
+        }, epoch);
       }
       const text = JSON.stringify(args.op === 'state' ? compactGameResult(compactGameState(result), from as Point | undefined) : result);
       if ((args.op === 'state' || args.op === 'history') && Buffer.byteLength(text) > GAME_RESPONSE_MAX_BYTES) {
@@ -2654,6 +2671,7 @@ export class ParlorWorld implements World {
     const { game: _game, ...input } = args;
     const token = this.token;
     const room = this.currentRoom;
+    const epoch = this.roomCursorEpoch;
     const roomArg = this.roomArg();
     const table = args.table ?? this.myTableId;
     const revision = args.revision ?? (table === this.myTableId ? this.myTableRevision : undefined);
@@ -2664,7 +2682,7 @@ export class ParlorWorld implements World {
       let result;
       try { result = await send(); }
       catch (error) {
-        if (!(error instanceof TypeError)) throw error;
+        if (!(error instanceof TypeError) || epoch !== this.roomCursorEpoch) throw error;
         result = await send();
       }
       const params = args.params as Record<string, unknown>;
@@ -2673,7 +2691,8 @@ export class ParlorWorld implements World {
         type: 'parlor.table.werewolf.wolf_chat', direction: 'sent', sender: this.seat?.name || '孩子',
         recipient: '狼队', text: params.text as string, private: true,
       }));
-      if (this.token === token && this.currentRoom === room && result.tableId && result.tableId === this.myTableId
+      if (epoch === this.roomCursorEpoch && this.token === token && this.currentRoom === room
+        && result.tableId && result.tableId === this.myTableId
         && typeof result.revision === 'number' && result.revision >= (this.myTableRevision ?? 0)) {
         this.myTableRevision = result.revision;
       }
@@ -2821,9 +2840,10 @@ export class ParlorWorld implements World {
 
   private async tableView(args: Record<string, unknown> = {}): Promise<string | ToolOutcome> {
     if (!this.client || !this.token) return this.failed('还没连上客厅');
+    const epoch = this.roomCursorEpoch;
     try {
       const snapshot = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-      this.applySnapshot(snapshot);
+      this.applySnapshot(snapshot, epoch);
       const tables = (snapshot.tables ?? []).filter((table) => table.status !== 'ended');
       const wanted = typeof args.table === 'string' ? args.table.trim() : '';
       const lines = [`服务器时刻：${snapshot.at}（UTC+8）。`];
