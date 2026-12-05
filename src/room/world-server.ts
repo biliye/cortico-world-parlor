@@ -2645,7 +2645,8 @@ export class WorldServer {
         );
       }
       await this.seatAuth(req, roomId, token);
-      await this.sseHub.open(req, res, roomId, await this.host(roomId), token, Number(url.searchParams.get('since') ?? 0) || 0);
+      const since = Math.max(0, Math.trunc(Number(url.searchParams.get('since'))) || 0);
+      await this.sseHub.open(req, res, roomId, await this.host(roomId), token, since);
       return;
     }
 

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../src/definition.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
+import { STREAM_SINCE_HEADER } from '../src/room/stream-protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
 
 let world: ReturnType<typeof PARLOR.create> | undefined;
@@ -63,6 +64,30 @@ describe('断线恢复', () => {
       expect.objectContaining({ origin: 'internal' }),
     ]);
     expect(host.events.some(e => e.type === 'parlor.message' && e.text.includes('回来了'))).toBe(true);
+  });
+
+  it('从真实 SSE 响应头先回退游标，再接收比旧游标小的新消息并按新序号重连', async () => {
+    const requests: URL[] = [];
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const request = new URL(url);
+      if (!request.pathname.endsWith('/stream')) return Response.json({}, { status: 404 });
+      requests.push(request);
+      if (requests.length === 1) {
+        const line = { seq: 1, ts: Date.now(), type: 'parlor.say', from: 'friend', scope: { kind: 'room' },
+          mentions: ['mine'], text: '@阿岚 游标已恢复', data: { name: '小满' } };
+        return new Response(`data: ${JSON.stringify(line)}\n\n`, { headers: { [STREAM_SINCE_HEADER]: '0' } });
+      }
+      return new Response(new ReadableStream({
+        start(controller) { init.signal!.addEventListener('abort', () => controller.close(), { once: true }); },
+      }));
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    const host = await start();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(requests.map(url => url.searchParams.get('since'))).toEqual(['12', '1']);
+    expect(host.events.some(e => e.type === 'parlor.message' && e.text.includes('游标已恢复'))).toBe(true);
   });
 
   it('断线通知写入失败也不停止重试；停用会立即取消退避', async () => {

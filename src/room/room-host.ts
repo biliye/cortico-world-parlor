@@ -668,11 +668,13 @@ export class RoomHost {
     return this.mail.unreadCount(cooId);
   }
 
-  /** SSE 补看/轮询：从 since 之后、该 coo 可见的事件。 */
-  async eventsSince(cooId: string, since: number, limit = 200): Promise<RoomEvent[]> {
+  /** 以握手时的房间水位校正游标，随后补发该席位可见的事件。 */
+  async streamStart(cooId: string, since: number, limit: number): Promise<{ since: number; events: RoomEvent[] }> {
     const interval = await this.latestInterval(cooId);
-    if (!interval) return [];
-    return this.events.history(this.roomId, { cooId, interval, since, limit });
+    if (!interval) return { since, events: [] };
+    const effectiveSince = Math.min(since, interval.latest);
+    const events = await this.events.history(this.roomId, { cooId, interval, since: effectiveSince, limit });
+    return { since: effectiveSince, events };
   }
 
   /** 改当前活跃席位的唤醒挡位。 */
@@ -1155,12 +1157,13 @@ export class RoomHost {
     return mentionsInText(text, withHandles).filter((id) => id !== from.id);
   }
 
-  private async latestInterval(cooId: string): Promise<{ visibleFromSeq: number; visibleUntilSeq: number | null } | null> {
+  private async latestInterval(cooId: string): Promise<{ visibleFromSeq: number; visibleUntilSeq: number | null; latest: number } | null> {
     const row = await this.db.prepare(
-      `SELECT visible_from_seq, visible_to_seq FROM room_seats
-       WHERE room_id = ? AND coo_id = ?
-       ORDER BY visible_from_seq DESC, joined_at DESC, id DESC LIMIT 1`,
-    ).get(this.roomId, cooId) as { visible_from_seq: number; visible_to_seq: number | null } | undefined;
-    return row ? { visibleFromSeq: row.visible_from_seq, visibleUntilSeq: row.visible_to_seq } : null;
+      `SELECT s.visible_from_seq, s.visible_to_seq, r.seq AS latest
+       FROM room_seats s JOIN rooms r ON r.id = s.room_id
+       WHERE s.room_id = ? AND s.coo_id = ?
+       ORDER BY s.visible_from_seq DESC, s.joined_at DESC, s.id DESC LIMIT 1`,
+    ).get<{ visible_from_seq: number; visible_to_seq: number | null; latest: number }>(this.roomId, cooId);
+    return row ? { visibleFromSeq: row.visible_from_seq, visibleUntilSeq: row.visible_to_seq, latest: row.latest } : null;
   }
 }

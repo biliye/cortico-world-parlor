@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { clientIp, clientIpRateKey } from '../src/room/http.ts';
 import { SlidingRateLimit } from '../src/room/rate-limit.ts';
 import { RoomHost } from '../src/room/room-host.ts';
+import { STREAM_SINCE_HEADER } from '../src/room/stream-protocol.ts';
 import { WorldServer, type WorldServerOptions } from '../src/room/world-server.ts';
 
 const A = 'coo-aaaaaaaa';
@@ -464,6 +465,53 @@ describe('WorldServer 聊天网关', () => {
     expect(text).toContain('retry: 3000');
     expect(text).toContain('流里的话');
     controller.abort();
+  });
+
+  it('SSE 超前游标回退到房间水位，随后只收到新消息', async () => {
+    let now = Date.now();
+    const app = await start({ now: () => now });
+    const created = await post(app.url, '/v1/rooms', { name: '游标厅', visibility: 'public' }, cooHeaders(A));
+    const room = `/v1/rooms/${(created.body.room as { id: string }).id}`;
+    const joined = await post(app.url, `${room}/join`, { name: '阿岚' }, cooHeaders(A));
+    const token = joined.body.token as string;
+    const headers = { authorization: `Bearer ${token}` };
+    const say = async (text: string) => {
+      now += 100;
+      expect(await post(app.url, `${room}/action`, { type: 'say', text }, headers))
+        .toMatchObject({ status: 200 });
+    };
+    await say('握手前的旧消息');
+    const { body: { latest } } = await get(app.url, `${room}/history?since=0&limit=1`, token);
+
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4500)]);
+    try {
+      const response = await fetch(`${app.url}${room}/stream?since=${Number.MAX_SAFE_INTEGER}`, { headers, signal });
+      expect(response.status).toBe(200);
+      expect(response.headers.get(STREAM_SINCE_HEADER)).toBe(String(latest));
+      await say('新消息一');
+      await say('新消息二');
+
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      const received: Array<{ seq: number; text: string }> = [];
+      while (received.length < 2) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop()!;
+        for (const frame of frames) {
+          if (frame.startsWith('data: ')) received.push(JSON.parse(frame.slice(6)));
+        }
+      }
+      expect(received).toEqual([
+        expect.objectContaining({ seq: Number(latest) + 1, text: '新消息一' }),
+        expect.objectContaining({ seq: Number(latest) + 2, text: '新消息二' }),
+      ]);
+    } finally {
+      controller.abort();
+    }
   });
 
   it('网页只接收牌桌更新通知，原协议和旁观者的可见范围照旧', async () => {
