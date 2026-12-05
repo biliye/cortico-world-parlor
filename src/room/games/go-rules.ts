@@ -103,7 +103,38 @@ export function scoreGo(board: readonly number[]) {
   return { black: area[1], white: area[2], komi: GO_KOMI, whiteTotal: area[2] + GO_KOMI };
 }
 
-/** 枚举一手，通过提子、救棋和气数排序。只返回首选，逐手搜索量由 9 路棋盘限制。 */
+function scoreLead(board: readonly number[], color: GoColor): number {
+  const { black, whiteTotal } = scoreGo(board);
+  return color === 1 ? black - whiteTotal : whiteTotal - black;
+}
+
+/** 检查打吃后对手若停着，下一手实际提子能否反超。 */
+function findComebackThreat(board: readonly number[], color: GoColor, seen: ReadonlySet<string>): GoHint | undefined {
+  const enemy = opposite(color);
+  const grouped = new Set<number>();
+  let bestLead = 0;
+  let best: GoHint | undefined;
+  for (let at = 0; at < GO_POINTS; at++) {
+    if (board[at] !== enemy || grouped.has(at)) continue;
+    const { stones, liberties } = groupAt(board, at);
+    for (const stone of stones) grouped.add(stone);
+    if (liberties.size !== 2) continue;
+    const [first, second] = liberties;
+    for (const attack of liberties) {
+      const move = tryPlace(board, attack, color, seen);
+      if (move.error !== undefined || move.group.liberties.size < 2) continue;
+      const capture = tryPlace(move.board, attack === first ? second : first, color, seen);
+      if (capture.error !== undefined) continue;
+      const lead = scoreLead(capture.board, color);
+      if (lead <= bestLead) continue;
+      bestLead = lead;
+      best = { point: pointAt(attack), reason: `打吃，可争取提 ${capture.captured.length} 子` };
+    }
+  }
+  return best;
+}
+
+/** 枚举落点，通过提子、救棋和气数排序。大幅落后准备停着时再检查反超机会。 */
 export function suggestGo(
   board: readonly number[], color: GoColor, seen: ReadonlySet<string>, plies: number, previousPass: boolean,
 ): GoHint {
@@ -144,10 +175,13 @@ export function suggestGo(
   }
   if (!best) return { point: null, reason: '没有找到有利的安全落点' };
   if (previousPass && !best.tactical && plies >= GO_POINTS / 2) {
-    const { black, whiteTotal } = scoreGo(board);
-    const lead = color === 1 ? black - whiteTotal : whiteTotal - black;
+    const lead = scoreLead(board, color);
     if (lead > 0) return { point: null, reason: '对方已停着，按当前盘面计分领先' };
-    if (lead < -GO_LATE_PASS_DEFICIT) return { point: null, reason: '对方已停着，按当前盘面计分落后较多' };
+    if (lead < -GO_LATE_PASS_DEFICIT) {
+      // 打吃、对方应手、实际提子各占一手。
+      const threat = plies + 3 <= GO_MAX_PLIES ? findComebackThreat(board, color, seen) : undefined;
+      return threat ?? { point: null, reason: '对方已停着，按当前盘面计分落后较多' };
+    }
   }
   return { point: best.point, reason: best.reason };
 }

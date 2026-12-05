@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
-import { GO_COO_MS, GO_POINTS, GO_SIZE, indexOf, opposite, positionKey, scoreGo, suggestGo, type GoColor } from '../src/room/games/go-rules.ts';
+import { GO_COO_MS, GO_MAX_PLIES, GO_POINTS, GO_SIZE, indexOf, opposite, positionKey, scoreGo, suggestGo, tryPlace, type GoColor } from '../src/room/games/go-rules.ts';
 import { GoTable } from '../src/room/games/go-table.ts';
 import { gameById } from '../src/room/games/registry.ts';
 import { gameActionBody, gameActions } from '../src/room/game-api.ts';
@@ -123,6 +123,58 @@ describe('9 路围棋', () => {
     board[indexOf({ row: 6, col: 3 })] = target;
     for (const [row, col] of [[5, 3], [6, 2], [7, 3]]) board[indexOf({ row, col })] = opposite(target);
     expect(hintFor(board, 1)).toEqual({ point: { row: 6, col: 4 }, reason });
+  });
+
+  it.each([
+    { blackLine: '111101111', blackScore: 26, attackCol: 4 },
+    { blackLine: '011111111', blackScore: 11, attackCol: 0 },
+  ])('大幅落后时仍在 (6,$attackCol) 叫吃，保留翻盘机会', ({ blackLine, blackScore, attackCol }) => {
+    const board = Array.from([
+      '222222222',
+      '222222222',
+      '222202222',
+      '222222222',
+      '222222222',
+      '222222222',
+      blackLine,
+      '000111000',
+      '000000000',
+    ].join(''), Number);
+    expect(scoreGo(board)).toMatchObject({ black: blackScore, whiteTotal: 61.5 });
+    const seen = new Set([positionKey(board)]);
+    const attack = { row: 6, col: attackCol };
+    expect(suggestGo(board, 1, seen, 108, true).point).toEqual(attack);
+    expect(suggestGo(board, 1, seen, GO_MAX_PLIES - 3, true).point).toEqual(attack);
+    expect(suggestGo(board, 1, seen, GO_MAX_PLIES - 2, true).point).toBeNull();
+    const afterAttack = tryPlace(board, indexOf(attack), 1, seen);
+    if (afterAttack.error !== undefined) throw new Error(afterAttack.error);
+    expect(afterAttack.captured).toHaveLength(0);
+    seen.add(afterAttack.key);
+
+    const capture = { row: 2, col: 4 };
+    expect(suggestGo(afterAttack.board, 1, seen, 110, true).point).toEqual(capture);
+    const afterCapture = tryPlace(afterAttack.board, indexOf(capture), 1, seen);
+    if (afterCapture.error !== undefined) throw new Error(afterCapture.error);
+    expect(afterCapture.captured).toHaveLength(53);
+    expect(scoreGo(afterCapture.board)).toMatchObject({ black: 81, whiteTotal: 7.5 });
+    seen.add(afterCapture.key);
+    expect(suggestGo(board, 1, seen, 108, true).point).toBeNull();
+  });
+
+  it('大幅落后时仍可停着，叫吃后提一子也无法翻盘', () => {
+    const board = boardWithLead(2, 45);
+    board[indexOf({ row: 8, col: 3 })] = 1;
+    board[indexOf({ row: 7, col: 2 })] = 1;
+    board[indexOf({ row: 7, col: 3 })] = 2;
+    const seen = new Set([positionKey(board)]);
+    const afterAttack = tryPlace(board, indexOf({ row: 6, col: 3 }), 1, seen);
+    if (afterAttack.error !== undefined) throw new Error(afterAttack.error);
+    expect(afterAttack.group.liberties.size).toBeGreaterThan(1);
+    const afterCapture = tryPlace(afterAttack.board, indexOf({ row: 7, col: 4 }), 1, new Set([...seen, afterAttack.key]));
+    if (afterCapture.error !== undefined) throw new Error(afterCapture.error);
+    expect(afterCapture.captured).toHaveLength(1);
+    expect(scoreGo(afterCapture.board)).toMatchObject({ black: 6, whiteTotal: 52.5 });
+    expect(suggestGo(board, 1, seen, 108, true).point).toBeNull();
   });
 
   it('第二席可执黑，超时走建议，随后认输可以恢复', () => {
