@@ -210,6 +210,7 @@ const CLOCK_SAFETY_MS = 1_000;
 const CLOCK_IDLE_MS = 10_000;
 /** 闲置客厅（无活跃席位、无未结束牌局、无 SSE）从 RoomHost 缓存中淘汰的默认等待时长。 */
 const HOST_IDLE_EVICT_MS = 15 * MINUTE_MS;
+const ROOM_SNAPSHOT_WAIT_MS = 200;
 
 const messageOf = (error: unknown): string => (
   error instanceof Error ? error.message : String(error)
@@ -296,11 +297,14 @@ export class WorldServer {
   private readonly publicChatRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: HOUR_MS, limit: 120 }, { burst: { ms: 10_000, limit: 8 } });
   private readonly coo: CooAccountDb;
   private readonly webPlayers: WebPlayerDb;
-  private readonly peopleConcurrency: number;
+  /** 每类重查询的并发上限。 */
+  private readonly expensiveReadConcurrency: number;
   private readonly peopleRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 60 }, PUBLIC_RATE_OVERFLOW);
   private readonly activityHallRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 120 }, PUBLIC_RATE_OVERFLOW);
   private readonly activityFeedbackRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: HOUR_MS, limit: 5 }, PUBLIC_RATE_OVERFLOW);
   private peopleInFlight = 0;
+  private roomSnapshotsInFlight = 0;
+  private readonly roomSnapshotWaiters = new Set<(admitted: boolean) => void>();
   private webEntryPreviews = 0;
   private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
   private readonly webLoginIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
@@ -379,7 +383,7 @@ export class WorldServer {
     this.tableDiscovery = new TableDiscovery(db, (room) => this.host(room), this.now);
     this.ratingBoards = new RatingBoards(db, this.now);
     this.recruitSnapshot = new RecruitSnapshot(db, this.now);
-    this.peopleConcurrency = Math.max(1, Math.min(4, Math.floor((options.poolMax ?? 8) / 2)));
+    this.expensiveReadConcurrency = Math.max(1, Math.min(4, Math.floor((options.poolMax ?? 8) / 2)));
     this.coo = new CooAccountDb(this.db, {
       now: this.now,
       creationLimitPerHour: 120,
@@ -408,7 +412,7 @@ export class WorldServer {
       identityAuthority: this.identityAuthority,
       isOnline: cooId => this.sseHub.isOnline(cooId),
       onlineCooIds: () => this.sseHub.onlineCooIds(),
-      existingHost: async roomId => this.hosts.get(roomId) ?? await this.hostPending.get(roomId),
+      existingHost: roomId => this.hosts.get(roomId) ?? this.hostPending.get(roomId),
       host: roomId => this.host(roomId),
       checkDmRate: cooId => this.checkDmRate(cooId),
     });
@@ -1156,11 +1160,44 @@ export class WorldServer {
     };
   }
 
+  private acquireRoomSnapshot(): boolean {
+    if (this.roomSnapshotsInFlight >= this.expensiveReadConcurrency) return false;
+    this.roomSnapshotsInFlight++;
+    return true;
+  }
+
+  private async waitForRoomSnapshot(res: ServerResponse): Promise<boolean> {
+    if (res.destroyed) return false;
+    if (this.acquireRoomSnapshot()) return true;
+    if (this.roomSnapshotWaiters.size >= this.expensiveReadConcurrency) return false;
+    return new Promise(resolve => {
+      const finish = (admitted: boolean): void => {
+        clearTimeout(timer);
+        res.off('close', cancel);
+        this.roomSnapshotWaiters.delete(finish);
+        resolve(admitted);
+      };
+      const cancel = (): void => finish(false);
+      const timer = setTimeout(cancel, ROOM_SNAPSHOT_WAIT_MS);
+      this.roomSnapshotWaiters.add(finish);
+      res.once('close', cancel);
+    });
+  }
+
+  private releaseRoomSnapshot(): void {
+    const next = this.roomSnapshotWaiters.values().next().value;
+    if (next) next(true);
+    else this.roomSnapshotsInFlight--;
+  }
+
   private async tryWebEntryPreview<T>(read: () => Promise<T>): Promise<T | undefined> {
-    if (this.webEntryPreviews >= 2) return undefined;
+    if (this.webEntryPreviews >= 2 || !this.acquireRoomSnapshot()) return undefined;
     this.webEntryPreviews++;
     // 收到回执后可以补读。迟到的查询仍占用名额，避免高峰期累积更多查询。
-    const reading = Promise.resolve().then(read).catch(() => undefined).finally(() => { this.webEntryPreviews--; });
+    const reading = Promise.resolve().then(read).catch(() => undefined).finally(() => {
+      this.webEntryPreviews--;
+      this.releaseRoomSnapshot();
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 600, undefined); });
@@ -1205,13 +1242,27 @@ export class WorldServer {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const method = req.method ?? 'GET';
+    if (method === 'GET' && (url.pathname === '/v1/room' || /^\/v1\/rooms\/[^/]+\/room$/.test(url.pathname))) {
+      // 完整快照含整厅席位和多轮查询，认证前限并发，给公聊等请求留出连接。
+      if (await this.waitForRoomSnapshot(res)) {
+        try {
+          if (!res.destroyed && !req.socket.destroyed) await this.route(req, res, url, method);
+        } finally {
+          this.releaseRoomSnapshot();
+        }
+        return;
+      }
+      if (res.destroyed || req.socket.destroyed) return;
+      res.setHeader('Cache-Control', 'private, no-store');
+      throw new HostError('rate_limited', '客厅快照请求较多，请稍后重试');
+    }
     if (method !== 'GET' || !['/v1/people', '/v1/dm', '/v1/dm/threads'].includes(url.pathname)) {
       return this.route(req, res, url, method);
     }
 
     res.setHeader('cache-control', 'private, no-store');
     // 搜人先占独立名额，再验通行证或席位，避免认证查询也挤进共享 PG 池。
-    if (this.peopleInFlight >= this.peopleConcurrency) {
+    if (this.peopleInFlight >= this.expensiveReadConcurrency) {
       throw new HttpError(429, '搜人请求较多，请稍后再试');
     }
     this.peopleInFlight++;

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clientIp, clientIpRateKey } from '../src/room/http.ts';
 import { SlidingRateLimit } from '../src/room/rate-limit.ts';
+import { RoomHost } from '../src/room/room-host.ts';
 import { WorldServer, type WorldServerOptions } from '../src/room/world-server.ts';
 
 const A = 'coo-aaaaaaaa';
@@ -62,8 +63,8 @@ const post = async (
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 };
 
-const get = async (base: string, path: string, token: string) => {
-  const response = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } });
+const get = async (base: string, path: string, token: string, signal?: AbortSignal) => {
+  const response = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` }, signal });
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 };
 
@@ -191,6 +192,93 @@ describe('WorldServer 聊天网关', () => {
     }
     expect((await pending).status).toBe(200);
     expect((await search()).status).toBe(200);
+  });
+
+  it('完整快照等待数据库时限制并发，公聊和切厅仍能提交', async () => {
+    const app = await start({ poolMax: 4 });
+    const joined = await post(app.url, '/v1/join', { name: '阿岚' }, cooHeaders(A));
+    const mover = await post(app.url, '/v1/join', { name: '小满' }, cooHeaders(B));
+    expect(joined.status).toBe(200);
+    expect(mover.status).toBe(200);
+    const token = joined.body.token as string;
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await get(app.url, '/v1/room', 'invalid-seat')).status).toBe(401);
+
+    const db = app.dbHandle;
+    let reportPid!: (pid: number) => void;
+    let unlock!: () => void;
+    const locked = new Promise<number>(resolve => { reportPid = resolve; });
+    const hold = new Promise<void>(resolve => { unlock = resolve; });
+    const blocker = db.runInTransaction(async () => {
+      await db.exec('LOCK TABLE ledger_entries IN ACCESS EXCLUSIVE MODE');
+      const row = await db.prepare('SELECT pg_backend_pid() AS pid').get<{ pid: number }>();
+      reportPid(row!.pid);
+      await hold;
+    });
+    const pending: Array<ReturnType<typeof get>> = [];
+    let movedToken = '';
+    try {
+      const pid = await Promise.race([locked, blocker.then(() => { throw new Error('未能锁住账本'); })]);
+      pending.push(get(app.url, '/v1/room?limit=1', token), get(app.url, '/v1/rooms/lobby/room?limit=1', token));
+      await vi.waitFor(async () => {
+        const waiting = await db.prepare('SELECT COUNT(*) AS n FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))')
+          .get<{ n: number }>(pid);
+        expect(waiting?.n).toBe(2);
+      }, { timeout: 3000 });
+
+      for (const path of ['/v1/room', '/v1/rooms/lobby/room']) {
+        const excess = await fetch(app.url + path, { headers, signal: AbortSignal.timeout(2000) });
+        expect(excess.status).toBe(429);
+        expect(excess.headers.get('retry-after')).toBe('1');
+        expect(await excess.json()).toEqual({ code: 'rate_limited', error: '客厅快照请求较多，请稍后重试' });
+      }
+      const say = await fetch(`${app.url}/v1/rooms/lobby/action`, {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'say', text: '快照读取时仍能聊天' }),
+        signal: AbortSignal.timeout(2000),
+      });
+      expect(say.status).toBe(200);
+      await say.json();
+
+      const preview = vi.spyOn(RoomHost.prototype, 'snapshot');
+      try {
+        const moved = await fetch(`${app.url}/v1/rooms/lobby/switch`, {
+          method: 'POST', headers: { authorization: `Bearer ${mover.body.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ to: 'hall', includeSnapshot: true }),
+          signal: AbortSignal.timeout(2000),
+        });
+        expect(moved.status).toBe(200);
+        expect(moved.headers.get('server-timing')).toContain('desc="fallback"');
+        expect(preview).not.toHaveBeenCalled();
+        const receipt = await moved.json() as { token: string; snapshot?: unknown };
+        expect(receipt.snapshot).toBeUndefined();
+        movedToken = receipt.token;
+      } finally {
+        preview.mockRestore();
+      }
+
+      const queue = app['roomSnapshotWaiters'];
+      const enqueue = queue.add.bind(queue);
+      const enqueueSpy = vi.spyOn(queue, 'add').mockImplementationOnce(waiter => {
+        enqueue(waiter);
+        unlock();
+        return queue;
+      });
+      try {
+        const waiting = get(app.url, '/v1/room?limit=1', token, AbortSignal.timeout(2000));
+        pending.push(waiting);
+        expect((await waiting).status).toBe(200);
+        expect(enqueueSpy).toHaveBeenCalledOnce();
+      } finally {
+        enqueueSpy.mockRestore();
+      }
+    } finally {
+      unlock();
+      await Promise.allSettled([blocker, ...pending]);
+    }
+    expect((await Promise.all(pending)).map(read => read.status)).toEqual([200, 200, 200]);
+    expect((await get(app.url, '/v1/room', token)).status).toBe(200);
+    expect((await get(app.url, '/v1/rooms/hall/room', movedToken)).status).toBe(200);
   });
 
   it('公聊的短窗口按身份跨厅累计，窗口过后可以继续发言', async () => {

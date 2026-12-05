@@ -11,7 +11,7 @@ vi.mock('../web-src/stores/dm.ts', () => ({ noteWhisper: vi.fn(), open: { value:
 vi.mock('../web-src/stores/ui.ts', () => ({ showToast: mocks.toast }));
 vi.mock('../web-src/stores/session.ts', async () => {
   const { ref } = await import('vue');
-  return { seat: ref(null), saveSeat: vi.fn(), clearSeat: vi.fn(), readStoredSeat: vi.fn(), adoptSeat: vi.fn(), STORE_KEY: 'parlor-play-v1' };
+  return { seat: ref(null), saveSeat: vi.fn(), clearSeat: vi.fn(), readStoredSeat: vi.fn(), adoptSeat: vi.fn(), currentRoom: () => '', STORE_KEY: 'parlor-play-v1' };
 });
 vi.mock('../web-src/stores/view.ts', async () => {
   const { ref } = await import('vue');
@@ -78,6 +78,7 @@ beforeEach(async () => {
 afterEach(() => { store.disconnect(); vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const roomCalls = () => mocks.api.mock.calls.filter(([path]) => path === '/v1/room?limit=1');
 const tableCalls = () => mocks.api.mock.calls.filter(([path]) => path === '/v1/table');
+const snapshotBusy = (retryAfterMs = 1000) => Object.assign(new Error('快照繁忙'), { status: 429, retryAfterMs });
 
 describe('换客厅的目录', () => {
   it('冷读只请求目录，大厅与弹窗并发复用同一次请求', async () => {
@@ -151,7 +152,7 @@ describe('换客厅的目录', () => {
     Stream.last.emit(2, 'parlor.joined');
     Stream.last.emit(3, 'parlor.left');
     await vi.advanceTimersByTimeAsync(1400);
-    expect(mocks.api.mock.calls).toEqual([['/v1/room?limit=1']]);
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual(['/v1/room?limit=1']);
   });
 
   it('大厅入离后名单与人数跟随快照，不等大厅轮询', async () => {
@@ -171,7 +172,7 @@ describe('换客厅的目录', () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(store.onlineHallSeats.value).toEqual([self, arriving]);
-    expect(mocks.api.mock.calls).toEqual([['/v1/room?limit=1']]);
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual(['/v1/room?limit=1']);
   });
 });
 
@@ -471,6 +472,49 @@ describe('E3：直接应用回执并合并牌桌 SSE', () => {
     expect(store.snapshot.value.table.revision).toBe(2);
   });
 
+  it('公聊已提交时保留回执，快照按 Retry-After 有限补读', async () => {
+    const receipt = { ok: true, seq: 2 };
+    mocks.api.mockResolvedValueOnce(receipt)
+      .mockRejectedValueOnce(snapshotBusy(2000))
+      .mockRejectedValueOnce(snapshotBusy())
+      .mockResolvedValueOnce(snap(2));
+    expect(await store.act({ type: 'say', text: '只发送一次' })).toEqual(receipt);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(roomCalls()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(roomCalls()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(roomCalls()).toHaveLength(3);
+    expect(store.snapshot.value.latest).toBe(2);
+    expect(mocks.api.mock.calls.filter(([path]) => path === '/v1/action')).toHaveLength(1);
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it('网络层保留快照响应的 Retry-After 等待时间', async () => {
+    const response = Response.json({ error: '快照繁忙' }, { status: 429, headers: { 'Retry-After': '2' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const clientPath = '../web-src/api/client.ts';
+    const { api } = await vi.importActual<{ api(path: string): Promise<unknown> }>(clientPath);
+    await expect(api('/v1/room?limit=1')).rejects.toMatchObject({ status: 429, retryAfterMs: 2000 });
+  });
+
+  it('快照持续拥塞时停止补读，换席时取消正在等待的重试', async () => {
+    mocks.api.mockRejectedValue(snapshotBusy());
+    const exhausted = expect(store.refreshSnapshot()).rejects.toThrow('快照繁忙');
+    await vi.advanceTimersByTimeAsync(5000);
+    await exhausted;
+    expect(roomCalls()).toHaveLength(3);
+
+    const pending = store.refreshSnapshot();
+    await vi.advanceTimersByTimeAsync(100);
+    const signal = roomCalls().at(-1)?.[1].signal;
+    session.seat.value = { ...session.seat.value, token: 'next-token', room: 'hall' };
+    await pending;
+    expect(signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(roomCalls()).toHaveLength(4);
+  });
+
   it('旧服务器无 table 接口时回退一次完整快照', async () => {
     mocks.api.mockImplementation(path => path === '/v1/table'
       ? Promise.reject(Object.assign(new Error('not found'), { status: 404 })) : Promise.resolve(snap(2)));
@@ -619,6 +663,96 @@ describe('大厅与客厅就地转场', () => {
     expect(store.roomTransition.value).toBeNull();
   });
 
+  it('切厅回执没有首屏时先用新令牌连 SSE，快照 429 自动恢复', async () => {
+    mocks.api.mockResolvedValueOnce(moved()).mockRejectedValueOnce(snapshotBusy(500))
+      .mockResolvedValueOnce(destination()).mockResolvedValueOnce({ events: [] });
+    const hopping = store.goRoom('hall');
+    await vi.advanceTimersByTimeAsync(0);
+    const stream = Stream.last;
+    expect(stream.token).toBe('Bearer next-token');
+    expect(store.roomTransition.value).toMatchObject({ to: 'hall', error: '' });
+    stream.emit(7, 'parlor.joined');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await hopping).toBe(true);
+    expect(Stream.last).toBe(stream);
+    expect(store.latest.value).toBe(7);
+    expect(roomCalls()).toHaveLength(2);
+    expect(mocks.api.mock.calls.filter(([path]) => path.endsWith('/switch'))).toHaveLength(1);
+    expect(store.roomTransition.value).toBeNull();
+  });
+
+  it.each([
+    { scenario: '仅目的厅首屏在途', oldInFlight: false },
+    { scenario: '旧厅牌桌请求迟到失败', oldInFlight: true },
+  ])('换厅首屏在途收到牌桌事件后补读增量（$scenario）', async ({ oldInFlight }) => {
+    const firstSnapshot = deferred();
+    let rejectOld!: (error: Error) => void;
+    const oldTable = new Promise((_, reject) => { rejectOld = reject; });
+    mocks.api.mockImplementation((path: string) => {
+      if (path.endsWith('/switch')) return Promise.resolve(moved());
+      if (path === '/v1/room?limit=1') return firstSnapshot.promise;
+      if (path === '/v1/table') return session.seat.value.room === 'room1' ? oldTable : Promise.resolve(patch(2, 7));
+      return Promise.resolve({ events: [] });
+    });
+    const oldCalls = Number(oldInFlight);
+    if (oldInFlight) {
+      store.connect(false);
+      Stream.last.emit(3);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(tableCalls()).toHaveLength(oldCalls);
+    }
+    const hopping = store.goRoom('hall');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(roomCalls()).toHaveLength(1);
+    Stream.last.emit(7);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(store.snapshot.value).toBeNull();
+    expect(tableCalls()).toHaveLength(oldCalls);
+
+    firstSnapshot.resolve({ ...snap(), id: 'hall', latest: 5 });
+    expect(await hopping).toBe(true);
+    await vi.advanceTimersByTimeAsync(150);
+    if (oldInFlight) {
+      expect(tableCalls()).toHaveLength(oldCalls);
+      rejectOld(new Error('旧厅牌桌请求失败'));
+      await vi.advanceTimersByTimeAsync(150);
+    }
+    expect(roomCalls()).toHaveLength(1);
+    expect(tableCalls()).toHaveLength(oldCalls + 1);
+    expect(store.snapshot.value.table.revision).toBe(2);
+  });
+
+  it('换厅首屏在途收到入离事件后合并补读成员名单', async () => {
+    const firstSnapshot = deferred();
+    const self = moved().seat;
+    const leaving = { id: 's3', name: '离开的朋友' };
+    const arriving = { id: 's4', name: '刚入座的朋友' };
+    const first = { ...destination(), seat: self, seats: [self, leaving], online: [self.id, leaving.id] };
+    const updated = { ...first, latest: 7, seats: [self, arriving], online: [self.id, arriving.id] };
+    let reads = 0;
+    mocks.api.mockImplementation((path: string) => {
+      if (path.endsWith('/switch')) return Promise.resolve(moved());
+      if (path === '/v1/room?limit=1') return reads++ === 0 ? firstSnapshot.promise : Promise.resolve(updated);
+      return Promise.resolve({ events: [] });
+    });
+
+    const hopping = store.goRoom('hall');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(roomCalls()).toHaveLength(1);
+    Stream.last.emit(6, 'parlor.joined');
+    Stream.last.emit(7, 'parlor.left');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(roomCalls()).toHaveLength(1);
+    expect(store.snapshot.value).toBeNull();
+
+    firstSnapshot.resolve(first);
+    expect(await hopping).toBe(true);
+    await vi.advanceTimersByTimeAsync(1500);
+
+    expect(roomCalls()).toHaveLength(2);
+    expect(store.onlineHallSeats.value).toEqual([self, arriving]);
+  });
+
   it('旧厅快照在途不阻塞新厅，迟到响应和回放不串厅', async () => {
     const oldSnapshot = deferred();
     const oldReplay = deferred();
@@ -628,6 +762,7 @@ describe('大厅与客厅就地转场', () => {
     mocks.api.mockImplementation((path: string) => Promise.resolve(path.endsWith('/switch') ? moved()
       : path.startsWith('/v1/replay') ? { events: [{ seq: 1, text: '大厅消息' }] } : destination()));
     expect(await store.goRoom('hall')).toBe(true);
+    expect(roomCalls()[0][1].signal.aborted).toBe(true);
     oldSnapshot.resolve(snap(99));
     oldReplay.resolve({ events: [{ seq: 900, text: '旧厅私密消息' }] });
     await Promise.all([refreshing, replaying]);

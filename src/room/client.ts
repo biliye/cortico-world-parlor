@@ -46,12 +46,17 @@ export const PARLOR_CLIENT_VERSION = '0.59.0';
 export class ParlorHttpError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  readonly retryAfterMs?: number;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, retryAfter?: string | null) {
     super(message);
     this.status = status;
     this.code = code;
     this.name = 'ParlorHttpError';
+    if (retryAfter) {
+      const delay = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+      if (Number.isFinite(delay)) this.retryAfterMs = Math.max(0, delay);
+    }
   }
 }
 
@@ -244,11 +249,12 @@ export class ParlorClient {
     return this.parse<JoinResponse>(response);
   }
 
-  async snapshot(token: string, since = 0, limit = 30, roomId?: string): Promise<RoomSnapshot> {
+  async snapshot(token: string, since = 0, limit = 30, roomId?: string, signal?: AbortSignal): Promise<RoomSnapshot> {
     const query = new URLSearchParams({ since: String(since), limit: String(limit) });
+    const timeout = AbortSignal.timeout(15_000);
     const response = await fetchParlor(`${this.path('room', roomId)}?${query}`, {
       headers: await this.headers({ authorization: `Bearer ${token}` }),
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     return this.parse<RoomSnapshot>(response);
   }
@@ -779,7 +785,7 @@ export class ParlorClient {
   private async parse<T>(response: Response): Promise<T> {
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { error?: string; code?: string } | null;
-      throw new ParlorHttpError(response.status, body?.error || `HTTP ${response.status}`, body?.code);
+      throw new ParlorHttpError(response.status, body?.error || `HTTP ${response.status}`, body?.code, response.headers.get('Retry-After'));
     }
     return await response.json() as T;
   }

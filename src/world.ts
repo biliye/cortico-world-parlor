@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { EventOrigin, StoragePart, ToolCallContext, ToolDef, ToolOutcome, World, WorldHost, WorldWebUiDecl } from 'cortico/core/types.ts';
 import { nowIso } from 'cortico/core/util.ts';
@@ -87,6 +88,21 @@ const isSeatConflict = (error: unknown): boolean => error instanceof ParlorHttpE
     || error.message === '这个 Coo 已经有一个活跃席位'
     || /^这个 Coo 已经在 \S+\/\S+ 坐着，先释放席位$/.test(error.message));
 
+async function retryRoomSnapshot<T>(read: () => Promise<T>, options: { signal?: AbortSignal; ref?: boolean }): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    options.signal?.throwIfAborted();
+    try {
+      const snapshot = await read();
+      options.signal?.throwIfAborted();
+      return snapshot;
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof ParlorHttpError) || error.status !== 429) throw error;
+      const retryAfterMs = error.retryAfterMs ?? 1000;
+      if (retryAfterMs > 5000) throw error;
+      await wait(retryAfterMs, undefined, options);
+    }
+  }
+}
 
 export class ParlorWorld implements World {
   readonly id = 'parlor';
@@ -382,7 +398,10 @@ export class ParlorWorld implements World {
     this.historySyncUnsupported = false;
     this.mailHistoryRetryMs = 0;
     this.mailHistoryError = '';
-    await this.connect();
+    const startup = new AbortController();
+    this.abort = startup;
+    await this.connect(startup.signal);
+    startup.signal.throwIfAborted();
     // connect 可能修复/重建身份；写入必须使用连接后实际的孩子身份。
     this.history = new LocalHistory(this.ctx.dataDir,
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
@@ -510,7 +529,7 @@ export class ParlorWorld implements World {
     }
   }
 
-  private async connect(): Promise<void> {
+  private async connect(signal: AbortSignal): Promise<void> {
     const cfg = this.ctx.cfg;
     const defaultRoom = cfg.room || DEFAULT_ROOM_ID;
     this.currentRoom = this.ctx.secret(CURRENT_ROOM_SECRET).trim() || defaultRoom;
@@ -579,7 +598,8 @@ export class ParlorWorld implements World {
         } catch { /* older servers may not provide identity location */ }
       }
       try {
-        snapshot = await client.snapshot(stored, 0, 1, this.roomArg());
+        const room = this.roomArg();
+        snapshot = await retryRoomSnapshot(() => client.snapshot(stored, 0, 1, room, signal), { signal });
       } catch (error) {
         // 令牌失效或那个客厅已经不在了：重新入场（当前客厅仍然有效时优先回它）。
         if (!(error instanceof ParlorHttpError) || (error.status !== 401 && error.status !== 404)) throw error;
@@ -598,17 +618,21 @@ export class ParlorWorld implements World {
     if (!invite) {
       throw new Error('客厅：扩展设置里的「邀请码」是空的，部署 .env 里也没有 PARLOR_INVITE_CODE。连房主的客厅要填对方的邀请码；自己开客厅就留空让 World 生成。');
     }
-    await this.joinRoom(client);
+    await this.joinRoom(client, { signal });
   }
 
   /** 用现有身份入座，拿一枚新令牌；启动和「席位被释放后自动重连」共用。 */
-  private async joinRoom(client: ParlorClient, target?: string): Promise<void> {
+  private async joinRoom(client: ParlorClient, { target, signal, deferSnapshot }: {
+    target?: string; signal?: AbortSignal; deferSnapshot?: boolean;
+  } = {}): Promise<void> {
+    signal?.throwIfAborted();
     const request = { name: this.baseSeatName(), kind: 'pet' as const, tier: this.ctx.cfg.wakeTier };
     let joined: JoinResponse;
+    let fallbackNotice: string | undefined;
     let recovered = false;
     try {
-      joined = target ? await client.join(this.inviteCode, { ...request, visit: true }, target)
-        : await this.joinConfiguredRoom(client, request);
+      if (target) joined = await client.join(this.inviteCode, { ...request, visit: true }, target);
+      else ({ joined, fallbackNotice } = await this.joinConfiguredRoom(client, request));
     } catch (error) {
       if (target || !this.multiRoom || !(error instanceof ParlorHttpError)) throw error;
       const missing = [403, 404].includes(error.status) && error.message === '目标客厅不存在';
@@ -621,7 +645,18 @@ export class ParlorWorld implements World {
       this.clearPendingMessages();
       this.focused = false;
     }
-    if (joined.room) this.currentRoom = joined.room;
+    const room = joined.room || this.currentRoom;
+    const sameSeat = room === this.currentRoom && joined.seat.id === this.seat?.id;
+    if (!sameSeat) {
+      this.clearPendingMessages();
+      this.focused = false;
+      this.myTableId = this.myTableGame = undefined;
+      this.myTableRevision = undefined;
+      this.tableStateCursor = undefined;
+      // 网关会按新席位的可见区间过滤补发，旧厅游标可能比整个目的厅的序号都大。
+      if (this.multiRoom) this.lastSeq = 0;
+    }
+    this.currentRoom = room;
     this.token = joined.token;
     this.voluntarilyLeft = false;
     // 新网关首次建家长账户时给一次 ownerKey；旧服务器给的是每厅 ownerToken。
@@ -634,18 +669,24 @@ export class ParlorWorld implements World {
       this.ctx.storeSecret(SEAT_SECRET, joined.token);
     } catch { /* 假上下文或不可写 */ }
     if (target) this.writeCursor();
-    const snapshot = await client.snapshot(this.token, 0, 1, this.roomArg());
-    if (this.identity?.authority) saveIdentity(this.identityFile, this.identity);
-    this.lastSeq = this.resumeFrom(snapshot.latest);
+    const backgroundSnapshot = deferSnapshot && this.multiRoom && !sameSeat;
+    if (!backgroundSnapshot) {
+      const roomArg = this.roomArg();
+      const snapshot = await retryRoomSnapshot(() => client.snapshot(joined.token, 0, 1, roomArg, signal), { signal });
+      this.lastSeq = this.resumeFrom(snapshot.latest);
+      this.applySnapshot(snapshot);
+    }
     this.saveCursor();
-    this.applySnapshot(snapshot);
+    if (this.identity?.authority) saveIdentity(this.identityFile, this.identity);
+    if (backgroundSnapshot) void this.refreshFocus(true);
     await this.syncSeatName(client);
+    if (fallbackNotice) await this.reportLink('internal', fallbackNotice);
     if (recovered) await this.reportLink('internal', `已找回原席位并回到${this.currentRoom === DEFAULT_ROOM_ID ? '大厅' : `客厅 ${this.currentRoom}`}。`);
   }
 
-  private async joinConfiguredRoom(client: ParlorClient, request: JoinRequest): Promise<JoinResponse> {
+  private async joinConfiguredRoom(client: ParlorClient, request: JoinRequest): Promise<{ joined: JoinResponse; fallbackNotice?: string }> {
     try {
-      return await client.join(this.inviteCode, request, this.roomArg());
+      return { joined: await client.join(this.inviteCode, request, this.roomArg()) };
     } catch (error) {
       if (!this.multiRoom || !(error instanceof ParlorHttpError)) throw error;
       const archived = [400, 403, 409].includes(error.status) && error.message.includes('已经归档');
@@ -657,12 +698,12 @@ export class ParlorWorld implements World {
       const target = archived ? DEFAULT_ROOM_ID : defaultRoom;
       if (this.currentRoom === target) throw error;
       const joined = await client.join(this.inviteCode, request, target);
-      this.currentRoom = joined.room || target;
-      this.clearPendingMessages();
-      this.focused = false;
-      const destination = this.currentRoom === DEFAULT_ROOM_ID ? '大厅' : this.currentRoom;
-      await this.reportLink('internal', `${archived ? '原客厅已归档' : '原客厅不存在'}，已回到${destination}。`);
-      return joined;
+      const room = joined.room || target;
+      const destination = room === DEFAULT_ROOM_ID ? '大厅' : room;
+      return {
+        joined: { ...joined, room },
+        fallbackNotice: `${archived ? '原客厅已归档' : '原客厅不存在'}，已回到${destination}。`,
+      };
     }
   }
 
@@ -809,11 +850,11 @@ export class ParlorWorld implements World {
    * 席位被服务器释放了（离线太久、被房主请出去），手里的令牌已经失效：
    * 用同一身份重新入座，换新令牌接着收流。失败就交给下一轮退避。
    */
-  private async rejoinSeat(): Promise<boolean> {
+  private async rejoinSeat(signal: AbortSignal): Promise<boolean> {
     const client = this.client;
     if (!client || !this.inviteCode || this.voluntarilyLeft) return false;
     try {
-      await this.joinRoom(client);
+      await this.joinRoom(client, { signal, deferSnapshot: true });
       await this.reportLink('external', `已重新连上席位：${this.seat?.name ?? '未知'}。`);
       return true;
     } catch {
@@ -914,10 +955,18 @@ export class ParlorWorld implements World {
     });
   }
 
-  private async refreshFocus(): Promise<RoomSnapshot | null> {
-    if (!this.client || !this.token) return null;
+  private async refreshFocus(retryBusy = false): Promise<RoomSnapshot | null> {
+    const { client, token } = this;
+    if (!client || !token) return null;
+    const room = this.roomArg();
+    const seat = this.seat?.id;
+    const signal = this.abort?.signal;
+    const current = () => !signal?.aborted && !this.stopped && this.client === client
+      && this.token === token && this.roomArg() === room && this.seat?.id === seat;
+    const read = async () => current() ? client.snapshot(token, 0, 1, room, signal) : null;
     try {
-      const snapshot = await this.client.snapshot(this.token, 0, 1, this.roomArg());
+      const snapshot = retryBusy ? await retryRoomSnapshot(read, { signal, ref: false }) : await read();
+      if (!snapshot || !current()) return null;
       this.applySnapshot(snapshot);
       return snapshot;
     } catch { /* 下一轮再说；专注状态不因此误改 */ }
@@ -997,10 +1046,13 @@ export class ParlorWorld implements World {
         if (error instanceof ParlorHttpError && [401,403,404].includes(error.status)) {
           if (await this.syncLocation() || !current()) continue;
         }
-        if (error instanceof ParlorHttpError && error.status === 401 && await this.rejoinSeat()) {
+        if (error instanceof ParlorHttpError && error.status === 401) {
+          const rejoined = await this.rejoinSeat(signal);
           if (signal.aborted || this.stopped) return;
-          backoff = 1000;
-          continue;
+          if (rejoined) {
+            backoff = 1000;
+            continue;
+          }
         }
         if (!disconnected) {
           await reportDisconnected('external', `客厅连接断了：${messageOf(error)}。会自动重试，恢复后通知。`);
@@ -1854,7 +1906,7 @@ export class ParlorWorld implements World {
         if (!room) return this.failed('目标客厅不存在或没有进入权限');
         roomId = room.id;
       }
-      await this.joinRoom(client, roomId);
+      await this.joinRoom(client, { target: roomId });
       this.queueOwnerKeyRepair();
       return `已进入${this.currentRoom === DEFAULT_ROOM_ID ? '大厅' : `「${this.currentRoom}」`}。`;
     } catch (error) {
@@ -2502,36 +2554,45 @@ export class ParlorWorld implements World {
     this.enteringTable = true;
     this.abort?.abort();
     await this.streamTask?.catch(() => {});
+    let entered = false;
     try {
       const result = await this.client.enterTable(this.token, { ...target, requestId });
       if (!result.matched) return '暂时没有合适的开放牌桌，你仍在原来的客厅。可以稍后重试或自己开桌。';
-      const changed = this.currentRoom !== result.room;
-      const sameSeat = !changed && this.seat?.id === result.seat.id;
+      const sameSeat = this.currentRoom === result.room && this.seat?.id === result.seat.id;
       this.currentRoom = result.room;
       this.token = result.token;
       this.seat = { ...this.seat!, ...result.seat } as Seat;
       // 同一席位重放入桌回执时，保留已经消费的事件游标，避免重复唤醒。
       this.lastSeq = sameSeat ? Math.max(this.lastSeq, result.joinSeq) : result.joinSeq;
-      if (changed) {
+      if (!sameSeat) {
         this.clearPendingMessages();
         this.tableStateCursor = undefined;
       }
-      this.myTableId = result.tableId;
-      this.focused = true;
+      if (this.acceptTableState(result.seq)) {
+        if (!sameSeat || this.myTableId !== result.tableId) {
+          this.myTableGame = undefined;
+          this.myTableRevision = result.revision;
+        } else {
+          this.myTableRevision = Math.max(this.myTableRevision ?? 0, result.revision);
+        }
+        this.myTableId = result.tableId;
+        this.focused = true;
+      }
       this.historyRooms.add(result.room);
       this.historySeats.add(result.seat.id);
-      this.ctx.storeSecret(SEAT_SECRET, result.token);
+      try { this.ctx.storeSecret(SEAT_SECRET, result.token); } catch { /* 席位已更新，保留内存中的新令牌 */ }
       this.saveCursor();
-      this.saveCursor();
-      const snap = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-      this.applySnapshot(snap);
+      entered = true;
       await this.reportLink('external', `已进入「${result.roomName}」并坐到牌桌。`);
-      return `已进入「${result.roomName}」并坐下，桌号 ${result.tableId}。等待桌主开局。\n${snap.table?.text || ''}`;
+      return `已进入「${result.roomName}」并坐下，桌号 ${result.tableId}。等待桌主开局。`;
     } catch (error) {
       return this.failed(`${messageOf(error)}\n重试这次加入请沿用 requestId: ${requestId}；也可以先查看当前客厅确认是否已坐下。`);
     } finally {
       this.enteringTable = false;
-      if (!this.stopped) this.streamTask = this.runStream();
+      if (!this.stopped) {
+        this.streamTask = this.runStream();
+        if (entered) void this.refreshFocus(true);
+      }
     }
   }
 

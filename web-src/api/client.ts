@@ -13,12 +13,17 @@ export { beginGlobalEntry } from '../../src/web/identity-entry.js';
 export class ApiError extends Error {
   status: number;
   seatToken: string;
+  retryAfterMs?: number;
 
-  constructor(message: string, status: number, seatToken: string) {
+  constructor(message: string, status: number, seatToken: string, retryAfter: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.seatToken = seatToken;
+    if (retryAfter) {
+      const delay = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+      if (Number.isFinite(delay)) this.retryAfterMs = Math.max(0, delay);
+    }
   }
 }
 
@@ -112,7 +117,7 @@ async function read<T>(response: Response, headers: Headers): Promise<T> {
     const message = (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string')
       ? body.error
       : '请求失败（' + response.status + '）';
-    throw new ApiError(message, response.status, seatTokenFrom(headers));
+    throw new ApiError(message, response.status, seatTokenFrom(headers), response.headers.get('Retry-After'));
   }
   return body as T;
 }
