@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
+import { GO_COO_MS, GO_POINTS, GO_SIZE, indexOf, opposite, positionKey, scoreGo, suggestGo, type GoColor } from '../src/room/games/go-rules.ts';
 import { GoTable } from '../src/room/games/go-table.ts';
 import { gameById } from '../src/room/games/registry.ts';
 import { gameActionBody, gameActions } from '../src/room/game-api.ts';
@@ -19,6 +20,17 @@ function started() {
 
 function place(table: GoTable, row: number, col: number) {
   return table.act(table.public().turn!, { action: 'place', row, col }, now);
+}
+
+function boardWithLead(leadingColor: GoColor, leadingStones: number): number[] {
+  const board = Array<number>(GO_POINTS).fill(0);
+  board.fill(leadingColor, 0, leadingStones);
+  board[indexOf({ row: 8, col: 4 })] = opposite(leadingColor);
+  return board;
+}
+
+function hintFor(board: number[], color: GoColor, plies = 41, previousPass = true) {
+  return suggestGo(board, color, new Set([positionKey(board)]), plies, previousPass);
 }
 
 describe('9 路围棋', () => {
@@ -60,6 +72,57 @@ describe('9 路围棋', () => {
     const restored = new GoTable(black);
     restored.restoreState(table.exportState());
     expect(restored.public()).toEqual(table.public());
+  });
+
+  it('白方停着后，落后黑方采纳停着建议或超时时都按盘面结算', () => {
+    const table = started();
+    place(table, 8, 4);
+    for (let index = 0; index < 25; index++) {
+      if (index > 0) table.act(black.id, { action: 'pass' }, now);
+      place(table, Math.floor(index / GO_SIZE), index % GO_SIZE);
+    }
+    place(table, 8, 3);
+    expect(table.act(white.id, { action: 'pass' }, now).ended).toBeUndefined();
+    const { board, plies } = table.public();
+    expect(hintFor(board, 1, plies, false).point).toEqual(expect.any(Object));
+    expect(table.view(black.id)?.hint).toMatchObject({ point: null, reason: expect.stringContaining('落后') });
+    expect(table.turnNotification(black.id, 'table-1', 4)?.text).toContain('建议停着');
+    const timedOut = new GoTable(black);
+    timedOut.restoreState(table.exportState());
+    expect(timedOut.tick(now + GO_COO_MS)?.ended).toBe(true);
+    expect(table.act(black.id, { action: 'play_hint' }, now).ended).toBe(true);
+    const result = { winner: white.id, cause: 'score', score: { black: 2, whiteTotal: 32.5 } };
+    expect(table.public()).toMatchObject(result);
+    expect(timedOut.public()).toMatchObject(result);
+  });
+
+  it.each([
+    { leading: 2, stones: 23, deficit: 29.5, pass: false },
+    { leading: 2, stones: 24, deficit: 30.5, pass: true },
+    { leading: 1, stones: 38, deficit: 29.5, pass: false },
+    { leading: 1, stones: 39, deficit: 30.5, pass: true },
+  ] as const)('领先方 $leading、分差 $deficit 时，落后方建议停着为 $pass', ({ leading, stones, deficit, pass }) => {
+    const board = boardWithLead(leading, stones);
+    const { black, whiteTotal } = scoreGo(board);
+    expect(Math.abs(black - whiteTotal)).toBe(deficit);
+    expect(hintFor(board, opposite(leading)).point).toEqual(pass ? null : expect.any(Object));
+  });
+
+  it('大幅落后时仍须下满半盘且对方先停着，领先方后半盘仍可停着', () => {
+    const board = boardWithLead(2, 24);
+    expect(hintFor(board, 1, 40).point).toEqual(expect.any(Object));
+    expect(hintFor(board, 1, 41, false).point).toEqual(expect.any(Object));
+    expect(hintFor(board, 2).point).toBeNull();
+  });
+
+  it.each([
+    { target: 2, reason: '提 1 子' },
+    { target: 1, reason: '给 1 颗被打吃的棋子增气' },
+  ] as const)('大幅落后且对方停着后仍优先$reason', ({ target, reason }) => {
+    const board = boardWithLead(2, 45);
+    board[indexOf({ row: 6, col: 3 })] = target;
+    for (const [row, col] of [[5, 3], [6, 2], [7, 3]]) board[indexOf({ row, col })] = opposite(target);
+    expect(hintFor(board, 1)).toEqual({ point: { row: 6, col: 4 }, reason });
   });
 
   it('第二席可执黑，超时走建议，随后认输可以恢复', () => {

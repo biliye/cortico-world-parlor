@@ -4,6 +4,7 @@ export const GO_KOMI = 7.5;
 export const GO_MAX_PLIES = GO_POINTS * 4;
 export const GO_COO_MS = 60_000;
 export const GO_HUMAN_MS = 180_000;
+const GO_LATE_PASS_DEFICIT = 30;
 
 export const GO_RULES = [
   '两席坐满后由桌主开局，随机分黑白，黑先。棋盘 9×9，行列从左上角 0 到 8。',
@@ -144,7 +145,9 @@ export function suggestGo(
   if (!best) return { point: null, reason: '没有找到有利的安全落点' };
   if (previousPass && !best.tactical && plies >= GO_POINTS / 2) {
     const { black, whiteTotal } = scoreGo(board);
-    if (color === (black > whiteTotal ? 1 : 2)) return { point: null, reason: '对方已停着，按当前盘面计分领先' };
+    const lead = color === 1 ? black - whiteTotal : whiteTotal - black;
+    if (lead > 0) return { point: null, reason: '对方已停着，按当前盘面计分领先' };
+    if (lead < -GO_LATE_PASS_DEFICIT) return { point: null, reason: '对方已停着，按当前盘面计分落后较多' };
   }
   return { point: best.point, reason: best.reason };
 }
