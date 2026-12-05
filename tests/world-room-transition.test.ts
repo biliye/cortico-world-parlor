@@ -146,26 +146,20 @@ describe('启动首屏快照', () => {
     expect(streams).toHaveLength(0);
   });
 
-  it('新入座按回执接流，完整快照限流和桌况补读均不挡消息', async () => {
+  it('新席按回执直接接流，不查完整快照或桌况', async () => {
     supportSelfTable();
     delete secrets.PARLOR_SEAT_TOKEN;
     vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({ ...moved, ownerToken: '', maxSeats: 30 });
     const fullSnapshot = vi.mocked(ParlorClient.prototype.snapshot).mockRejectedValue(snapshotBusy());
-    let finishRead!: (state: SelfTableState) => void;
-    const read = vi.spyOn(ParlorClient.prototype, 'selfTable')
-      .mockImplementation(() => new Promise(resolve => { finishRead = resolve; }));
+    const read = vi.spyOn(ParlorClient.prototype, 'selfTable');
 
     await world.start(host);
 
     expect(secrets.PARLOR_SEAT_TOKEN).toBe(moved.token);
     expect(streams.map(({ args }) => [args[0], args[1], args[4]])).toEqual([[moved.token, moved.joinSeq, moved.room]]);
     expect(fullSnapshot).not.toHaveBeenCalled();
-    expect(read).toHaveBeenCalledWith(moved.token, moved.room, expect.any(AbortSignal), true);
+    expect(read).not.toHaveBeenCalled();
     for (const seq of [11, 12]) {
-      if (seq === 12) {
-        finishRead({ ok: true, seat: newSeat, seq: 20, table: null, tablePrivate: null });
-        await new Promise(resolve => setImmediate(resolve));
-      }
       streams[0].args[2]({ seq, ts: Date.now(), type: 'parlor.say', from: 'friend', mentions: [newSeat.id],
         scope: { kind: 'room' }, text: `@小满 第 ${seq} 条消息` });
       await vi.waitFor(() => expect(host.events.some(event => event.text.includes(`第 ${seq} 条消息`))).toBe(true));
