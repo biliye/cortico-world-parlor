@@ -123,7 +123,8 @@ export interface JoinSeatInput {
   token: string;
   /** Internal forced relocation only: transfer the existing hash without revealing a token. */
   tokenHash?: string;
-  visibleFromSeq: number;
+  /** 缺省时取锁定房间行后的最新序号。 */
+  visibleFromSeq?: number;
   kind?: SeatKind;
   tier?: WakeTier;
   now?: number;
@@ -521,7 +522,7 @@ const joinSeatTx = async (db: Db, input: JoinSeatInput, now: number): Promise<Se
   if (!isSeatKind(kind)) throw new RoomSeatError('invalid', '席位类型不对');
   const tier = input.tier ?? 'digest';
   if (!isWakeTier(tier)) throw new RoomSeatError('invalid', '提醒挡位不对');
-  const visibleFromSeq = cleanSeq(input.visibleFromSeq, 'visibleFromSeq');
+  const visibleFromSeq = cleanSeq(input.visibleFromSeq === undefined ? room.seq : input.visibleFromSeq, 'visibleFromSeq');
   const tokenHash = input.tokenHash ?? hashSeatToken(input.token);
 
   // 容量检查这一层只是给可读错误；真正的闸门是库里的触发器：

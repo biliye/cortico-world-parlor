@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STREAM_SINCE_HEADER } from '../src/room/stream-protocol.ts';
 import { decideExpiredSeat, seatTokenFrom } from '../web-src/lib/seat-errors.ts';
 
 describe('换厅期间迟到的席位失效响应', () => {
@@ -158,5 +159,62 @@ describe('H2/H3席位跟随与私密内容恢复', () => {
     const opening = dm.openThread('peer');
     session.adoptSeat({ ...session.seat.value, cooId: 'new-user' }); release({ messages: [{ text: '旧消息' }] }); await opening;
     expect(request).toHaveBeenCalledTimes(1); expect(dm.messages.value).toEqual([]);
+  });
+});
+
+describe('网页 SSE 游标回退', () => {
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.doUnmock('../web-src/api/client.ts');
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  });
+
+  it('回退后接收复用的序号，迟到的旧回放和动作回执不覆盖新状态', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { clearTimeout, setTimeout, matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('document', { hidden: true });
+    const page = new URL('https://parlor.test/play?room=hall');
+    vi.stubGlobal('location', page);
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({
+      room: 'hall', seatId: 'seat-1', token: 'web-test', cooId: 'player-1', cooSecret: 'seat-only',
+    }) });
+    const message = (seq: number, text: string) => ({ seq, text, type: 'parlor.say' });
+    const frames = (...messages: ReturnType<typeof message>[]) =>
+      messages.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(frames(message(5, '旧消息五'), message(12, '旧消息十二'))))
+      .mockResolvedValueOnce(new Response(frames(message(5, '新消息五')), {
+        headers: { [STREAM_SINCE_HEADER]: '4' },
+      }));
+    vi.stubGlobal('fetch', fetcher);
+    let finishReplay!: (page: { events: ReturnType<typeof message>[] }) => void;
+    const pendingReplay = new Promise(resolve => { finishReplay = resolve; });
+    const oldReceipt = { ok: true, seq: 15 };
+    let finishAct!: (data: typeof oldReceipt) => void;
+    const pendingAct = new Promise(resolve => { finishAct = resolve; });
+    const replays = vi.fn().mockReturnValueOnce(pendingReplay).mockResolvedValue({ events: [] });
+    const api = vi.fn((path: string) => path === '/v1/action' ? pendingAct : replays());
+    vi.doMock('../web-src/api/client.ts', () => ({ api, scopedPath: (path: string) => path }));
+    const parlorPath = '../web-src/stores/parlor.ts';
+    const { act, connect, disconnect, latest, log, seedLog } = await import(parlorPath);
+
+    connect(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(latest.value).toBe(12);
+    const oldReplay = seedLog();
+    const oldAction = act({ type: 'say', text: '回退前已提交的动作' });
+    connect(false);
+    await vi.advanceTimersByTimeAsync(1);
+    finishReplay({ events: [message(14, '迟到的旧回放')] });
+    finishAct(oldReceipt);
+    await oldReplay;
+    expect(await oldAction).toEqual(oldReceipt);
+
+    expect(fetcher.mock.calls.map(([path]) => new URL(path, page).searchParams.get('since'))).toEqual(['0', '12']);
+    expect(latest.value).toBe(5);
+    expect(log.value.map((event: { text: string }) => event.text)).toEqual(['新消息五']);
+    disconnect();
   });
 });

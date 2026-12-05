@@ -345,18 +345,42 @@ export class TableHost {
       if (!table.engine.has(seatId)) continue;
       const revision = table.revision;
       const engine = await this.withCurrentNames(table.engine);
-      const text = engine.privateText(seatId, this.now());
-      if (!text) continue;
-      return {
-        ...(engine.view(seatId) as Record<string, unknown>),
-        game: table.engine.game,
-        seat: seatId,
-        tableId: table.id,
-        revision,
-        text,
-      } as TablePrivateSummary;
+      const view = this.privateView(engine, table.id, revision, seatId);
+      if (view) return view;
     }
     return null;
+  }
+
+  async selfView(seat: SeatRow, version?: string): Promise<{
+    table: TableSummary | null;
+    tablePrivate: TablePrivateSummary | null;
+  }> {
+    for (const table of this.tables.values()) {
+      if (!isLive(table.engine.status) || !table.engine.has(seat.id)) continue;
+      if (version && table.engine.status === 'open' && table.engine.updateClientVersion) {
+        await this.refreshClientVersion(seat.cooId, version);
+        if (this.tables.get(table.id) !== table || !isLive(table.engine.status) || !table.engine.has(seat.id)) continue;
+      }
+      // 改名查询期间可能提交下一手，公私视图使用同一次已提交状态。
+      const current = { ...table };
+      const engine = await this.withCurrentNames(current.engine);
+      const tablePrivate = this.privateView(engine, current.id, current.revision, seat.id);
+      return { table: await this.summaryOf(current, engine), tablePrivate };
+    }
+    return { table: null, tablePrivate: null };
+  }
+
+  private privateView(engine: TableEngine, tableId: string, revision: number, seatId: string): TablePrivateSummary | null {
+    const text = engine.privateText(seatId, this.now());
+    if (!text) return null;
+    return {
+      ...(engine.view(seatId) as Record<string, unknown>),
+      game: engine.game,
+      seat: seatId,
+      tableId,
+      revision,
+      text,
+    };
   }
 
   currentWolfChatWakeText(tableId: string, seatId: string, windowId: string, now: number): string | null {
@@ -1404,10 +1428,10 @@ export class TableHost {
     return copy;
   }
 
-  private async summaryOf(table: LiveTable): Promise<TableSummary> {
+  private async summaryOf(table: LiveTable, namedEngine?: TableEngine): Promise<TableSummary> {
     // 查席名期间牌局可能提交下一手，版本必须与这份引擎快照一起取。
     const revision = table.revision;
-    const engine = await this.withCurrentNames(table.engine);
+    const engine = namedEngine ?? await this.withCurrentNames(table.engine);
     const discovery = await this.db.prepare('SELECT match_open, recruit_text, author_coo_id FROM table_discovery WHERE table_id = ?').get(table.id) as { match_open: number; recruit_text: string; author_coo_id: string | null } | undefined;
     return {
       capacity: tableCapacity(table.game),

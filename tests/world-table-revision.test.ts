@@ -9,12 +9,13 @@ import { PARLOR } from '../src/definition.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import { GomokuTable } from '../src/room/games/gomoku-table.ts';
 import { XiangqiTable } from '../src/room/games/xiangqi-table.ts';
-import type { ActionRequest, RoomEvent, RoomSnapshot } from '../src/room/protocol.ts';
+import type { ActionRequest, ActionResponse, RoomEvent, RoomSnapshot } from '../src/room/protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
 
 let scratchDir: string;
 let world: ReturnType<typeof PARLOR.create>;
 let receive: (event: RoomEvent) => void;
+let openStream: (rewoundSince?: number) => void;
 let snapshot: RoomSnapshot;
 let seq: number;
 let host: FakeHost;
@@ -49,8 +50,9 @@ beforeEach(async () => {
   };
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockResolvedValue(true);
   vi.spyOn(ParlorClient.prototype, 'snapshot').mockImplementation(async () => snapshot);
-  vi.spyOn(ParlorClient.prototype, 'stream').mockImplementation(async (_token, _since, onEvent, signal) => {
+  vi.spyOn(ParlorClient.prototype, 'stream').mockImplementation(async (_token, _since, onEvent, signal, _room, onOpen) => {
     receive = onEvent;
+    openStream = onOpen!;
     await new Promise<void>(resolve => signal!.addEventListener('abort', () => resolve(), { once: true }));
   });
   world = PARLOR.create(ctx);
@@ -86,6 +88,33 @@ it('通用查询工具转交活跃榜和五子棋近期榜参数', async () => {
 });
 
 describe('World 牌桌版本同步', () => {
+  it('SSE 回退后，旧快照与旧行动回执不能覆盖新的桌面版本', async () => {
+    const oldSnapshot = snapshot;
+    let finishLook!: (data: RoomSnapshot) => void;
+    const waitingLook = new Promise<RoomSnapshot>(resolve => { finishLook = resolve; });
+    vi.mocked(ParlorClient.prototype.snapshot).mockReturnValueOnce(waitingLook);
+    const look = call('parlor_look');
+
+    let finishAction!: (data: ActionResponse) => void;
+    const waitingAction = new Promise<ActionResponse>(resolve => { finishAction = resolve; });
+    vi.spyOn(ParlorClient.prototype, 'action').mockReturnValueOnce(waitingAction);
+    const oldAction = call('parlor_ddz_action');
+
+    seq = 2;
+    snapshot = { ...oldSnapshot, latest: seq, tablePrivate: { ...oldSnapshot.tablePrivate!, revision: 1 } };
+    openStream(seq);
+    await vi.advanceTimersByTimeAsync(1);
+    finishLook(oldSnapshot);
+    await look;
+    turn(2);
+    finishAction({ ok: true, seq: 11, tableId: 't1', revision: 8, ts: Date.now(), at: '旧时刻', text: '旧行动已确认' });
+    expect(JSON.parse(await oldAction)).toMatchObject({ ok: true, revision: 8 });
+
+    const action = expectRevision(2);
+    await call('parlor_ddz_action');
+    expect(action.mock.lastCall?.[1]).toMatchObject({ table: 't1', revision: 2 });
+  });
+
   it('中国象棋给 Coo 一份文字棋盘和私有走棋建议，可按同一版桌面提交', async () => {
     const engine = new XiangqiTable({ id: 'mine', name: '小满' });
     engine.join({ id: 'other', name: '对手' });
