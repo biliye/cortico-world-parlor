@@ -95,11 +95,53 @@ describe('WorldServer 聊天网关', () => {
     const first = await post(app.url, '/v1/join', { name: '阿岚' }, cooHeaders(A));
     expect(first.status).toBe(200);
     const token = first.body.token as string;
+    const history = await get(app.url, '/v1/rooms/lobby/history?since=0', token);
+    expect(history.body.events).toContainEqual(expect.objectContaining({
+      type: 'parlor.joined', seq: first.body.joinSeq,
+    }));
     const repeated = await post(app.url, '/v1/join', { name: '阿岚', room: 'lobby' }, {
       ...cooHeaders(A), authorization: `Bearer ${token}`,
     });
     expect(repeated.body).toMatchObject({ seat: first.body.seat, token });
+    expect(repeated.body).not.toHaveProperty('joinSeq');
     expect((await get(app.url, '/v1/room', token)).status).toBe(200);
+  });
+
+  it('只返回本人当前牌桌，仍可用默认桌面查询查看公开列表', async () => {
+    const app = await start();
+    const joined = await post(app.url, '/v1/rooms/lobby/join', { name: '阿岚' }, cooHeaders(A));
+    const bystander = await post(app.url, '/v1/rooms/lobby/join', { name: '小满' }, cooHeaders(B));
+    expect(joined.status).toBe(200);
+    expect(bystander.status).toBe(200);
+    const token = joined.body.token as string;
+    const path = '/v1/rooms/lobby/table';
+    const opened = await post(app.url, '/v1/rooms/lobby/action', {
+      type: 'table_open', game: 'gomoku', requestId: 'self-table-open',
+    }, { authorization: `Bearer ${token}` });
+    expect(opened.status).toBe(200);
+    const tableId = opened.body.tableId;
+
+    const health = await (await fetch(app.url + '/healthz')).json();
+    expect(health).toMatchObject({ capabilities: expect.arrayContaining(['coo-self-table-v1']) });
+    const own = await get(app.url, `${path}?view=self`, token);
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({
+      ok: true, seat: joined.body.seat, seq: expect.any(Number),
+      table: expect.objectContaining({ id: tableId, game: 'gomoku' }),
+      tablePrivate: expect.objectContaining({ seat: (joined.body.seat as { id: string }).id, tableId, text: expect.any(String) }),
+    });
+    expect(own.body.tablePrivate).toHaveProperty('revision', (own.body.table as { revision: number }).revision);
+    const history = await get(app.url, '/v1/rooms/lobby/history?limit=1', token);
+    expect(own.body.seq).toBe(history.body.latest);
+
+    const otherToken = bystander.body.token as string;
+    const other = await get(app.url, `${path}?view=self&includeMail=1`, otherToken);
+    expect(other).toEqual({ status: 200, body: {
+      ok: true, seat: bystander.body.seat, seq: own.body.seq, table: null, tablePrivate: null, mailUnread: 0,
+    } });
+    const old = await get(app.url, path, otherToken);
+    expect(old.body.tables).toEqual([expect.objectContaining({ id: tableId })]);
+    expect((await get(app.url, `${path}?view=self`, 'invalid-seat')).status).toBe(401);
   });
 
   it('接受 64 KiB 的 JSON 请求，超过上限时返回完整的错误响应', async () => {
@@ -232,6 +274,10 @@ describe('WorldServer 聊天网关', () => {
         expect(excess.headers.get('retry-after')).toBe('1');
         expect(await excess.json()).toEqual({ code: 'rate_limited', error: '客厅快照请求较多，请稍后重试' });
       }
+      const self = await get(app.url, '/v1/rooms/lobby/table?view=self&includeMail=1', token, AbortSignal.timeout(2000));
+      expect(self).toEqual({ status: 200, body: {
+        ok: true, seq: mover.body.joinSeq, seat: joined.body.seat, table: null, tablePrivate: null, mailUnread: 0,
+      } });
       const say = await fetch(`${app.url}/v1/rooms/lobby/action`, {
         method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ type: 'say', text: '快照读取时仍能聊天' }),

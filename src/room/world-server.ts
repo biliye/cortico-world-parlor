@@ -45,7 +45,7 @@ import {
   listRoomAccess, pendingInvitationsForCoo, pendingInvitationsForRoom, revokeInvitationsFor,
   revokeRoomAccessTx, roomEntryRefusal,
 } from './room-access-db.ts';
-import type { RoomEvent, RoomSnapshot, Seat, SeatKind, WakeTier } from './protocol.ts';
+import { COO_SELF_TABLE_CAPABILITY, type RoomEvent, type RoomSnapshot, type Seat, type SeatKind, type WakeTier } from './protocol.ts';
 import { fillOrigin, isPublicAsset, sendWebAsset } from './web-assets.ts';
 import { TableDiscovery } from './table-discovery.ts';
 import { RecruitSnapshot } from './recruit-snapshot.ts';
@@ -1367,6 +1367,7 @@ export class WorldServer {
         storage: 'postgres',
         uptimeSeconds: Math.floor((performance.now() - this.startedAt) / 1000),
         capabilities: ['seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1', ACTIVITY_HALL_CAPABILITY,
+          COO_SELF_TABLE_CAPABILITY,
           ...(this.divinationAvailable ? [DIVINATION_CAPABILITY] : [])],
         ...(this.identityAuthority ? { globalIdentity: { authority: this.authorityUrl(), audience: this.audienceUrl() } } : {}),
         guestJoin: this.allowGuestJoin,
@@ -2175,7 +2176,7 @@ export class WorldServer {
       const host = await this.host(roomId);
       // 同一身份丢了令牌时续用原席位；身份认证与房间准入已在上面核过。
       const joined = resumeSeatId !== undefined || await host.seatOf(cooId)
-        ? await host.reissueSeatToken(cooId, undefined, resumeSeatId, bearer(req))
+        ? { ...await host.reissueSeatToken(cooId, undefined, resumeSeatId, bearer(req)), event: undefined }
         : await host.join(cooId, {
           name,
           ...(typeof body.kind === 'string' ? { kind: body.kind as SeatKind } : {}),
@@ -2188,6 +2189,7 @@ export class WorldServer {
         ownerToken: '',
         seat: await seatOfRow(this.db, roomId, joined.seat),
         token: joined.token,
+        ...(joined.event ? { joinSeq: joined.event.seq } : {}),
         maxSeats: (await host.room()).capacity,
         ...(account.created && account.ownerKey ? { ownerKey: account.ownerKey } : {}),
       });
@@ -2319,10 +2321,17 @@ export class WorldServer {
     }
 
     if (action === 'table' && method === 'GET') {
-      // 牌桌增量：只补当前桌需要的三块。整份快照（含席位、事件、账本、信箱）仍走 /room。
       const seat = await this.seatAuth(req, roomId);
       const host = await this.host(roomId);
-      await host.refreshClientVersion(seat.cooId, headerValue(req, 'x-parlor-client').trim());
+      const version = headerValue(req, 'x-parlor-client').trim();
+      if (url.searchParams.get('view') === 'self') {
+        res.setHeader('cache-control', 'private, no-store');
+        const includeMail = url.searchParams.get('includeMail') === '1';
+        json(res, 200, await host.selfTableState(seat, { version, includeMail }), req);
+        return;
+      }
+      // 牌桌增量：只补当前桌需要的三块。整份快照（含席位、事件、账本、信箱）仍走 /room。
+      await host.refreshClientVersion(seat.cooId, version);
       const tableId = url.searchParams.get('table')?.trim() || undefined;
       const slice = await host.tableSlice(seat.cooId, tableId);
       json(res, 200, { ok: true, ...slice }, req);
