@@ -161,6 +161,51 @@ describe('9 路围棋', () => {
     expect(suggestGo(board, 1, seen, 108, true).point).toBeNull();
   });
 
+  it('大幅落后时会连续紧气，保留提掉三气棋块的机会', () => {
+    const board = Array.from([
+      '222222222',
+      '222222222',
+      '222202222',
+      '222222222',
+      '222222222',
+      '222222222',
+      '110101111',
+      '011111000',
+      '000000000',
+    ].join(''), Number);
+    expect(scoreGo(board)).toMatchObject({ black: 25, whiteTotal: 61.5 });
+    const seen = new Set([positionKey(board)]);
+    const first = { row: 6, col: 2 };
+    const second = { row: 6, col: 4 };
+    const capture = { row: 2, col: 4 };
+    expect(suggestGo(board, 1, seen, 108, true).point).toEqual(first);
+    expect(suggestGo(board, 1, seen, GO_MAX_PLIES - 5, true).point).toEqual(first);
+    expect(suggestGo(board, 1, seen, GO_MAX_PLIES - 4, true).point).toBeNull();
+
+    const afterFirst = tryPlace(board, indexOf(first), 1, seen);
+    if (afterFirst.error !== undefined) throw new Error(afterFirst.error);
+    seen.add(afterFirst.key);
+    expect(suggestGo(afterFirst.board, 1, seen, 110, true).point).toEqual(second);
+    const afterSecond = tryPlace(afterFirst.board, indexOf(second), 1, seen);
+    if (afterSecond.error !== undefined) throw new Error(afterSecond.error);
+    const captureSeen = new Set([...seen, afterSecond.key]);
+    expect(suggestGo(afterSecond.board, 1, captureSeen, 112, true).point).toEqual(capture);
+    const afterCapture = tryPlace(afterSecond.board, indexOf(capture), 1, captureSeen);
+    if (afterCapture.error !== undefined) throw new Error(afterCapture.error);
+    expect(afterCapture.captured).toHaveLength(53);
+    expect(scoreGo(afterCapture.board)).toMatchObject({ black: 81, whiteTotal: 7.5 });
+    const repeated = new Set([positionKey(board), afterCapture.key]);
+    expect(suggestGo(board, 1, repeated, 108, true).point).toBeNull();
+
+    const afterWhiteReply = tryPlace(afterFirst.board, indexOf(second), 2, seen);
+    if (afterWhiteReply.error !== undefined) throw new Error(afterWhiteReply.error);
+    const replySeen = new Set([...seen, afterWhiteReply.key]);
+    expect(suggestGo(afterWhiteReply.board, 1, replySeen, 110, false).point).toEqual(capture);
+    const afterReplyCapture = tryPlace(afterWhiteReply.board, indexOf(capture), 1, replySeen);
+    if (afterReplyCapture.error !== undefined) throw new Error(afterReplyCapture.error);
+    expect(afterReplyCapture.captured).toHaveLength(54);
+  });
+
   it('大幅落后时仍可停着，叫吃后提一子也无法翻盘', () => {
     const board = boardWithLead(2, 45);
     board[indexOf({ row: 8, col: 3 })] = 1;
