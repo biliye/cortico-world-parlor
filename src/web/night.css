@@ -1755,7 +1755,7 @@ html.vue-app .dm-input {
 }
 
 /* 浮窗里的按钮：描边只留给输入框——主动作填色，其余用文字，不再是一串描边圆圈。
-   行内「移出」桌面端停在那一行、或键盘聚焦进去时才出现；触屏没有悬停，常显。 */
+   行内「移出」在鼠标悬停或键盘聚焦时显示，触摸操作时也可直接看到。 */
 html.vue-app .dm .dm-row-action {
   padding: 0 8px;
   border: 0;
@@ -1765,20 +1765,26 @@ html.vue-app .dm .dm-row-action {
   font-size: 11.5px;
   font-weight: 500;
   opacity: 0;
+  pointer-events: none;
   transition: opacity .15s, color .15s, background .15s;
 }
 html.vue-app .dm .dm-thread-row:hover .dm-row-action,
 html.vue-app .dm .dm-thread-row:focus-within .dm-row-action,
-html.vue-app .dm .dm-threads.is-archived .dm-row-action { opacity: 1; }
+html.vue-app .dm .dm-threads.is-archived .dm-row-action,
+html.vue-app .dm.dm-touch-input .dm-row-action {
+  opacity: 1;
+  pointer-events: auto;
+}
 html.vue-app .dm .dm-row-action:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
 }
-/* 只看主指针能不能悬停：触屏手机和平板常显。
-   不要改成 any-pointer: coarse —— 带触控板的笔记本在 Chrome 里也命中它，
-   五行的「移出」会全部常显，悬停才出现的设计就失效了。 */
+/* 无悬停的设备常显；主指针支持悬停的设备根据实际触摸操作显示。 */
 @media (hover: none) {
-  html.vue-app .dm .dm-row-action { opacity: 1; }
+  html.vue-app .dm .dm-row-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 /* 悬停高亮给整行（含右侧动作区），否则「移出」会飘在亮块外面。 */
 html.vue-app .dm .dm-thread-row { border-radius: 10px; }

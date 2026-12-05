@@ -17,6 +17,8 @@ const choice = ref(-1);
 const selecting = ref(false);
 const updating = ref(false);
 const conversationVisible = ref(false);
+const usingTouch = ref(false);
+let touchedRowAction: Element | null = null;
 const showMatches = computed(() => open.value && !!query.value.trim());
 const dragging = ref<{ dx: number; dy: number } | null>(null);
 const live = ref<{ left: number; top: number } | null>(null);
@@ -100,6 +102,12 @@ async function changeArchive(thread: DmThread, remove: boolean): Promise<void> {
   finally { updating.value = false; }
 }
 
+function onRowAction(event: MouseEvent, thread: DmThread): void {
+  // 触摸按下时还看不见的按钮，不能在同一次点击里移出会话。
+  if (event.detail > 0 && usingTouch.value && event.currentTarget !== touchedRowAction) return;
+  void changeArchive(thread, !archived.value);
+}
+
 function searchKey(event: KeyboardEvent): void {
   if (!showMatches.value || event.isComposing) return;
   if (event.key === 'Escape') {
@@ -124,11 +132,22 @@ function onKey(event: KeyboardEvent): void {
   void submit();
 }
 
-function outside(event: PointerEvent): void {
+function onPointerDown(event: PointerEvent): void {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  usingTouch.value = event.pointerType === 'touch';
+  touchedRowAction = usingTouch.value ? target.closest('.dm-row-action') : null;
+  outside(target);
+}
+
+function outside(target: Element): void {
   if (!open.value || !win.value) return;
-  const target = event.target as HTMLElement;
   if (win.value.contains(target) || target.closest('.dm-toggle, [data-open-dm]')) return;
   close();
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (event.pointerType === 'mouse') usingTouch.value = false;
 }
 
 function onEscape(event: KeyboardEvent): void {
@@ -179,7 +198,7 @@ watch(query, () => { choice.value = -1; });
 watch(peer, target => { conversationVisible.value = !!target; });
 watch([open, conversationVisible], () => { void nextTick(markVisible); }, { flush: 'post' });
 onMounted(() => {
-  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('keydown', onEscape);
   document.addEventListener('visibilitychange', markVisible);
   window.visualViewport?.addEventListener('resize', fitViewport);
@@ -188,7 +207,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', outside, true);
+  document.removeEventListener('pointerdown', onPointerDown, true);
   document.removeEventListener('keydown', onEscape);
   document.removeEventListener('visibilitychange', markVisible);
   window.visualViewport?.removeEventListener('resize', fitViewport);
@@ -201,10 +220,11 @@ onBeforeUnmount(() => {
     v-if="open"
     ref="win"
     class="dm"
-    :class="{ 'dm-in-conversation': conversationVisible && peer }"
+    :class="{ 'dm-in-conversation': conversationVisible && peer, 'dm-touch-input': usingTouch }"
     role="dialog"
     aria-label="私聊"
     :style="winStyle"
+    @pointermove="onPointerMove"
   >
     <header class="dm-head" @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag">
       <button v-if="peer" class="btn ghost small dm-back" type="button" @click="conversationVisible = false; nextTick(() => search?.focus())"><span class="dm-back-arrow" aria-hidden="true">‹</span>返回会话</button>
@@ -259,7 +279,7 @@ onBeforeUnmount(() => {
             </button>
             <button class="btn ghost dm-row-action" type="button" :disabled="updating"
               :aria-label="(archived ? '恢复 ' : '移出列表 ') + (thread.name || '会话')"
-              :title="archived ? '恢复会话' : '移出列表'" @click="changeArchive(thread, !archived)">
+              :title="archived ? '恢复会话' : '移出列表'" @click="onRowAction($event, thread)">
               {{ archived ? '恢复' : '移出' }}
             </button>
           </div>
