@@ -231,6 +231,49 @@ describe('换厅与旧连接隔离', () => {
     expect(streams[1].args[0]).toBe('renewed-token');
   });
 
+  it('原厅归档后重入大厅，快照连续 429 仍用大厅游标接收消息', async () => {
+    streams[0].args[2]({ seq: 1000, ts: Date.now(), type: 'parlor.say', from: oldSeat.id,
+      scope: { kind: 'room' }, text: '旧厅最后一条消息' });
+    const rejoin = vi.spyOn(ParlorClient.prototype, 'join')
+      .mockRejectedValueOnce(new ParlorHttpError(409, '这个客厅已经归档'))
+      .mockResolvedValueOnce({ room: 'hall', seat: newSeat, token: 'hall-token', ownerToken: '', maxSeats: 1500 });
+    const read = vi.mocked(ParlorClient.prototype.snapshot).mockClear().mockRejectedValue(snapshotBusy());
+
+    streams[0].reject(new ParlorHttpError(401, '当前席位被释放'));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(streams).toHaveLength(2));
+
+    expect(rejoin.mock.calls.map(([, , room]) => room)).toEqual(['lobby', 'hall']);
+    expect(read.mock.calls.map(([token, , , room]) => [token, room])).toEqual(Array(3).fill(['hall-token', 'hall']));
+    expect([streams[1].args[0], streams[1].args[1], streams[1].args[4]]).toEqual(['hall-token', 0, 'hall']);
+    streams[1].args[2]({ seq: 11, ts: Date.now(), type: 'parlor.say', from: 'friend', mentions: [newSeat.id],
+      scope: { kind: 'room' }, text: '@小满 大厅新消息' });
+    await vi.waitFor(() => expect(host.events.some(event => event.type === 'parlor.message'
+      && event.text.includes('大厅新消息'))).toBe(true));
+  });
+
+  it('跨厅重入座先续流，稍后到达的快照不会跳过仍在途的消息', async () => {
+    vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({
+      room: moved.room, seat: moved.seat, token: moved.token, ownerToken: '', maxSeats: 30,
+    });
+    let finishRead!: (snapshot: RoomSnapshot) => void;
+    const pendingRead = new Promise<RoomSnapshot>(resolve => { finishRead = resolve; });
+    vi.mocked(ParlorClient.prototype.snapshot).mockReturnValueOnce(pendingRead);
+
+    streams[0].reject(new ParlorHttpError(401, '当前席位被释放'));
+    await vi.waitFor(() => expect(streams).toHaveLength(2));
+    expect(streams[1].args[1]).toBe(0);
+    streams[1].args[2]({ seq: 11, ts: Date.now(), type: 'parlor.say', from: 'friend', mentions: [newSeat.id],
+      scope: { kind: 'room' }, text: '@小满 快照到达前' });
+    await vi.waitFor(() => expect(host.events.some(event => event.text.includes('快照到达前'))).toBe(true));
+
+    finishRead({ ...snap(moved.room, newSeat), latest: 20 });
+    await new Promise(resolve => setImmediate(resolve));
+    streams[1].args[2]({ seq: 12, ts: Date.now(), type: 'parlor.say', from: 'friend', mentions: [newSeat.id],
+      scope: { kind: 'room' }, text: '@小满 快照到达后' });
+    await vi.waitFor(() => expect(host.events.some(event => event.text.includes('快照到达后'))).toBe(true));
+  });
+
   it('自动重入座补读等待中停用，不再续流或发送掉线提示', async () => {
     const read = vi.mocked(ParlorClient.prototype.snapshot).mockClear().mockRejectedValueOnce(snapshotBusy('5'));
     vi.spyOn(ParlorClient.prototype, 'join').mockResolvedValue({
