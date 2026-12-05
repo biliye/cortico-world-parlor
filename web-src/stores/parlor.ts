@@ -425,7 +425,7 @@ async function loadHallSummary(force: boolean): Promise<void> {
   const current = snapshot.value;
   const hasHallRoster = cfg.room === 'hall' && current?.id === 'hall'
     && current.seat?.id === cfg.seatId && Array.isArray(current.seats);
-  const path = '/v1/hall?includeRooms=0' + (hasHallRoster ? '&includeSeats=0' : '');
+  const path = '/v1/hall?includeRooms=0' + (hasHallRoster ? '&includeSeats=0&includeOnline=1' : '');
   const task = { promise: Promise.resolve() };
   hallTask = task;
   task.promise = (async () => {
@@ -433,6 +433,9 @@ async function loadHallSummary(force: boolean): Promise<void> {
       const payload = await api<HallPayload>(path);
       if (hallTask !== task) return;
       if (!hasHallRoster || payload.hall?.seats) hallSeats.value = payload.hall?.seats ?? [];
+      if (hasHallRoster && snapshot.value === current && seatKey(cfg) === seatKey() && Array.isArray(payload.hall?.online)) {
+        snapshot.value = { ...current, online: payload.hall.online };
+      }
       recruitments.value = payload.recruitments || [];
       hallAt = Date.now();
       hallError.value = '';

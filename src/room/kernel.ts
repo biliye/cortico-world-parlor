@@ -368,6 +368,7 @@ export class RoomKernel {
   }
 
   say(seat: StoredSeat, text: string): RoomEvent {
+    if (seat.kind === 'observer') throw new RoomError('forbidden', '观看者不能公开发言');
     const body = cleanText(text);
     this.checkSayGap(seat);
     return this.record({

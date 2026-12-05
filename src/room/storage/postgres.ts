@@ -141,8 +141,7 @@ export class PgDb implements Db {
     });
     const db = new PgDb(pool);
     // 连一次，让配置错误/数据库不可达在启动时就失败，而不是等第一个请求。
-    const client = await pool.connect();
-    client.release();
+    await db.withClient(async () => {});
     return db;
   }
 
@@ -173,20 +172,19 @@ export class PgDb implements Db {
   async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
     const current = this.als.getStore();
     if (current) return this.savepoint(current.client, fn);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const store: TxStore = { client, afterCommit: [] };
-      const value = await this.als.run(store, fn);
-      await client.query('COMMIT');
-      runAfterCommit(store);
-      return value;
-    } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { /* 连接可能已经坏了 */ }
-      throw error;
-    } finally {
-      client.release();
-    }
+    return this.withClient(async (client, discard) => {
+      try {
+        await client.query('BEGIN');
+        const store: TxStore = { client, afterCommit: [] };
+        const value = await this.als.run(store, fn);
+        await client.query('COMMIT');
+        runAfterCommit(store);
+        return value;
+      } catch (error) {
+        try { await client.query('ROLLBACK'); } catch { discard(); }
+        throw error;
+      }
+    });
   }
 
   async close(): Promise<void> {
@@ -202,13 +200,21 @@ export class PgDb implements Db {
     return this.pool.query(text, params as unknown[]);
   }
 
-  /** 给迁移器用：整段迁移拿一条连接、一个 advisory lock，期间不换连接。 */
-  async withClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  /** 事务和迁移在整个操作期间借用同一条连接。 */
+  async withClient<T>(fn: (client: PoolClient, discard: () => void) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    let clientError: Error | undefined;
+    let discardClient = false;
+    // 连接借出时，pg 的池只监听空闲连接，查询之间的断连需要在这里处理。
+    const onError = (error: Error) => { clientError ??= error; };
+    client.on('error', onError);
     try {
-      return await fn(client);
+      const value = await fn(client, () => { discardClient = true; });
+      if (clientError) throw clientError;
+      return value;
     } finally {
-      client.release();
+      client.removeListener('error', onError);
+      client.release(clientError ?? discardClient);
     }
   }
 

@@ -1,6 +1,9 @@
 import { openDb } from '../src/room/storage/sqlite.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, withTransaction, SCHEMA_VERSION, type Db } from '../src/room/db.ts';
+import { EventDb } from '../src/room/event-db.ts';
+import { lockCooRows } from '../src/room/storage/locks.ts';
+import { PgDb } from '../src/room/storage/postgres.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 import { pgTestEnabled } from './helpers/pg.ts';
 
@@ -274,6 +277,55 @@ describe('SQLite 地基', () => {
     ).map((row) => row.name);
     expect(await pgColumns('ledger_entries')).not.toContain('is_refill');
     expect(await pgColumns('tables')).not.toContain('stake');
+  });
+});
+
+describe.runIf(pgTestEnabled())('PostgreSQL 并发与断连', () => {
+  it('身份状态锁不阻塞房主和事件收件人的外键校验', async () => {
+    const owner = 'coo-aaaaaaaa';
+    await coo(owner);
+    await room('lobby', owner);
+    await seat('lobby', 's1', owner, '房主', 'token-1');
+
+    let markLocked!: () => void;
+    let release!: () => void;
+    const locked = new Promise<void>((resolve) => { markLocked = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const identityWriter = withTransaction(db, async () => {
+      await lockCooRows(db, [owner]);
+      markLocked();
+      await held;
+    });
+    try {
+      await Promise.race([locked, identityWriter]);
+      await withTransaction(db, async () => {
+        await db.exec("SET LOCAL lock_timeout = '1s'");
+        await room('other', owner);
+        await new EventDb(db).append('lobby', {
+          type: 'parlor.whisper',
+          ts: 2,
+          from: 'system',
+          scope: { kind: 'seat', seatId: 's1' },
+          text: '收到了',
+        });
+      });
+    } finally {
+      release();
+      await identityWriter;
+    }
+
+    expect(await db.prepare('SELECT coo_id FROM event_audience').get()).toEqual({ coo_id: owner });
+  });
+
+  it('借出的连接在查询间断开时返回错误，连接池可继续查询', async () => {
+    if (!(db instanceof PgDb)) throw new Error('此用例需要 PostgreSQL');
+    await expect(db.withClient(async (client) => {
+      const { rows: [{ pid }] } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const ended = new Promise<void>((resolve) => { client.once('end', resolve); });
+      expect(await db.prepare('SELECT pg_terminate_backend(?) AS terminated').get(pid)).toEqual({ terminated: 1 });
+      await ended;
+    })).rejects.toMatchObject({ code: '57P01' });
+    expect(await db.prepare('SELECT 1 AS alive').get()).toEqual({ alive: 1 });
   });
 });
 

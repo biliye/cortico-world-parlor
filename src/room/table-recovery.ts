@@ -5,6 +5,7 @@ import { gameById, gameLabelOf } from './games/registry.ts';
 import type { MailDb } from './mail-db.ts';
 import type { RoomEvent } from './protocol.ts';
 import { jsonValue } from './storage/json.ts';
+import { lockRoomRow } from './storage/locks.ts';
 import { activityActionsFromState, engineTableState, serializeTableState } from './table-activity.ts';
 import type { TableEngine, TableEvent, TableStatus } from './table-engine.ts';
 import { recordTableRefund, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
@@ -113,6 +114,7 @@ async function abortUnrecoverableRow(
     autoSeats: new Set(),
   };
   await withTransaction(deps.db, async () => {
+    await lockRoomRow(deps.db, deps.roomId);
     if (row.status !== 'open') await recordTableRefund(deps, stub, reason, now);
     if (row.status !== 'open') await deps.mail.readAllTableReminders(deps.roomId, row.id, now);
     await deps.markTableSeatsLeft(row.id, now);
@@ -136,6 +138,7 @@ async function freezeCorruptRow(
   const message = (error as Error)?.message ?? String(error);
   console.error(`parlor: 牌桌 ${row.id} 恢复失败，已隔离`, message);
   await withTransaction(deps.db, async () => {
+    await lockRoomRow(deps.db, deps.roomId);
     await deps.db.prepare('UPDATE tables SET frozen_at = ?, recovery_error = ? WHERE id = ?')
       .run(now, message.slice(0, 500), row.id);
     await deps.mail.readAllTableReminders(deps.roomId, row.id, now);
@@ -263,6 +266,7 @@ export async function recoverRoomTables(deps: TableRecoveryDeps): Promise<void> 
     live.stateJson = stateJson;
     deps.tables.set(live.id, live);
     await withTransaction(deps.db, async () => {
+      await lockRoomRow(deps.db, deps.roomId);
       await deps.db.prepare(
         `UPDATE tables SET revision = ?, state_json = ?, state_version = ?, engine_version = ?,
            deadline_at = ?, updated_at = ? WHERE id = ?`,

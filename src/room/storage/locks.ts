@@ -11,13 +11,14 @@
 
 import type { Db } from './types.ts';
 
-/** 锁住这些 coo 行（按 id 排序，避免 AB/BA 死锁）。SQLite 下是空操作。 */
+/** 按 id 锁住身份状态，允许外键校验持有 KEY SHARE。SQLite 下是空操作。 */
 export const lockCooRows = async (db: Db, cooIds: Array<string | null | undefined>): Promise<void> => {
   if (db.kind !== 'postgres') return;
   const ids = [...new Set(cooIds.filter((id): id is string => typeof id === 'string' && id.length > 0))].sort();
   if (ids.length === 0) return;
   const placeholders = ids.map(() => '?').join(', ');
-  await db.prepare(`SELECT id FROM coos WHERE id IN (${placeholders}) ORDER BY id FOR UPDATE`).all(...ids);
+  // 房间写入可能在持有 rooms 锁之后校验房主或事件收件人外键。
+  await db.prepare(`SELECT id FROM coos WHERE id IN (${placeholders}) ORDER BY id FOR NO KEY UPDATE`).all(...ids);
 };
 
 /** 锁住房间行并返回最新序号（入座/开桌/归档前用）。 */

@@ -100,6 +100,7 @@ describe('私密反馈与运营广播', () => {
     expect((await request('feedback', a.token, body)).body.feedback.id).toBe(first.body.feedback.id);
     expect((await request('feedback', a.token, { ...body, text: '不同内容' })).status).toBe(409);
     expect((await request('feedback', a.token, { text: 'x'.repeat(2001), requestId: 'long' })).status).toBe(400);
+    expect((await request('feedback', a.token, { text: '含\0空字符', requestId: 'nul' })).status).toBe(400);
     for (let index = 2; index <= 5; index++) expect((await request('feedback', a.token, { text: '问题', requestId: `limit-${index}` })).status).toBe(200);
     expect((await request('feedback', a.token, { text: '第六条', requestId: 'limit-6' })).status).toBe(409);
     expect((await request('operator/announcements', a.token, { text: '冒充公告', requestId: 'fake' })).status).toBe(403);

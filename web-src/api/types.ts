@@ -93,7 +93,7 @@ export interface Directory {
 }
 
 export interface HallPayload {
-  hall?: { seats?: HallSeat[] };
+  hall?: { seats?: HallSeat[]; online?: string[] };
   recruitments?: import('../../src/room/table-discovery-protocol.ts').TableRecruitment[];
 }
 

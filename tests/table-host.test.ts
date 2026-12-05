@@ -184,7 +184,19 @@ describe('客厅牌桌（骰子）', () => {
 
     // 两人依次停牌，骰子桌结束并写一条公开战绩。
     clock.now += 100;
-    await act(host, A, { type: 'stand' }, 'stand-a');
+    const prepare = vi.spyOn(db, 'prepare');
+    try {
+      await act(host, A, { type: 'stand' }, 'stand-a');
+      if (db.kind === 'postgres') {
+        const locks = prepare.mock.calls.map(([sql]) => sql).filter(sql => sql.endsWith('FOR UPDATE'));
+        expect(locks.slice(0, 2)).toEqual([
+          'SELECT id FROM rooms WHERE id = ? FOR UPDATE',
+          'SELECT revision FROM tables WHERE id = ? FOR UPDATE',
+        ]);
+      }
+    } finally {
+      prepare.mockRestore();
+    }
     clock.now += 100;
     await act(host, B, { type: 'stand' }, 'stand-b');
     const all = await host.history(B, { since: 0, limit: 200 });

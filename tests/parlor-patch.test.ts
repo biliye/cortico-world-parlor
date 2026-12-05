@@ -99,23 +99,26 @@ describe('换客厅的目录', () => {
     expect(store.hallSeats.value).toEqual([{ id: 's1' }]);
   });
 
-  it('已有本人的大厅席位快照时，摘要只更新招募，缺少名单时仍完整补读', async () => {
+  it('已有大厅快照时，摘要更新在线状态与招募，缺少名单时仍完整补读', async () => {
     session.seat.value = { ...session.seat.value, room: 'hall' };
     const self = { id: 's1', name: '本人' };
     const cached = [{ id: 'old-visitor', name: '之前的访客' }];
-    store.snapshot.value = { ...snap(), id: 'hall', seat: self, seats: [self], online: ['s1'] };
+    const visitor = { id: 's2', name: '刚连上的访客' };
+    store.snapshot.value = { ...snap(), id: 'hall', seat: self, seats: [self, visitor], online: ['s1'] };
     store.hallSeats.value = cached;
     const recruitments = [{ tableId: 't1' }];
     mocks.api.mockImplementation((path: string) => {
-      if (path === '/v1/hall?includeRooms=0&includeSeats=0') return Promise.resolve({ hall: {}, recruitments });
+      if (path === '/v1/hall?includeRooms=0&includeSeats=0&includeOnline=1') {
+        return Promise.resolve({ hall: { online: ['s1', 's2'] }, recruitments });
+      }
       if (path === '/v1/hall?includeRooms=0') return Promise.resolve({ hall: { seats: [self] } });
       return Promise.resolve({ rooms: [] });
     });
     await store.loadHall(true);
-    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual(['/v1/hall?includeRooms=0&includeSeats=0', '/v1/rooms?all=1']);
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual(['/v1/hall?includeRooms=0&includeSeats=0&includeOnline=1', '/v1/rooms?all=1']);
     expect(store.recruitments.value).toEqual(recruitments);
     expect(store.hallSeats.value).toEqual(cached);
-    expect(store.onlineHallSeats.value).toEqual([self]);
+    expect(store.onlineHallSeats.value).toEqual([self, visitor]);
 
     mocks.api.mockClear();
     store.snapshot.value = null;

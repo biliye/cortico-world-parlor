@@ -383,6 +383,7 @@ export class TableHost {
       const seat = await this.seats.activeSeat(cooId);
       if (!seat || seat.kind !== 'pet') return false;
       return await withTransaction(this.db, async () => {
+        await lockRoomRow(this.db, this.roomId);
         if (await lockTableRow(this.db, table.id) !== table.revision) {
           throw new HostError('conflict', '这张桌子已经变化，请刷新后重试');
         }
@@ -494,6 +495,7 @@ export class TableHost {
     };
     const receipt: TableReceipt = { tableId: table.id, revision: table.revision };
     const event = await withTransaction(this.db, async () => {
+      await lockRoomRow(this.db, this.roomId);
       await this.insertTableRow(table, 'open', now, stateJson);
       if (input.matchOpen) await this.db.prepare(
         'INSERT INTO table_discovery(table_id, match_open, updated_at, recruit_version) VALUES (?, 1, ?, 1)',
@@ -847,6 +849,7 @@ export class TableHost {
     let nextRevision = table.revision;
     let nextState = table.stateJson;
     const event = await withTransaction(this.db, async () => {
+      await lockRoomRow(this.db, this.roomId);
       const revisionInDb = await lockTableRow(this.db, table.id);
       if (revisionInDb !== undefined && revisionInDb !== table.revision) {
         throw new HostError('conflict', '这一桌已经被推进过；刷新后再来');
@@ -919,6 +922,7 @@ export class TableHost {
     const stateJson = JSON.stringify(draft.exportState());
     const receipt: TableReceipt = { tableId: table.id, revision };
     const duplicateStart = await withTransaction(this.db, async () => {
+      await lockRoomRow(this.db, this.roomId);
       const revisionInDb = await lockTableRow(this.db, table.id);
       if (revisionInDb !== undefined && revisionInDb !== table.revision) {
         throw new HostError('conflict', '这一桌已经被推进过；刷新后再来');
@@ -994,6 +998,7 @@ export class TableHost {
       if (move.move === 'inspect' && move.target != null) receipt.inspection = own?.inspections?.at(-1);
     }
     const duplicateAct = await withTransaction(this.db, async () => {
+      await lockRoomRow(this.db, this.roomId);
       // 库里的 revision 必须还是我们手里这一版；不一致说明有别的写者推进过。
       const revisionInDb = await lockTableRow(this.db, table.id);
       if (revisionInDb !== undefined && revisionInDb !== table.revision) {
@@ -1233,6 +1238,7 @@ export class TableHost {
     const revision = table.revision + 1;
     const stateJson = serializeTableState(draft, table.activityActions);
     await withTransaction(this.db, async () => {
+      await lockRoomRow(this.db, this.roomId);
       await this.recordStep(table, draft, step, now);
       await this.updateTableState(table.id, draft, revision, stateJson, now, step.ended ? { endedAt: now } : {});
     });

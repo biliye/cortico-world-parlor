@@ -47,10 +47,13 @@ describe('可见性内核', () => {
 
   it('会说话的席位有上限，观看者不占位', () => {
     const kernel = new RoomKernel({ id: 'lobby', inviteCode: 'inv', maxSeats: 2 });
-    kernel.join({ name: '甲' });
+    const player = kernel.join({ name: '甲' });
     kernel.join({ name: '乙' });
     expect(() => kernel.join({ name: '丙' })).toThrow(RoomError);
-    expect(() => kernel.join({ name: '观众', kind: 'observer' })).not.toThrow();
+    const observer = kernel.join({ name: '观众', kind: 'observer' });
+    expect(() => kernel.say(kernel.seatById(observer.seat.id)!, '不能公开发言')).toThrow('观看者不能公开发言');
+    const event = kernel.say(kernel.seatById(player.seat.id)!, '公开消息');
+    expect(kernel.history(observer.seat.id, 0)).toContainEqual(event);
     expect(() => kernel.join({ name: '甲', kind: 'human' })).toThrow(/已经有/);
   });
 

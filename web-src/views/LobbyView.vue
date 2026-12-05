@@ -58,11 +58,15 @@ onMounted(() => {
   stageEl = document.querySelector('.stage-body');
   stageEl?.addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('visibilitychange', syncActive);
-  // 掉线不发事件：停在大厅时每 20 秒连快照一起刷，在线名单才不会停在旧值。
+  // 大厅摘要每 20 秒补在线状态。每分钟再补一次快照，以同步改名等无实时事件的变化。
+  let polls = 0;
   pulse = window.setInterval(() => {
     if (document.hidden) return;
     void loadHall(true);
-    void refreshSnapshot().catch(() => {});
+    polls = (polls + 1) % 3;
+    if (snapshot.value?.id !== 'hall' || polls === 0) {
+      void refreshSnapshot().catch(() => {});
+    }
   }, 20_000);
 });
 

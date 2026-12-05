@@ -469,6 +469,7 @@ export class WorldServer {
         }
         const status = statusOf(error);
         if (status >= 500) console.error('parlor: 请求失败', { method: req.method, url: req.url?.split('?')[0], error: messageOf(error) });
+        if (res.destroyed || req.socket.destroyed) return;
         const code = error instanceof HostError || error instanceof RoomSeatError ? error.code : undefined;
         if (code === 'rate_limited') res.setHeader('Retry-After', '1');
         const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
@@ -1559,6 +1560,8 @@ export class WorldServer {
           name: hall.name,
           topic: hall.topic,
           capacity: hall.capacity,
+          ...(url.searchParams.get('includeOnline') === '1' && meSeat?.roomId === hall.id
+            ? { online: this.sseHub.onlineSeatIds(hall.id) } : {}),
           ...(includeSeats ? { seats: hallSeats.map(seat => ({
             id: seat.id, name: seat.name, kind: seat.kind, handle: handles.get(seat.cooId),
           })) } : {}),

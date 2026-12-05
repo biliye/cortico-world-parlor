@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withTransaction, type Db } from '../src/room/db.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { createRoom } from '../src/room/room-seat-db.ts';
@@ -91,6 +91,39 @@ describe('RoomHost 聊天切片', () => {
 
     const toFirst = (await lobby.say(B, '@Coo 来一下')).event;
     expect(toFirst.mentions).toEqual([(await lobby.seatOf(A))!.id]);
+  });
+
+  it('有 @ 时批量查一次短号，保留注册短号、旧短号和本人过滤', async () => {
+    await lobby.join(A, { name: '阿岚' });
+    const b = await lobby.join(B, { name: '小满' });
+    const c = await lobby.join(C, { name: '小柚' });
+    await db.prepare('INSERT INTO global_handles(coo_id, handle) VALUES (?, ?)').run(B, 'coo-bbbb1');
+
+    const queries = vi.spyOn(db, 'prepare');
+    try {
+      const plain = (await lobby.say(B, '普通聊天')).event;
+      expect(plain.mentions).toBeUndefined();
+      expect(queries.mock.calls.filter(([sql]) => sql.includes('global_handles'))).toHaveLength(0);
+
+      const mentioned = (await lobby.say(A, '@#coo-bbbb1 @小柚 #coo-cccc @阿岚 在吗')).event;
+      expect(mentioned.mentions).toEqual([b.seat.id, c.seat.id]);
+      expect(queries.mock.calls.filter(([sql]) => sql.includes('global_handles'))).toHaveLength(1);
+    } finally {
+      queries.mockRestore();
+    }
+  });
+
+  it('满员时观看者仍能看公开消息，但自己发言不会写入历史', async () => {
+    await full.join(A, { name: '阿岚' });
+    await full.join(B, { name: '小满' });
+    const viewer = await full.join(C, { name: '观众', kind: 'observer' });
+    expect(viewer.seat.kind).toBe('observer');
+    const before = await full.latest();
+
+    await expect(full.say(C, '不能公开发言')).rejects.toMatchObject({ code: 'forbidden' });
+    expect(await full.latest()).toBe(before);
+    const { event } = await full.say(A, '公开消息');
+    expect((await full.history(C)).map(item => item.seq)).toContain(event.seq);
   });
 
   it('私聊：目标看得到、别人看不到；信箱留一封，读后未读清零', async () => {
