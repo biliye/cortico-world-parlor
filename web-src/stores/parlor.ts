@@ -61,7 +61,7 @@ let reconnectFailures = 0;
 let locationTask: { key: string; promise: Promise<boolean> } | undefined;
 let sharedSeatPending = false;
 let refreshTimer: number | undefined;
-let refreshTask: { key: string; promise: Promise<void> } | undefined;
+let refreshTask: { key: string; controller: AbortController; promise: Promise<void> } | undefined;
 let hallTask: { promise: Promise<void> } | undefined;
 let directoryTask: { promise: Promise<void> } | undefined;
 let hallAt = 0;
@@ -85,6 +85,8 @@ type TablePatch = {
 function seatKey(cfg: SeatConfig | null = seat.value): string {
   return cfg ? JSON.stringify([cfg.room, cfg.seatId, cfg.token, cfg.cooId]) : '';
 }
+
+watch(seatKey, () => refreshTask?.controller.abort(), { flush: 'sync' });
 
 watch(() => seat.value?.cooId, () => {
   directoryTask = hallTask = undefined;
@@ -128,7 +130,11 @@ function adoptSharedSeat(): boolean {
 export function onSeatStorage(event: StorageEvent): void {
   if (event.key !== STORE_KEY && event.key !== null) return;
   if (event.storageArea && event.storageArea !== localStorage) return;
-  if (switching) { sharedSeatPending = true; return; }
+  if (switching) {
+    sharedSeatPending = true;
+    if (refreshTask && seatKey(readStoredSeat()) !== refreshTask.key) refreshTask.controller.abort();
+    return;
+  }
   void followSharedSeat();
 }
 
@@ -238,28 +244,52 @@ export function activePrivate(): Record<string, unknown> | null {
   return mine ? (priv as Record<string, unknown>) : null;
 }
 
+const waitForSnapshotRetry = (delay: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+  signal.throwIfAborted();
+  const cancel = () => { window.clearTimeout(timer); reject(signal.reason); };
+  const timer = window.setTimeout(() => { signal.removeEventListener('abort', cancel); resolve(); }, delay);
+  signal.addEventListener('abort', cancel, { once: true });
+});
+
 export async function refreshSnapshot(): Promise<void> {
   if (!seat.value) return;
   const key = seatKey();
-  if (refreshTask?.key === key) return refreshTask.promise;
+  if (refreshTask?.key === key && !refreshTask.controller.signal.aborted) return refreshTask.promise;
   const epoch = syncEpoch;
   const coveredSeq = tableTargetSeq;
-  const task = { key, promise: Promise.resolve() };
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stillSeated = () => key === seatKey() && key === seatKey(readStoredSeat());
+  const task = { key, controller, promise: Promise.resolve() };
   task.promise = (async () => {
+    const deadline = window.setTimeout(() => controller.abort(new DOMException('快照请求超时', 'TimeoutError')), 25_000);
     try {
-      const next = await api<Snapshot>('/v1/room?limit=1');
-      if (key !== seatKey() || epoch !== syncEpoch) return;
+      let next: Snapshot;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          next = await api<Snapshot>('/v1/room?limit=1', { signal });
+          break;
+        } catch (error) {
+          const { status, retryAfterMs = 1000 } = error as { status?: number; retryAfterMs?: number };
+          if (status !== 429 || attempt >= 2 || retryAfterMs > 5000) throw error;
+          if (!stillSeated()) return;
+          await waitForSnapshotRetry(retryAfterMs, signal);
+          if (!stillSeated()) return;
+        }
+      }
+      if (!stillSeated() || epoch !== syncEpoch) return;
       syncEpoch += 1;
       snapshot.value = next;
       appliedTableSeq = Math.max(appliedTableSeq, coveredSeq);
       offset.value = next.now - Date.now();
     } catch (error) {
-      if (key !== seatKey()) return;
+      if (key !== seatKey() || (signal.aborted && !stillSeated())) return;
       if ((error as { status?: number }).status === 401) {
         await handleExpiredSeat((error as { seatToken?: string }).seatToken || seat.value?.token || '');
       }
       throw error;
     } finally {
+      window.clearTimeout(deadline);
       if (refreshTask === task) refreshTask = undefined;
     }
   })();
@@ -722,6 +752,8 @@ export async function goRoom(id: string, targetTable = '', replace = false): Pro
 export async function finishRoomTransition(initial?: Snapshot): Promise<boolean> {
   const transition = roomTransition.value;
   if (!transition) return false;
+  const key = seatKey();
+  const stillMoving = () => transition === roomTransition.value && key === seatKey() && key === seatKey(readStoredSeat());
   transition.error = '';
   try {
     if (initial && initial.id === seat.value?.room && initial.seat?.id === seat.value?.seatId) {
@@ -729,17 +761,19 @@ export async function finishRoomTransition(initial?: Snapshot): Promise<boolean>
       snapshot.value = initial;
       offset.value = initial.now - Date.now();
     } else {
+      if (!stream && reconnectTimer === undefined) connect(false);
       await refreshSnapshot();
     }
+    if (!stillMoving()) return false;
     const next = snapshot.value;
     if (!next || next.id !== seat.value?.room) throw new Error('暂时没有读到目的地，请重试。');
-    latest.value = next.latest || 0;
-    connect(false);
+    latest.value = Math.max(latest.value, next.latest || 0);
+    if (!stream && reconnectTimer === undefined) connect(false);
     void seedLog();
     roomTransition.value = null;
     return true;
   } catch (error) {
-    transition.error = (error as Error).message || '暂时没有读到目的地，请重试。';
+    if (stillMoving()) transition.error = (error as Error).message || '暂时没有读到目的地，请重试。';
     return false;
   }
 }
@@ -916,11 +950,12 @@ export async function act(body: Record<string, unknown>): Promise<Record<string,
     if (typeof receipt.seq === 'number') latest.value = Math.max(latest.value, receipt.seq);
     if ('table' in receipt || 'tablePrivate' in receipt || Array.isArray(receipt.tables)) {
       if (!applyTablePatch(receipt as TablePatch)) {
-        if (!snapshot.value) await refreshSnapshot();
+        if (!snapshot.value) void refreshSnapshot().catch(() => {});
       }
       if (payload.type === 'table_start') scheduleLedgerRefresh(0);
     } else {
-      await refreshSnapshot();
+      // POST 已经成功，补读失败不能让界面恢复草稿或重发动作。
+      void refreshSnapshot().catch(() => {});
     }
     return receipt;
   } catch (error) {

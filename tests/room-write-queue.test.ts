@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { Db } from '../src/room/db.ts';
 import { withRoomWrites } from '../src/room/room-write-queue.ts';
 
-it('房间队列拒绝逾期操作，释放行锁后只执行仍在等的操作', async () => {
+it('跨厅预约超时后，空闲厅按原顺序放行，原厅仍在等待', async () => {
   vi.useFakeTimers();
   const db = { kind: 'postgres', isTransaction: false } as Db;
   let unlock!: () => void;
@@ -11,15 +11,21 @@ it('房间队列拒绝逾期操作，释放行锁后只执行仍在等的操作'
   const expiredWrite = vi.fn(async () => 'expired');
   const expired = withRoomWrites(db, ['a', 'b'], expiredWrite);
   const rejection = expect(expired).rejects.toMatchObject({ code: 'rate_limited' });
+  const order: string[] = [];
   try {
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const waiting = withRoomWrites(db, ['b'], async () => { order.push('waiting'); });
+    expect(order).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4_000);
     await rejection;
-    const next = withRoomWrites(db, ['b'], async () => 'next');
-    const last = withRoomWrites(db, ['a', 'b'], async () => 'last');
+    const next = withRoomWrites(db, ['b'], async () => { order.push('next'); });
+    const last = withRoomWrites(db, ['b', 'a'], async () => { order.push('last'); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(['waiting', 'next']);
+    await Promise.all([waiting, next]);
     unlock();
-    const order: string[] = [];
-    await Promise.all([first, next.then(value => order.push(value)), last.then(value => order.push(value))]);
-    expect(order).toEqual(['next', 'last']);
+    await Promise.all([first, last]);
+    expect(order).toEqual(['waiting', 'next', 'last']);
     expect(expiredWrite).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   } finally {
