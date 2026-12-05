@@ -798,8 +798,9 @@ describe('随机先手与再来一局的边界', () => {
     fixture = await setup();
     const { host, db, clock } = fixture;
     await enter(host, A, '阿岚');
-    const opened = await host.openTable(A, { game: 'werewolf', clientVersion: '0.59.0' });
-    const before = await host.tablePublic(A);
+    const { tableId, receipt } = await host.openTable(A, { game: 'werewolf', clientVersion: '0.59.0' });
+    const before = await host.tablePublic(tableId);
+    expect(before).toMatchObject({ revision: receipt.revision, openDeadline: expect.any(Number) });
     clock.now += 1000;
 
     let markLocked!: () => void;
@@ -824,10 +825,12 @@ describe('随机先手与再来一局的边界', () => {
       await writer;
     }
 
-    expect(await host.tablePublic(A)).toMatchObject({ revision: opened.receipt.revision });
+    const persisted = db.prepare('SELECT revision FROM tables WHERE id = ?');
+    expect(await persisted.get(tableId)).toEqual({ revision: receipt.revision });
     await expect(host.refreshClientVersion(A, '0.60.0')).resolves.toBe(true);
     await expect(host.refreshClientVersion(A, '0.60.0')).resolves.toBe(false);
-    expect(await host.tablePublic(A)).toMatchObject({ revision: opened.receipt.revision + 1, openDeadline: before?.openDeadline });
+    expect(await persisted.get(tableId)).toEqual({ revision: receipt.revision + 1 });
+    expect(await host.tablePublic(tableId)).toMatchObject({ openDeadline: before?.openDeadline });
   });
 
   it('狼人杀 12 人桌按实际人数在第 12 人入座时提醒', async () => {
