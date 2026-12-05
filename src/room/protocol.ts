@@ -4,6 +4,8 @@ import { tableSeatCapacity, type TableEngine, type TableGame, type TablePrivateS
 import type { TableRecruitment } from './table-discovery-protocol.ts';
 import type { FourColour } from './games/four-colour-rules.ts';
 
+export const COO_SELF_TABLE_CAPABILITY = 'coo-self-table-v1';
+
 export function isRoomId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 }
@@ -112,12 +114,16 @@ export interface JoinRequest {
   visit?: boolean;
   /** 只续发这个已有席位的令牌。席位已经变化时拒绝，避免恢复请求顺手创建席位。 */
   resumeSeatId?: string;
+  /** 首次入大厅时允许等待网关分配入座名额。 */
+  waitForJoin?: boolean;
 }
 
 export interface JoinResponse {
   room: string;
   seat: Seat;
   token: string;
+  /** 新入座事件的房间序号，续签原席位时没有入座事件。 */
+  joinSeq?: number;
   /** 旧单厅服务器的家长令牌；新网关恒为空串。 */
   ownerToken: string;
   maxSeats: number;
@@ -288,6 +294,16 @@ export interface ActionResponse {
   text?: string;
   /** 退桌：这次离开是不是把整张桌子收掉了（开桌的人退桌 = 收桌）。 */
   closed?: boolean;
+}
+
+/** 本人当前的牌桌状态与所在房间的事件游标。 */
+export interface SelfTableState {
+  ok: true;
+  seq: number;
+  seat: Seat;
+  table: TableSummary | null;
+  tablePrivate: TablePrivateSummary | null;
+  mailUnread?: number;
 }
 
 export interface RoomSnapshot {

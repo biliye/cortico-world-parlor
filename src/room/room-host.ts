@@ -37,7 +37,7 @@ import {
 } from './ledger.ts';
 import { TableHost, type StartReceipt, type TableLeaveResult, type TableLockInfo, type TableOpenResult, type TableReceipt, type TableRematchResult } from './table-host.ts';
 import type { TableLogQuery, TablePrivateSummary, TableSummary } from './table-engine.ts';
-import type { DeliveryReceipt, RoomEvent, RoomSnapshot, Seat, SeatKind, WakeTier } from './protocol.ts';
+import type { DeliveryReceipt, RoomEvent, RoomSnapshot, Seat, SeatKind, SelfTableState, WakeTier } from './protocol.ts';
 import { SlidingRateLimit } from './rate-limit.ts';
 
 export { HostError, type HostErrorCode } from './host-error.ts';
@@ -269,10 +269,8 @@ export class RoomHost {
     }
     const name = cleanName(input.name ?? '');
     const token = input.token ?? this.makeToken();
-    const visibleFromSeq = await this.events.latest(this.roomId);
-    const now = this.now();
-
-    return withTransaction(this.db, async () => {
+    return withRoomWrites(this.db, [this.roomId], () => withTransaction(this.db, async () => {
+      const now = this.now();
       let seat: SeatRow;
       try {
         seat = await joinSeat(this.db, {
@@ -280,7 +278,6 @@ export class RoomHost {
           cooId,
           name,
           token,
-          visibleFromSeq,
           ...(input.kind ? { kind: input.kind } : {}),
           ...(input.tier ? { tier: input.tier } : {}),
           now,
@@ -297,7 +294,7 @@ export class RoomHost {
         data: { seatId: seat.id, name: seat.name },
       });
       return { seat, token, event };
-    });
+    }));
   }
 
   /**
@@ -634,6 +631,20 @@ export class RoomHost {
       tablePrivate: await this.tableHost.private(seat.id),
       ledger: await this.ledger.summaryFor(cooId),
       ledgerRoom: await this.ledger.publicInRoom(this.roomId, 5),
+    };
+  }
+
+  /** 从已鉴权的席位读取启动和专注状态所需的字段。 */
+  async selfTableState(seat: SeatRow, options: { version: string; includeMail: boolean }): Promise<SelfTableState> {
+    // 游标先于投影读取，后续提交的房间事件仍可触发刷新。
+    const seq = await this.latest();
+    const view = await this.tableHost.selfView(seat, options.version);
+    return {
+      ok: true,
+      seq,
+      seat: await seatOfRow(this.db, seat),
+      ...view,
+      ...(options.includeMail ? { mailUnread: await this.mailUnreadAll(seat.cooId) } : {}),
     };
   }
 

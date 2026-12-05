@@ -10,9 +10,10 @@ import type { Announcement, Feedback } from './support-protocol.ts';
 import type { ActivityAnswers, ActivityHall, ActivitySurveyResponse, ActivitySurveySession } from './activity-survey-protocol.ts';
 import type { TableEntryInput, TableEntryResponse } from './table-discovery-protocol.ts';
 import type { GameQuery } from './game-api.ts';
+import { COO_SELF_TABLE_CAPABILITY } from './protocol.ts';
 import type {
   ActionRequest, ActionResponse, HallView, InboxView, InviteResponse, JoinRequest, JoinResponse, MeView,
-  NewsItemView, NewsSummaryView, RoomEvent, RoomSnapshot, RoomSummary, SwitchResponse,
+  NewsItemView, NewsSummaryView, RoomEvent, RoomSnapshot, RoomSummary, SelfTableState, SwitchResponse,
 } from './protocol.ts';
 
 export interface ReplayResponse {
@@ -195,6 +196,7 @@ export class ParlorClient {
   private ticket?: IdentityTicket;
   private refreshing?: Promise<IdentityTicket>;
   storySupported = false;
+  selfTableSupported = false;
 
   /** 只向目标服务器探测能力；需要新通行证时才联系权威。返回是否为多客厅网关。 */
   async initializeIdentity(authority: string, invite: string, name: string): Promise<boolean> {
@@ -202,6 +204,7 @@ export class ParlorClient {
     if (!response.ok) throw new ParlorHttpError(response.status, '读取服务器能力失败');
     const health = await response.json() as { protocol?: number; capabilities?: string[]; globalIdentity?: { authority: string; audience: string } };
     this.storySupported = Array.isArray(health.capabilities) && health.capabilities.includes('storyteller-v1');
+    this.selfTableSupported = Array.isArray(health.capabilities) && health.capabilities.includes(COO_SELF_TABLE_CAPABILITY);
     if (!health.globalIdentity) {
       if (this.identity?.authority || identityOrigin(this.baseUrl) !== identityOrigin(authority)) {
         throw new Error('目标服务器尚未支持全局身份；请先升级服务器');
@@ -239,12 +242,14 @@ export class ParlorClient {
     this.identity = identity;
   }
 
-  async join(invite: string, request: JoinRequest, roomId?: string): Promise<JoinResponse> {
+  async join(invite: string, request: JoinRequest, roomId?: string, signal?: AbortSignal): Promise<JoinResponse> {
+    const headers = await this.headers({ 'content-type': 'application/json', 'x-parlor-invite': invite });
+    const timeout = AbortSignal.timeout(request.waitForJoin === true ? 80_000 : 15_000);
     const response = await fetchParlor(this.path('join', roomId), {
       method: 'POST',
-      headers: await this.headers({ 'content-type': 'application/json', 'x-parlor-invite': invite }),
+      headers,
       body: JSON.stringify(request),
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     return this.parse<JoinResponse>(response);
   }
@@ -257,6 +262,24 @@ export class ParlorClient {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     return this.parse<RoomSnapshot>(response);
+  }
+
+  async selfTable(token: string, roomId: string, signal?: AbortSignal, includeMail = false): Promise<SelfTableState | undefined> {
+    const query = new URLSearchParams({ view: 'self' });
+    if (includeMail) query.set('includeMail', '1');
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await fetchParlor(`${this.path('table', roomId)}?${query}`, {
+      headers: await this.headers({ authorization: `Bearer ${token}` }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (response.status === 404) {
+      void response.body?.cancel().catch(() => {});
+      return undefined;
+    }
+    const state = await this.parse<SelfTableState>(response);
+    // 滚动更新期间，这次请求可能落到仍返回整厅桌列表的旧网关。
+    if (!Number.isSafeInteger(state.seq) || state.seq < 0 || typeof state.seat?.id !== 'string') return undefined;
+    return state;
   }
 
   /**
