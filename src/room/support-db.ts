@@ -201,6 +201,7 @@ export const newsText = (value: unknown, max: number, label: string): string => 
 export const supportText = (value: unknown): string => {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text || text.length > 2000) throw new HostError('invalid', '正文要有 1 到 2000 个字');
+  if (text.includes('\0')) throw new HostError('invalid', '正文不能包含空字符');
   return text;
 };
 export class SupportDb {

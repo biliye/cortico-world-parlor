@@ -41,6 +41,8 @@ SSE 订阅（`/v1/stream` 与 `/v1/rooms/:room/stream`）要求通过 `Authoriza
 
 ### 流量排查
 
+若旧版 Caddy 反代显式配置了 `flush_interval -1`，可先在隔离环境去掉该行。Caddy 2.6.2 会自动即时转发 `text/event-stream`，显式设置 `-1` 会让客户端断开后上游请求继续存在。后续 Caddy 版本恢复了断线取消上游请求的行为。用实际部署版本和协议验证消息及时到达、关闭页面后网关及时释放连接，以及连续刷新后可重连。[Caddy 2.6.2 源码](https://github.com/caddyserver/caddy/blob/v2.6.2/modules/caddyhttp/reverseproxy/reverseproxy.go#L736-L743) [Caddy 撤回记录](https://github.com/caddyserver/caddy/issues/6666)
+
 使用 Caddy 反代时，可把下列 `log` 配置放进茶室站点块。先确认服务用户可写日志目录，再执行 `caddy validate --config /etc/caddy/Caddyfile`，验证通过后重新加载配置。
 
 ```caddyfile

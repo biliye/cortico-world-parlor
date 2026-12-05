@@ -107,7 +107,7 @@ describe('并发正确性', () => {
     }
   });
 
-  it('并发送礼：十笔各成一条，持有量按条目算就是十份', async () => {
+  it('礼物和承诺共用限额，并发送礼只花掉剩余名额', async () => {
     await seedCoo('coo-giver');
     await seedCoo('coo-taker');
     await seedRoom('room-gift', 8, 'coo-giver');
@@ -115,15 +115,20 @@ describe('并发正确性', () => {
     await host.join('coo-giver', { name: '送礼的' });
     await host.join('coo-taker', { name: '收礼的' });
 
-    // 没有余额也没有底池：并发送礼只看每小时 10 条的社交限额，这十笔都在限额内。
+    await host.promise('coo-giver', '收礼的', '下次我请客');
     const results = await Promise.allSettled(
-      Array.from({ length: 10 }, () => host.gift('coo-giver', '收礼的', 'longjing')),
+      Array.from({ length: 20 }, () => host.gift('coo-giver', '收礼的', 'longjing')),
     );
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(10);
+    const budgetError = { code: 'invalid', message: expect.stringContaining('一小时内最多 10 条') };
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(9);
+    for (const result of results) {
+      if (result.status === 'rejected') expect(result.reason).toMatchObject(budgetError);
+    }
+    await expect(host.promise('coo-giver', '收礼的', '下一次也我请')).rejects.toMatchObject(budgetError);
 
     const ledger = new LedgerDb(db);
     expect(await ledger.count()).toBe(10);
-    expect(await ledger.heldCount('coo-taker', 'longjing')).toBe(10);
+    expect(await ledger.heldCount('coo-taker', 'longjing')).toBe(9);
     expect(await ledger.heldCount('coo-giver', 'longjing')).toBe(0);
   });
 

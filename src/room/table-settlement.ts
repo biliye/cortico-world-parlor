@@ -5,6 +5,7 @@ import type { LedgerDb } from './ledger-db.ts';
 import type { MailDb } from './mail-db.ts';
 import type { RoomEvent } from './protocol.ts';
 import type { SeatRow } from './room-seat-db.ts';
+import { lockRoomRow } from './storage/locks.ts';
 import type { TableEngine, TableEvent, TableSeatResult } from './table-engine.ts';
 import { tableActivityPlayers, type TableActivityActions } from './table-activity.ts';
 import { ratedSeatResults, writeSeatResults } from './table-results.ts';
@@ -173,6 +174,7 @@ export async function abortTable(
 ): Promise<void> {
   const now = deps.now();
   await withTransaction(deps.db, async () => {
+    await lockRoomRow(deps.db, deps.roomId);
     if (table.engine.status !== 'open') await recordTableRefund(deps, table, reason, now);
     if (table.engine.offlineReminder) await deps.mail.readAllTableReminders(deps.roomId, table.id, now);
     await deps.markTableSeatsLeft(table.id, now);

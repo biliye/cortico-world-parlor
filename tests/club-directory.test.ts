@@ -29,7 +29,7 @@ describe('会馆目录只暴露获准的客厅与牌桌元信息', () => {
     expect(anonymous.rooms.some((room: any) => room.id === privateRoom.room.id)).toBe(false);
     expect(anonymous.rooms.find((room: any) => room.id === publicRoom.room.id)).toMatchObject({ mine: false });
     expect(JSON.stringify(anonymous)).not.toMatch(/tablePrivate|handCards|cooSecret|ownerKey/);
-    await request('/v1/player/join', { name: '大厅访客', room: 'hall' }, { 'x-parlor-invite': 'inv' });
+    const hallVisitor = await request('/v1/player/join', { name: '大厅访客', room: 'hall' }, { 'x-parlor-invite': 'inv' });
     const hall = await request('/v1/hall', undefined, auth);
     const leanHall = await request('/v1/hall?includeRooms=0', undefined, auth);
     expect(leanHall).not.toHaveProperty('rooms');
@@ -38,6 +38,17 @@ describe('会馆目录只暴露获准的客厅与牌桌元信息', () => {
     expect(seats).toContainEqual(expect.objectContaining({ name: '大厅访客' }));
     const leanHallWithoutRoster = await request('/v1/hall?includeRooms=0&includeSeats=0', undefined, auth);
     expect(leanHallWithoutRoster).toEqual({ ...leanHall, hall: hallWithoutRoster });
+    const withPresence = '/v1/hall?includeRooms=0&includeSeats=0&includeOnline=1';
+    expect(await request(withPresence, undefined, auth)).toEqual(leanHallWithoutRoster);
+    const hallAuth = { authorization: 'Bearer ' + hallVisitor.token };
+    const disconnect = new AbortController();
+    try {
+      const stream = await fetch(server.url + '/v1/rooms/hall/stream', { headers: hallAuth, signal: disconnect.signal });
+      expect(stream.ok).toBe(true);
+      expect((await request(withPresence, undefined, hallAuth)).hall).toEqual({ ...hallWithoutRoster, online: [hallVisitor.seat.id] });
+    } finally {
+      disconnect.abort();
+    }
     expect(hall.rooms).toContainEqual(expect.objectContaining({ id: privateRoom.room.id, seats: 0, tableCount: 0, games: [] }));
     expect(hall.rooms.find((room: any) => room.id === 'lobby')).not.toHaveProperty('mine');
     const snapshot = await request('/v1/rooms/lobby/room', undefined, auth);

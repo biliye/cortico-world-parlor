@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pgServerStorage } from './helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clientIp, clientIpRateKey } from '../src/room/http.ts';
@@ -116,6 +117,34 @@ describe('WorldServer 聊天网关', () => {
     expect(await rejected.json()).toEqual({ error: '请求体太大' });
   });
 
+  it('客户端取消正在上传的请求时不记为网关故障', async () => {
+    const app = await start();
+    let received!: () => void;
+    let closed!: () => void;
+    const bodyStarted = new Promise<void>(resolve => { received = resolve; });
+    const bodyClosed = new Promise<void>(resolve => { closed = resolve; });
+    app['server']!.once('request', (req: IncomingMessage) => {
+      req.once('data', received);
+      req.once('close', closed);
+    });
+    const log = vi.spyOn(console, 'error');
+    const client = request(`${app.url}/v1/join`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+    });
+    client.on('error', () => {});
+    try {
+      client.write('{');
+      await bodyStarted;
+      client.destroy();
+      await bodyClosed;
+      expect((await fetch(`${app.url}/healthz`)).status).toBe(200);
+      expect(log.mock.calls.map(([message]) => message)).not.toContain('parlor: 请求失败');
+    } finally {
+      client.destroy();
+      log.mockRestore();
+    }
+  });
+
   it('按身份限制创建客厅，窗口结束后恢复额度', async () => {
     let now = Date.now();
     const app = await start({ now: () => now });
@@ -139,7 +168,7 @@ describe('WorldServer 聊天网关', () => {
     const prepare = db.prepare.bind(db);
     const spy = vi.spyOn(db, 'prepare').mockImplementation(sql => {
       const statement = prepare(sql);
-      if (sql.includes('WITH recent AS')) {
+      if (sql.includes('UNION SELECT peer FROM dm_conversations WHERE coo_id = ?')) {
         const all = statement.all.bind(statement);
         statement.all = async (...params) => {
           started();
@@ -237,10 +266,12 @@ describe('WorldServer 聊天网关', () => {
     }, { authorization: `Bearer ${aToken}` });
     expect(whispered.status).toBe(200);
 
-    const bHistory = await get(app.url, `/v1/rooms/${roomId}/history`, bToken);
-    expect((bHistory.body.events as { text: string }[]).map((event) => event.text)).toContain('只给你');
-    const cHistory = await get(app.url, `/v1/rooms/${roomId}/history`, cToken);
-    expect((cHistory.body.events as { text: string }[]).map((event) => event.text)).not.toContain('只给你');
+    const received = await get(app.url, `/v1/dm?peer=${A}`, bToken);
+    expect(received.status).toBe(200);
+    expect(received.body.messages).toContainEqual(expect.objectContaining({ text: '只给你' }));
+    const thirdParty = await get(app.url, `/v1/dm?peer=${A}`, cToken);
+    expect(thirdParty.status).toBe(200);
+    expect(thirdParty.body.messages).toEqual([]);
 
     const bMail = await get(app.url, `/v1/rooms/${roomId}/mail`, bToken);
     expect((bMail.body.items as { text: string }[]).map((item) => item.text)).toEqual(['只给你']);

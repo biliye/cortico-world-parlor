@@ -23,11 +23,15 @@ export interface SseClient {
   /** 谁先关的：服务端主动收（席位没了/写失败）时写原因，客户端断则留空。 */
   closeReason?: string;
   closed: boolean;
-  blockedAt?: number;
+  backpressureTimer?: ReturnType<typeof setTimeout>;
   res: ServerResponse;
 }
 
 const SSE_TRAFFIC_INTERVAL_MS = 60_000;
+const SSE_WRITE_STALL_MS = 30_000;
+const SSE_EVENT_PAGE_SIZE = 200;
+
+type WriteResult = 'ready' | 'blocked' | 'closed';
 
 function sseSourceCounts() {
   return { web: 0, coo: 0, other: 0 };
@@ -155,7 +159,7 @@ export class SseHub {
     await host.refreshClientVersion(seat.cooId, clientVersion);
     // PG 查询会让出事件循环。发出 200 之前先完成在线登记，否则客户端已
     // 看到 SSE 建连成功时，离线清理仍可能把它当成没有连接的旧席位释放。
-    const initial = await host.eventsSince(seat.cooId, since, 200);
+    const initial = await host.eventsSince(seat.cooId, since, SSE_EVENT_PAGE_SIZE);
     const now = this.now();
     await touchSeatSeen(this.db, roomId, seat.id, now);
     if (req.destroyed || res.destroyed) return;
@@ -187,13 +191,12 @@ export class SseHub {
     this.traffic.opened += 1;
     // 掉线排查用：一行开、一行关（谁断的、持续多久）。不带令牌。
     console.log(`parlor: SSE 打开 ${roomId}/${seat.id}（这一厅 ${clients.size} 条） source=${client.source}`);
-    req.on('close', () => {
+    res.once('close', () => {
       clients?.delete(client);
-      if (clients?.size === 0) this.rooms.delete(roomId);
+      if (clients?.size === 0 && this.rooms.get(roomId) === clients) this.rooms.delete(roomId);
+      client.closed = true;
       // 断连回调是同步的：写不进去（席位已释放/库关了）就算了，别抛未处理的拒绝。
       void touchSeatSeen(this.db, roomId, seat.id, this.now()).catch(() => { /* 席位已释放/库关了 */ });
-      if (client.closed) return;
-      client.closed = true;
       this.traffic.closed += 1;
       const ms = Math.max(0, this.now() - client.openedAt);
       console.log(`parlor: SSE 关闭 ${roomId}/${client.seatId} 持续 ${Math.round(ms / 1000)} 秒（${client.closeReason ?? '客户端断开'}） source=${client.source}`);
@@ -205,12 +208,14 @@ export class SseHub {
       'x-accel-buffering': 'no',
     });
     res.flushHeaders?.();
-    this.writeFrame(client, 'retry: 3000\n\n');
-    for (const event of initial) if (!this.writeEvent(roomId, client, event, true)) break;
+    if (this.writeFrame(client, 'retry: 3000\n\n') !== 'ready') return;
+    for (const event of initial) if (!this.writeEvent(client, event, true)) break;
   }
 
-  private writeFrame(client: SseClient, frame: string, replay = false, turn = false): boolean {
-    const ready = client.res.write(frame);
+  private writeFrame(client: SseClient, frame: string, replay = false, turn = false): WriteResult {
+    const { res } = client;
+    if (client.closed || res.destroyed || res.writableEnded) return 'closed';
+    const ready = res.write(frame);
     const bytes = Buffer.byteLength(frame);
     this.traffic.bytes += bytes;
     this.traffic.bytesBySource[client.source] += bytes;
@@ -219,10 +224,31 @@ export class SseHub {
       this.traffic.turnBytes += bytes;
       this.traffic.turnBytesBySource[client.source] += bytes;
     }
-    return ready;
+    if (ready) return 'ready';
+
+    // write(false) 已接收这一帧。暂停后续写入，drain 后用游标继续读数据库。
+    // 独立的超时不必等推送循环从数据库返回，重连时由客户端带回已收到的游标。
+    const clearBackpressure = (): void => {
+      clearTimeout(client.backpressureTimer);
+      client.backpressureTimer = undefined;
+      res.off('drain', onDrain);
+      res.off('close', clearBackpressure);
+    };
+    const onDrain = (): void => {
+      clearBackpressure();
+      this.markDirty(client.host.roomId);
+    };
+    client.backpressureTimer = setTimeout(() => {
+      client.closeReason = '客户端接收过慢';
+      res.destroy();
+    }, SSE_WRITE_STALL_MS);
+    client.backpressureTimer.unref();
+    res.once('drain', onDrain);
+    res.once('close', clearBackpressure);
+    return 'blocked';
   }
 
-  private writeEvent(room: string, client: SseClient, event: RoomEvent, replay = false): boolean {
+  private writeEvent(client: SseClient, event: RoomEvent, replay = false): boolean {
     const turn = event.type === 'parlor.table.turn';
     let payload: RoomEvent | Pick<RoomEvent, 'seq' | 'type'> = event;
     if (turn && client.compactTableEvents) {
@@ -241,13 +267,9 @@ export class SseHub {
         }
       }
     }
-    const ready = this.writeFrame(client, `data: ${JSON.stringify(payload)}\n\n`, replay, turn);
-    client.since = event.seq; // write(false) has accepted this event into the bounded buffer
-    if (!ready) {
-      client.blockedAt = this.now();
-      client.res.once('drain', () => { client.blockedAt = undefined; this.markDirty(room); });
-    }
-    return ready;
+    const result = this.writeFrame(client, `data: ${JSON.stringify(payload)}\n\n`, replay, turn);
+    if (result !== 'closed') client.since = event.seq;
+    return result === 'ready';
   }
 
   async pump(): Promise<void> {
@@ -282,13 +304,11 @@ export class SseHub {
         if (!clients) continue;
         const seats = new Map((await activeSeats(this.db, roomId)).map(row => [row.cooId, row]));
         const eventsDb = new EventDb(this.db);
+        const latest = await eventsDb.latest(roomId);
         const shared = new Map<string, RoomEvent[]>();
         for (const client of [...clients]) {
           try {
-            if (client.res.writableLength > 1_048_576 || (client.blockedAt !== undefined && now - client.blockedAt > 30_000)) {
-              clients.delete(client); client.closeReason = '客户端接收过慢'; client.res.destroy(); continue;
-            }
-            if (client.blockedAt !== undefined) continue;
+            if (client.closed || client.backpressureTimer !== undefined) continue;
             const seat = seats.get(client.cooId);
             if (!seat || seat.id !== client.seatId || seat.tokenHash !== client.tokenHash
               || (client.webSeat && !await this.webPlayers.seatSession(client.tokenHash))) {
@@ -297,16 +317,22 @@ export class SseHub {
               client.res.end();
               continue;
             }
-            const key = JSON.stringify([client.cooId, client.since]);
-            const events = shared.get(key) ?? await eventsDb.history(roomId, {
-              cooId: client.cooId, since: client.since, limit: 200,
-              interval: { visibleFromSeq: seat.visibleFromSeq, visibleUntilSeq: seat.visibleToSeq },
-            });
-            shared.set(key, events);
-            for (const event of events) {
-              if (!this.writeEvent(roomId, client, event)) break;
+            let delivered = false;
+            if (client.since < latest) {
+              const key = JSON.stringify([client.cooId, client.since]);
+              const events = shared.get(key) ?? await eventsDb.history(roomId, {
+                cooId: client.cooId, since: client.since, limit: SSE_EVENT_PAGE_SIZE,
+                interval: { visibleFromSeq: seat.visibleFromSeq, visibleUntilSeq: seat.visibleToSeq },
+              });
+              shared.set(key, events);
+              delivered = events.length > 0;
+              const completed = events.every(event => this.writeEvent(client, event));
+              if (completed && events.length < SSE_EVENT_PAGE_SIZE) {
+                // 短页覆盖查询前的房间水位，可跳过不可见事件。客户端的重连游标仍来自实际收到的帧。
+                client.since = Math.max(client.since, latest);
+              }
             }
-            if (events.length === 0 && now - client.lastPing >= 15_000) {
+            if (!delivered && now - client.lastPing >= 15_000) {
               this.writeFrame(client, ': ping\n\n');
               client.lastPing = now;
             }
@@ -316,7 +342,7 @@ export class SseHub {
             try { client.res.end(); } catch { /* 已断开 */ }
           }
         }
-        if (clients.size === 0) this.rooms.delete(roomId);
+        if (clients.size === 0 && this.rooms.get(roomId) === clients) this.rooms.delete(roomId);
       }
     } finally {
       this.pumping = false;

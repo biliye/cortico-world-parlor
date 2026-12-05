@@ -490,6 +490,7 @@ export class RoomHost {
 
   async say(cooId: string, text: string): Promise<SayResult> {
     const seat = await this.requireSeat(cooId);
+    if (seat.kind === 'observer') throw new HostError('forbidden', '观看者不能公开发言');
     if (this.roomId === DIVINATION_ROOM && isDivinationRoom(await this.requireRoom())) {
       throw new HostError('conflict', '问卦阁已关闭公开发言，请到大厅或其他客厅聊天');
     }
@@ -846,9 +847,9 @@ export class RoomHost {
     if (!picked.item) throw new HostError('invalid', picked.error ?? '这份礼物不在茶单里');
     const gift = picked.item;
     const note = text === undefined || text === null || String(text).trim() === '' ? '' : cleanSocial(text);
-    await this.checkSocialBudget(cooId);
     return withTransaction(this.db, async () => {
       await lockCooRows(this.db, [cooId, target.cooId]);
+      await this.checkSocialBudget(cooId);
       const entry = await this.ledger.record({
         kind: 'gift',
         room: this.roomId,
@@ -922,10 +923,10 @@ export class RoomHost {
     const target = await this.requireTarget(seat, to);
     const body = cleanSocial(text);
     const dueAt = dueOf(due, this.now());
-    await this.checkSocialBudget(cooId);
-    // 「数未了结 → 写入」也要在同一个事务里，否则并发承诺可以绕过上限。
+    // 同一身份的额度和未了结数量都在锁内检查，和写入一起提交。
     return withTransaction(this.db, async () => {
       await lockCooRows(this.db, [cooId, target.cooId]);
+      await this.checkSocialBudget(cooId);
       const open = await this.ledger.countOpenPromises(cooId);
       if (open >= MAX_OPEN_PROMISES) {
         throw new HostError('invalid', `你已经有 ${MAX_OPEN_PROMISES} 条没了结的承诺，先了结几条`);
@@ -1146,11 +1147,10 @@ export class RoomHost {
   }
 
   private async mentionsIn(text: string, from: SeatRow): Promise<string[]> {
+    if (!text.includes('@')) return [];
     const seats = await this.seats();
-    const withHandles = [];
-    for (const seat of seats) {
-      withHandles.push({ ...seat, handle: await registeredHandle(this.db, seat.cooId) });
-    }
+    const handles = await registeredHandles(this.db, seats.map(seat => seat.cooId));
+    const withHandles = seats.map(seat => ({ id: seat.id, name: seat.name, handle: handles.get(seat.cooId) }));
     return mentionsInText(text, withHandles).filter((id) => id !== from.id);
   }
 
