@@ -3,7 +3,10 @@ import { HostError } from './host-error.ts';
 
 const MAX_PENDING_WRITES = 256;
 const MAX_WRITE_WAIT_MS = 8_000;
+const MAX_WAITING_HALL_JOINS = 256;
+const MAX_HALL_JOIN_WAIT_MS = 55_000;
 const ACCOUNT_CREATION = Symbol('account creation');
+const HALL_JOIN = Symbol('hall join');
 
 type WriteKey = string | symbol;
 type WaitingWrite = () => void;
@@ -20,7 +23,20 @@ export function withAccountCreation<T>(db: Db, write: () => Promise<T>): Promise
   return withQueuedWrite(db, [ACCOUNT_CREATION], '家长账户创建请求较多，请稍后重试', write);
 }
 
-async function withQueuedWrite<T>(db: Db, keys: readonly WriteKey[], busyMessage: string, write: () => Promise<T>): Promise<T> {
+/** 新入大厅的 Coo 可以在建账户和借连接之前等待一个入座名额。 */
+export function withHallJoin<T>(db: Db, signal: AbortSignal, join: () => Promise<T>): Promise<T> {
+  return withQueuedWrite(db, [HALL_JOIN], '大厅入座请求较多，请稍后重试', join, {
+    maxEntries: MAX_WAITING_HALL_JOINS + 1, waitMs: MAX_HALL_JOIN_WAIT_MS, signal,
+  });
+}
+
+async function withQueuedWrite<T>(
+  db: Db, keys: readonly WriteKey[], busyMessage: string, write: () => Promise<T>,
+  { maxEntries = MAX_PENDING_WRITES, waitMs = MAX_WRITE_WAIT_MS, signal }: {
+    maxEntries?: number; waitMs?: number; signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  signal?.throwIfAborted();
   if (db.kind !== 'postgres' || db.isTransaction || keys.length === 0) return write();
 
   let queue = queues.get(db);
@@ -30,12 +46,11 @@ async function withQueuedWrite<T>(db: Db, keys: readonly WriteKey[], busyMessage
   }
   const entries = [...new Set(keys)].map(key => ({ key, pending: queue.get(key) ?? [] }));
   const busy = () => new HostError('rate_limited', busyMessage);
-  if (entries.some(({ pending }) => pending.length >= MAX_PENDING_WRITES)) throw busy();
+  if (entries.some(({ pending }) => pending.length >= maxEntries)) throw busy();
 
-  let admit!: () => void;
-  const ready = new Promise<void>(resolve => { admit = resolve; });
+  let admit: (() => void) | undefined;
   const isFirst = (): boolean => entries.every(({ pending }) => pending[0] === notify);
-  const notify = (): void => { if (isFirst()) admit(); };
+  const notify = (): void => { if (isFirst()) admit?.(); };
   // 同步加入所有房间，只在各厅都轮到自己时借连接。
   for (const { key, pending } of entries) {
     pending.push(notify);
@@ -45,14 +60,20 @@ async function withQueuedWrite<T>(db: Db, keys: readonly WriteKey[], busyMessage
   try {
     if (!isFirst()) {
       const startedWaiting = performance.now();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<false>(resolve => {
-        timer = setTimeout(resolve, MAX_WRITE_WAIT_MS, false);
+      const admitted = await new Promise<boolean>(resolve => {
+        const finish = (ready: boolean): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', cancel);
+          resolve(ready);
+        };
+        const cancel = (): void => finish(false);
+        admit = () => finish(true);
+        const timer = setTimeout(cancel, waitMs);
         timer.unref?.();
+        signal?.addEventListener('abort', cancel, { once: true });
       });
-      const admitted = await Promise.race([ready.then(() => true), deadline]);
-      clearTimeout(timer);
-      if (!admitted || performance.now() - startedWaiting >= MAX_WRITE_WAIT_MS) throw busy();
+      signal?.throwIfAborted();
+      if (!admitted || performance.now() - startedWaiting >= waitMs) throw busy();
     }
     return await write();
   } finally {

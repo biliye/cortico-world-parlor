@@ -31,6 +31,7 @@ import { isBlockedPort } from './ports.ts';
 import { IdentityRegistry, enableGlobalIdentity, registeredHandle, registeredHandles } from './global-identity.ts';
 import { GLOBAL_HEADER, identityOrigin, identityRequest, type GlobalPerson } from './identity-protocol.ts';
 import { HostError, RoomHost } from './room-host.ts';
+import { withHallJoin } from './room-write-queue.ts';
 import { bearer, clientIpRateKey, headerValue, HttpError, json, readJson } from './http.ts';
 import { SlidingRateLimit } from './rate-limit.ts';
 import {
@@ -305,6 +306,7 @@ export class WorldServer {
   private peopleInFlight = 0;
   private roomSnapshotsInFlight = 0;
   private readonly roomSnapshotWaiters = new Set<(admitted: boolean) => void>();
+  private readonly hallJoinCoos = new Set<string>();
   private webEntryPreviews = 0;
   private readonly roomCreationRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: 10 * MINUTE_MS, limit: 5 });
   private readonly webLoginIpRates = new SlidingRateLimit(RATE_KEY_CAPACITY, { ms: MINUTE_MS, limit: 20 }, PUBLIC_RATE_OVERFLOW);
@@ -2155,7 +2157,8 @@ export class WorldServer {
       if (url.pathname === '/v1/join' && body.room !== undefined && body.room !== roomId) {
         throw new HttpError(400, '进入指定客厅请用 /v1/rooms/{room}/join');
       }
-      const name = body.kind === undefined || body.kind === 'pet' ? cooSeatName(body.name) : customSeatName(body.name);
+      const pet = body.kind === undefined || body.kind === 'pet';
+      const name = pet ? cooSeatName(body.name) : customSeatName(body.name);
       // 全局登记只证明身份，入场仍需目标服务器的邀请码；换厅使用已入场的席位令牌。
       if (this.identityAuthority || await this.identify(req) === null) this.checkInvite(req, body);
       const cooId = await this.cooAuth(req, name);
@@ -2168,31 +2171,50 @@ export class WorldServer {
         const relocation = await this.db.prepare('SELECT return_room_id FROM coo_sessions WHERE coo_id=?').get(cooId) as { return_room_id:string|null } | undefined;
         roomId = relocation?.return_room_id || roomId;
       }
-      await this.assertRoomEntry(roomId, cooId);
-      // 先建/取家长账户，再落座：账户表满时直接 503，**不留下一个没人认领的席位**
-      // （老顺序是先落座后建账户，失败一次就多一排僵尸席位，客户端退避重连还会继续加）。
-      // 建账户时席位还不存在，所以把「<席位名>的家长」直接算好传进去，默认名保持原样。
-      const account = await this.ensureAccount(req, cooId, name ? parentAccountName(name) : undefined);
-      const host = await this.host(roomId);
-      // 同一身份丢了令牌时续用原席位；身份认证与房间准入已在上面核过。
-      const joined = resumeSeatId !== undefined || await host.seatOf(cooId)
-        ? { ...await host.reissueSeatToken(cooId, undefined, resumeSeatId, bearer(req)), event: undefined }
-        : await host.join(cooId, {
-          name,
-          ...(typeof body.kind === 'string' ? { kind: body.kind as SeatKind } : {}),
-          ...(typeof body.tier === 'string' ? { tier: body.tier as WakeTier } : {}),
+      const join = async (signal?: AbortSignal): Promise<void> => {
+        await this.assertRoomEntry(roomId, cooId);
+        signal?.throwIfAborted();
+        // 先建/取家长账户，再落座：账户表满时直接 503，不留下一个没人认领的席位。
+        const account = await this.ensureAccount(req, cooId, name ? parentAccountName(name) : undefined);
+        const host = await this.host(roomId);
+        // 同一身份丢了令牌时续用原席位；身份认证与房间准入已在上面核过。
+        const joined = resumeSeatId !== undefined || await host.seatOf(cooId)
+          ? { ...await host.reissueSeatToken(cooId, undefined, resumeSeatId, bearer(req)), event: undefined }
+          : await host.join(cooId, {
+            name,
+            ...(typeof body.kind === 'string' ? { kind: body.kind as SeatKind } : {}),
+            ...(typeof body.tier === 'string' ? { tier: body.tier as WakeTier } : {}),
+          });
+        if (resumeSeatId === undefined) await this.db.prepare('UPDATE coo_sessions SET return_room_id=NULL WHERE coo_id=?').run(cooId);
+        this.pokeClock();
+        if (res.destroyed || req.socket.destroyed) return;
+        json(res, 200, {
+          room: roomId,
+          ownerToken: '',
+          seat: await seatOfRow(this.db, roomId, joined.seat),
+          token: joined.token,
+          ...(joined.event ? { joinSeq: joined.event.seq } : {}),
+          maxSeats: (await host.room()).capacity,
+          ...(account.created && account.ownerKey ? { ownerKey: account.ownerKey } : {}),
         });
-      if (resumeSeatId === undefined) await this.db.prepare('UPDATE coo_sessions SET return_room_id=NULL WHERE coo_id=?').run(cooId);
-      this.pokeClock();
-      json(res, 200, {
-        room: roomId,
-        ownerToken: '',
-        seat: await seatOfRow(this.db, roomId, joined.seat),
-        token: joined.token,
-        ...(joined.event ? { joinSeq: joined.event.seq } : {}),
-        maxSeats: (await host.room()).capacity,
-        ...(account.created && account.ownerKey ? { ownerKey: account.ownerKey } : {}),
-      });
+      };
+      const wait = pet && body.waitForJoin === true && roomId === this.hallId
+        && resumeSeatId === undefined && body.visit !== true && !(await activeSeatForCoo(this.db, cooId));
+      if (!wait) return join();
+      if (res.destroyed || req.socket.destroyed) return;
+      if (this.hallJoinCoos.has(cooId)) throw new HostError('rate_limited', '这个 Coo 已在等待进入大厅，请稍后重试');
+      const controller = new AbortController();
+      const abort = (): void => controller.abort();
+      this.hallJoinCoos.add(cooId);
+      res.once('close', abort);
+      try {
+        await withHallJoin(this.db, controller.signal, () => join(controller.signal));
+      } catch (error) {
+        if (!controller.signal.aborted || error !== controller.signal.reason) throw error;
+      } finally {
+        res.off('close', abort);
+        this.hallJoinCoos.delete(cooId);
+      }
       return;
     }
 

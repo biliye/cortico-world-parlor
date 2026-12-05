@@ -244,7 +244,7 @@ export class ParlorClient {
 
   async join(invite: string, request: JoinRequest, roomId?: string, signal?: AbortSignal): Promise<JoinResponse> {
     const headers = await this.headers({ 'content-type': 'application/json', 'x-parlor-invite': invite });
-    const timeout = AbortSignal.timeout(15_000);
+    const timeout = AbortSignal.timeout(request.waitForJoin === true ? 80_000 : 15_000);
     const response = await fetchParlor(this.path('join', roomId), {
       method: 'POST',
       headers,

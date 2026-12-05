@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
+import type { ParlorConfigSection } from '../src/config.ts';
 import { PARLOR } from '../src/definition.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import type { RoomSnapshot, Seat, SelfTableState, SwitchResponse } from '../src/room/protocol.ts';
@@ -15,6 +16,7 @@ type StreamArgs = Parameters<ParlorClient['stream']>;
 let streams: Array<{ args: StreamArgs; reject: (error: Error) => void }>;
 let scratch: string;
 let dataDir: string;
+let config: ParlorConfigSection;
 let world: ReturnType<typeof PARLOR.create>;
 let host: FakeHost;
 let secrets: Record<string, string>;
@@ -53,6 +55,7 @@ beforeEach(() => {
   secrets = { PARLOR_SEAT_TOKEN: 'old-token', PARLOR_INVITE_CODE: 'inv' };
   const ctx = fakeWorldContext(PARLOR, { scratchDir: scratch });
   dataDir = ctx.dataDir;
+  config = ctx.cfg;
   ctx.cfg.serverUrl = 'http://127.0.0.1:8790';
   ctx.cfg.room = 'lobby';
   ctx.cfg.seatName = oldSeat.name;
@@ -85,6 +88,40 @@ afterEach(async () => {
 });
 
 describe('启动首屏快照', () => {
+  it.each([
+    { room: 'hall', capable: true, saved: undefined, waitForJoin: true, attempts: 3 },
+    { room: 'hall', capable: false, saved: undefined, waitForJoin: undefined, attempts: 8 },
+    { room: 'lobby', capable: true, saved: 'hall', waitForJoin: undefined, attempts: 8 },
+  ])('配置为 $room、网关能力 $capable 时使用 $attempts 次入座预算', async ({
+    room, capable, saved, waitForJoin, attempts,
+  }) => {
+    config.room = room;
+    delete secrets.PARLOR_SEAT_TOKEN;
+    if (saved) secrets.PARLOR_CURRENT_ROOM = saved;
+    if (capable) supportSelfTable();
+    const busy = new ParlorHttpError(429, '入座请求较多，请稍后重试', 'rate_limited', '0');
+    const joinRoom = vi.spyOn(ParlorClient.prototype, 'join').mockRejectedValue(busy);
+
+    await expect(world.start(host)).rejects.toBe(busy);
+
+    expect(joinRoom).toHaveBeenCalledTimes(attempts);
+    expect(joinRoom.mock.calls.every(([, body, target, signal]) =>
+      body.waitForJoin === waitForJoin && target === (saved ?? room) && signal instanceof AbortSignal)).toBe(true);
+    expect(streams).toHaveLength(0);
+  });
+
+  it('HTTP 长候位为 80 秒，普通入座仍为 15 秒', async () => {
+    const client = new ParlorClient('http://127.0.0.1:8790');
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ ...moved, ownerToken: '', maxSeats: 30 }));
+
+    await client.join('inv', { name: oldSeat.name, waitForJoin: true }, 'hall', new AbortController().signal);
+    await client.join('inv', { name: oldSeat.name }, 'lobby');
+
+    expect(timeout.mock.calls).toEqual([[80_000], [15_000]]);
+  });
+
   it('新入座遇到网关队列 429，按 Retry-After 加抖动补发原请求', async () => {
     supportSelfTable();
     delete secrets.PARLOR_SEAT_TOKEN;
@@ -125,11 +162,13 @@ describe('启动首屏快照', () => {
   });
 
   it('停用取消入座重试，并将中止信号传给 HTTP 请求', async () => {
+    config.room = 'hall';
+    supportSelfTable();
     delete secrets.PARLOR_SEAT_TOKEN;
     const realFetch = globalThis.fetch;
     const signals: (AbortSignal | null | undefined)[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
-      if (new URL(String(input)).pathname !== '/v1/rooms/lobby/join') return realFetch(input, options);
+      if (new URL(String(input)).pathname !== '/v1/rooms/hall/join') return realFetch(input, options);
       signals.push(options?.signal);
       return Response.json({ code: 'rate_limited', error: '入座请求较多，请稍后重试' },
         { status: 429, headers: { 'Retry-After': '5' } });
@@ -282,7 +321,7 @@ describe('轻量桌况补读', () => {
     await world.start(host);
 
     expect(await call('parlor_table_start', {})).toContain('桌子开始了');
-    expect(read).toHaveBeenLastCalledWith('old-token', 'lobby', expect.any(AbortSignal), false);
+    expect(read).toHaveBeenLastCalledWith('old-token', 'lobby', expect.any(AbortSignal));
     expect(await call('parlor_ddz_action', { move: 'play', cards: ['3'] })).toContain('已出牌');
     expect(action).toHaveBeenLastCalledWith('old-token', expect.objectContaining({ table: 'my-table', revision: 8 }), 'lobby');
     expect(ParlorClient.prototype.snapshot).not.toHaveBeenCalled();
@@ -313,7 +352,7 @@ describe('轻量桌况补读', () => {
     finishRead({ ...tableState, seq: 12 });
 
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
-    expect(read.mock.calls.slice(1).every(([, , , includeMail]) => includeMail === false)).toBe(true);
+    expect(read.mock.calls.slice(1).every(([, , , includeMail]) => !includeMail)).toBe(true);
     expect(ParlorClient.prototype.snapshot).not.toHaveBeenCalled();
     expect((await world.envPromptVars())?.['parlor.focus']).not.toBe('专注牌桌');
   });

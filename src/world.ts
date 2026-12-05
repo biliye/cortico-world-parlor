@@ -628,25 +628,28 @@ export class ParlorWorld implements World {
     if (!invite) {
       throw new Error('客厅：扩展设置里的「邀请码」是空的，部署 .env 里也没有 PARLOR_INVITE_CODE。连房主的客厅要填对方的邀请码；自己开客厅就留空让 World 生成。');
     }
-    await this.joinRoom(client, { signal });
+    const waitForJoin = !stored && this.multiRoom && client.selfTableSupported
+      && defaultRoom === DEFAULT_ROOM_ID && this.currentRoom === DEFAULT_ROOM_ID;
+    await this.joinRoom(client, { signal, waitForJoin });
   }
 
   /** 用现有身份入座，返回旧网关的重连是否需要后台补读。 */
-  private async joinRoom(client: ParlorClient, { target, signal, deferSnapshot }: {
-    target?: string; signal?: AbortSignal; deferSnapshot?: boolean;
+  private async joinRoom(client: ParlorClient, { target, signal, deferSnapshot, waitForJoin }: {
+    target?: string; signal?: AbortSignal; deferSnapshot?: boolean; waitForJoin?: boolean;
   } = {}): Promise<boolean> {
     signal?.throwIfAborted();
     const request = { name: this.baseSeatName(), kind: 'pet' as const, tier: this.ctx.cfg.wakeTier };
-    // 只有网关入座队列在写入前拒绝的请求可以重试。候位最多等 8 秒，给集中启动留出多轮入座窗口。
+    // 只有网关入座队列在写入前拒绝的请求可以重试。大厅长候位一次已留足排队时间。
     const join = (body: JoinRequest, room?: string) => retryOnRateLimit(
-      () => client.join(this.inviteCode, body, room, signal), { signal, code: 'rate_limited', maxAttempts: 8 },
+      () => client.join(this.inviteCode, body, room, signal),
+      { signal, code: 'rate_limited', maxAttempts: body.waitForJoin ? 3 : 8 },
     );
     let joined: JoinResponse;
     let fallbackNotice: string | undefined;
     let recovered = false;
     try {
       if (target) joined = await join({ ...request, visit: true }, target);
-      else ({ joined, fallbackNotice } = await this.joinConfiguredRoom(join, request));
+      else ({ joined, fallbackNotice } = await this.joinConfiguredRoom(join, request, waitForJoin));
     } catch (error) {
       if (target || !this.multiRoom || !(error instanceof ParlorHttpError)) throw error;
       const missing = [403, 404].includes(error.status) && error.message === '目标客厅不存在';
@@ -723,10 +726,10 @@ export class ParlorWorld implements World {
   }
 
   private async joinConfiguredRoom(
-    join: (request: JoinRequest, room?: string) => Promise<JoinResponse>, request: JoinRequest,
+    join: (request: JoinRequest, room?: string) => Promise<JoinResponse>, request: JoinRequest, waitForJoin?: boolean,
   ): Promise<{ joined: JoinResponse; fallbackNotice?: string }> {
     try {
-      return { joined: await join(request, this.roomArg()) };
+      return { joined: await join(waitForJoin ? { ...request, waitForJoin: true } : request, this.roomArg()) };
     } catch (error) {
       if (!this.multiRoom || !(error instanceof ParlorHttpError)) throw error;
       const archived = [400, 403, 409].includes(error.status) && error.message.includes('已经归档');
