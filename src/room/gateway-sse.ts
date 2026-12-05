@@ -160,7 +160,7 @@ export class SseHub {
     await host.refreshClientVersion(seat.cooId, clientVersion);
     // PG 查询会让出事件循环。发出 200 之前先完成在线登记，否则客户端已
     // 看到 SSE 建连成功时，离线清理仍可能把它当成没有连接的旧席位释放。
-    const initial = await host.streamStart(seat.cooId, since, SSE_EVENT_PAGE_SIZE);
+    const initial = await host.streamStart(seat, since, SSE_EVENT_PAGE_SIZE);
     const rewound = initial.since < since;
     const now = this.now();
     await touchSeatSeen(this.db, roomId, seat.id, now);

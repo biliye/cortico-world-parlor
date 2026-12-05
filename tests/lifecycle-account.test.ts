@@ -197,6 +197,41 @@ describe('300 分钟闲置、48 小时归档与全局账户', () => {
     await archive(app.dbHandle,'r-life',now);
     await expect(withTransaction(app.dbHandle,()=>touchActivity(app.dbHandle,'r-life',B,now))).rejects.toMatchObject({code:'conflict'});
   });
+  it('并发入座只从取得房间锁之后的序号开始接收消息', async () => {
+    const joiner = await PgDb.open({ url: storage.databaseUrl!, applicationName: 'parlor-join-visibility' });
+    try {
+      const host = await RoomHost.create(joiner, 'r-life', { now: () => now });
+      let unlock!: () => void;
+      let locked!: () => void;
+      const hold = new Promise<void>(resolve => { unlock = resolve; });
+      const ready = new Promise<void>(resolve => { locked = resolve; });
+      const speaking = withTransaction(app.dbHandle, async () => {
+        await lockRoomRow(app.dbHandle, 'r-life');
+        locked();
+        await hold;
+        return (await room.say(A, '入座前的消息')).event;
+      });
+      await ready;
+      const entering = host.join(B, { name: '房主' });
+      try {
+        await vi.waitFor(async () => {
+          const waiting = await app.dbHandle.prepare(`SELECT 1 FROM pg_stat_activity
+            WHERE datname=current_database() AND application_name='parlor-join-visibility' AND wait_event_type='Lock'`).get();
+          expect(waiting).toBeTruthy();
+        }, { timeout: 3000, interval: 20 });
+        unlock();
+        const before = await speaking;
+        const admitted = await entering;
+        expect(admitted.seat.visibleFromSeq).toBe(before.seq);
+        expect((await host.history(B)).map(event => event.seq)).toEqual([admitted.event.seq]);
+      } finally {
+        unlock();
+        await Promise.allSettled([speaking, entering]);
+      }
+    } finally {
+      await joiner.close();
+    }
+  });
   it('旧客户端未声明位置恢复能力时不强制闲置迁厅，升级后才启用', async () => {
     await app.dbHandle.prepare('UPDATE room_seats SET location_capable=0 WHERE coo_id=?').run(A);
     now += 5 * HOUR;

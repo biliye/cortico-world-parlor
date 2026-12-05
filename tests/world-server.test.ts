@@ -5,6 +5,7 @@ import { request, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clientIp, clientIpRateKey } from '../src/room/http.ts';
+import { MailDb } from '../src/room/mail-db.ts';
 import { SlidingRateLimit } from '../src/room/rate-limit.ts';
 import { RoomHost } from '../src/room/room-host.ts';
 import { STREAM_SINCE_HEADER } from '../src/room/stream-protocol.ts';
@@ -96,11 +97,68 @@ describe('WorldServer 聊天网关', () => {
     const first = await post(app.url, '/v1/join', { name: '阿岚' }, cooHeaders(A));
     expect(first.status).toBe(200);
     const token = first.body.token as string;
+    const history = await get(app.url, '/v1/rooms/lobby/history?since=0', token);
+    expect(history.body.events).toContainEqual(expect.objectContaining({
+      type: 'parlor.joined', seq: first.body.joinSeq,
+    }));
     const repeated = await post(app.url, '/v1/join', { name: '阿岚', room: 'lobby' }, {
       ...cooHeaders(A), authorization: `Bearer ${token}`,
     });
     expect(repeated.body).toMatchObject({ seat: first.body.seat, token });
+    expect(repeated.body).not.toHaveProperty('joinSeq');
     expect((await get(app.url, '/v1/room', token)).status).toBe(200);
+  });
+
+  it('重新入座的 Coo 在新席回执读到原有未读', async () => {
+    const app = await start();
+    const path = '/v1/rooms/lobby';
+    const first = await post(app.url, `${path}/join`, { name: '阿岚' }, cooHeaders(A));
+    expect(first).toMatchObject({ status: 200, body: { mailUnread: 0 } });
+    const headers = { authorization: `Bearer ${first.body.token}` };
+    expect((await post(app.url, `${path}/leave`, {}, headers)).status).toBe(200);
+    const mail = new MailDb(app.dbHandle);
+    await mail.append({ room: 'lobby', to: A, kind: 'whisper', fromName: '小满', text: '有一封未读' });
+
+    const joined = await post(app.url, `${path}/join`, { name: '阿岚' }, cooHeaders(A));
+    expect(joined).toMatchObject({ status: 200, body: { mailUnread: 1, joinSeq: expect.any(Number) } });
+    expect(joined.body.seat).not.toEqual(first.body.seat);
+  });
+
+  it('只返回本人当前牌桌，仍可用默认桌面查询查看公开列表', async () => {
+    const app = await start();
+    const joined = await post(app.url, '/v1/rooms/lobby/join', { name: '阿岚' }, cooHeaders(A));
+    const bystander = await post(app.url, '/v1/rooms/lobby/join', { name: '小满' }, cooHeaders(B));
+    expect(joined.status).toBe(200);
+    expect(bystander.status).toBe(200);
+    const token = joined.body.token as string;
+    const path = '/v1/rooms/lobby/table';
+    const opened = await post(app.url, '/v1/rooms/lobby/action', {
+      type: 'table_open', game: 'gomoku', requestId: 'self-table-open',
+    }, { authorization: `Bearer ${token}` });
+    expect(opened.status).toBe(200);
+    const tableId = opened.body.tableId;
+
+    const health = await (await fetch(app.url + '/healthz')).json();
+    expect(health).toMatchObject({ capabilities: expect.arrayContaining(['coo-self-table-v1']) });
+    const own = await get(app.url, `${path}?view=self`, token);
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({
+      ok: true, seat: joined.body.seat, seq: expect.any(Number),
+      table: expect.objectContaining({ id: tableId, game: 'gomoku' }),
+      tablePrivate: expect.objectContaining({ seat: (joined.body.seat as { id: string }).id, tableId, text: expect.any(String) }),
+    });
+    expect(own.body.tablePrivate).toHaveProperty('revision', (own.body.table as { revision: number }).revision);
+    const history = await get(app.url, '/v1/rooms/lobby/history?limit=1', token);
+    expect(own.body.seq).toBe(history.body.latest);
+
+    const otherToken = bystander.body.token as string;
+    const other = await get(app.url, `${path}?view=self&includeMail=1`, otherToken);
+    expect(other).toEqual({ status: 200, body: {
+      ok: true, seat: bystander.body.seat, seq: own.body.seq, table: null, tablePrivate: null, mailUnread: 0,
+    } });
+    const old = await get(app.url, path, otherToken);
+    expect(old.body.tables).toEqual([expect.objectContaining({ id: tableId })]);
+    expect((await get(app.url, `${path}?view=self`, 'invalid-seat')).status).toBe(401);
   });
 
   it('接受 64 KiB 的 JSON 请求，超过上限时返回完整的错误响应', async () => {
@@ -233,6 +291,10 @@ describe('WorldServer 聊天网关', () => {
         expect(excess.headers.get('retry-after')).toBe('1');
         expect(await excess.json()).toEqual({ code: 'rate_limited', error: '客厅快照请求较多，请稍后重试' });
       }
+      const self = await get(app.url, '/v1/rooms/lobby/table?view=self&includeMail=1', token, AbortSignal.timeout(2000));
+      expect(self).toEqual({ status: 200, body: {
+        ok: true, seq: mover.body.joinSeq, seat: joined.body.seat, table: null, tablePrivate: null, mailUnread: 0,
+      } });
       const say = await fetch(`${app.url}/v1/rooms/lobby/action`, {
         method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ type: 'say', text: '快照读取时仍能聊天' }),
@@ -509,6 +571,42 @@ describe('WorldServer 聊天网关', () => {
         expect.objectContaining({ seq: Number(latest) + 1, text: '新消息一' }),
         expect.objectContaining({ seq: Number(latest) + 2, text: '新消息二' }),
       ]);
+    } finally {
+      controller.abort();
+    }
+  });
+
+  it('SSE 用当前席位补发，忽略同一 Coo 序号更高的旧席位', async () => {
+    const app = await start();
+    const room = '/v1/rooms/lobby';
+    const first = await post(app.url, `${room}/join`, { name: '阿岚' }, cooHeaders(A));
+    expect(first.status).toBe(200);
+    const firstHeaders = { authorization: `Bearer ${first.body.token}` };
+    expect((await post(app.url, `${room}/leave`, {}, firstHeaders)).status).toBe(200);
+    const joined = await post(app.url, `${room}/join`, { name: '阿岚' }, cooHeaders(A));
+    expect(joined.status).toBe(200);
+    const headers = { authorization: `Bearer ${joined.body.token}` };
+    // 模拟房间序号重置后仍保留的历史席位区间。
+    const oldStart = Number(joined.body.joinSeq) + 100;
+    const updated = await app.dbHandle.prepare(
+      'UPDATE room_seats SET visible_from_seq=?, visible_to_seq=? WHERE room_id=? AND id=? AND released_at IS NOT NULL',
+    ).run(oldStart, oldStart + 1, 'lobby', (first.body.seat as { id: string }).id);
+    expect(Number(updated.changes)).toBe(1);
+    expect((await post(app.url, `${room}/action`, { type: 'say', text: '新席的补发消息' }, headers)).status).toBe(200);
+
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2500)]);
+    try {
+      const response = await fetch(`${app.url}${room}/stream?since=${joined.body.joinSeq}`, { headers, signal });
+      expect(response.status).toBe(200);
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let frames = '';
+      while (!frames.includes('新席的补发消息')) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        frames += value;
+      }
+      expect(frames).toContain('新席的补发消息');
     } finally {
       controller.abort();
     }

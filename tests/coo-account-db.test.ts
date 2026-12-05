@@ -12,6 +12,7 @@ import {
 } from '../src/room/coo-account-db.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 import { pgTestEnabled } from './helpers/pg.ts';
+import { withAccountCreation, withRoomWrites } from '../src/room/room-write-queue.ts';
 
 const itSqlite = pgTestEnabled() ? it.skip : it;
 
@@ -276,6 +277,30 @@ describe('持久化、事务与上限', () => {
     expect(await limited.count()).toBe(2);
     expect(warning).toHaveBeenCalledTimes(1);
     expect(warning).toHaveBeenCalledWith(2, 2);
+  });
+
+  it.runIf(pgTestEnabled())('排队开户尚未借用事务连接，旧账户和客厅写入照常', async () => {
+    const first = await store.ensureAccount(COO);
+    const otherStore = new CooAccountDb(db);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const active = withAccountCreation(db, () => held);
+    const lookup = vi.spyOn(otherStore, 'byCooId');
+    const transaction = vi.spyOn(db, 'runInTransaction');
+    const pending = otherStore.ensureAccount(COO_B);
+    try {
+      await lookup.mock.results[0]?.value;
+      await expect(otherStore.ensureAccount(COO)).resolves.toMatchObject({ created: false, account: { id: first.account.id } });
+      await expect(withRoomWrites(db, ['hall'], async () => 'room write')).resolves.toBe('room write');
+      expect(transaction).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await active;
+      await pending;
+      lookup.mockRestore();
+      transaction.mockRestore();
+    }
+    expect((await pending).created).toBe(true);
   });
 
   it('非法 cooId / secret / kind 拒绝', async () => {

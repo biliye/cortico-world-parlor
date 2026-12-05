@@ -37,7 +37,7 @@ import {
 } from './ledger.ts';
 import { TableHost, type StartReceipt, type TableLeaveResult, type TableLockInfo, type TableOpenResult, type TableReceipt, type TableRematchResult } from './table-host.ts';
 import type { TableLogQuery, TablePrivateSummary, TableSummary } from './table-engine.ts';
-import type { DeliveryReceipt, RoomEvent, RoomSnapshot, Seat, SeatKind, WakeTier } from './protocol.ts';
+import type { DeliveryReceipt, RoomEvent, RoomSnapshot, Seat, SeatKind, SelfTableState, WakeTier } from './protocol.ts';
 import { SlidingRateLimit } from './rate-limit.ts';
 
 export { HostError, type HostErrorCode } from './host-error.ts';
@@ -269,10 +269,8 @@ export class RoomHost {
     }
     const name = cleanName(input.name ?? '');
     const token = input.token ?? this.makeToken();
-    const visibleFromSeq = await this.events.latest(this.roomId);
-    const now = this.now();
-
-    return withTransaction(this.db, async () => {
+    return withRoomWrites(this.db, [this.roomId], () => withTransaction(this.db, async () => {
+      const now = this.now();
       let seat: SeatRow;
       try {
         seat = await joinSeat(this.db, {
@@ -280,7 +278,6 @@ export class RoomHost {
           cooId,
           name,
           token,
-          visibleFromSeq,
           ...(input.kind ? { kind: input.kind } : {}),
           ...(input.tier ? { tier: input.tier } : {}),
           now,
@@ -297,7 +294,7 @@ export class RoomHost {
         data: { seatId: seat.id, name: seat.name },
       });
       return { seat, token, event };
-    });
+    }));
   }
 
   /**
@@ -637,6 +634,20 @@ export class RoomHost {
     };
   }
 
+  /** 从已鉴权的席位读取启动和专注状态所需的字段。 */
+  async selfTableState(seat: SeatRow, options: { version: string; includeMail: boolean }): Promise<SelfTableState> {
+    // 游标先于投影读取，后续提交的房间事件仍可触发刷新。
+    const seq = await this.latest();
+    const view = await this.tableHost.selfView(seat, options.version);
+    return {
+      ok: true,
+      seq,
+      seat: await seatOfRow(this.db, seat),
+      ...view,
+      ...(options.includeMail ? { mailUnread: await this.mailUnreadAll(seat.cooId) } : {}),
+    };
+  }
+
   /**
    * 牌桌增量：只给「当前桌」需要的那几块（桌列表、指定那张桌、我的私视图）。
    * 不含席位名单、事件、账本与信箱——那些只有整份快照才给。
@@ -669,11 +680,16 @@ export class RoomHost {
   }
 
   /** 以握手时的房间水位校正游标，随后补发该席位可见的事件。 */
-  async streamStart(cooId: string, since: number, limit: number): Promise<{ since: number; events: RoomEvent[] }> {
-    const interval = await this.latestInterval(cooId);
-    if (!interval) return { since, events: [] };
-    const effectiveSince = Math.min(since, interval.latest);
-    const events = await this.events.history(this.roomId, { cooId, interval, since: effectiveSince, limit });
+  async streamStart(seat: SeatRow, since: number, limit: number): Promise<{ since: number; events: RoomEvent[] }> {
+    const row = await this.db.prepare(
+      `SELECT s.visible_from_seq, s.visible_to_seq, r.seq AS latest
+       FROM room_seats s JOIN rooms r ON r.id = s.room_id
+       WHERE s.room_id = ? AND s.id = ? AND s.released_at IS NULL`,
+    ).get<{ visible_from_seq: number; visible_to_seq: number | null; latest: number }>(this.roomId, seat.id);
+    if (!row) throw new HostError('forbidden', '席位令牌无效或已经离开');
+    const effectiveSince = Math.min(since, row.latest);
+    const interval = { visibleFromSeq: row.visible_from_seq, visibleUntilSeq: row.visible_to_seq };
+    const events = await this.events.history(this.roomId, { cooId: seat.cooId, interval, since: effectiveSince, limit });
     return { since: effectiveSince, events };
   }
 
@@ -1157,13 +1173,12 @@ export class RoomHost {
     return mentionsInText(text, withHandles).filter((id) => id !== from.id);
   }
 
-  private async latestInterval(cooId: string): Promise<{ visibleFromSeq: number; visibleUntilSeq: number | null; latest: number } | null> {
+  private async latestInterval(cooId: string): Promise<{ visibleFromSeq: number; visibleUntilSeq: number | null } | null> {
     const row = await this.db.prepare(
-      `SELECT s.visible_from_seq, s.visible_to_seq, r.seq AS latest
-       FROM room_seats s JOIN rooms r ON r.id = s.room_id
-       WHERE s.room_id = ? AND s.coo_id = ?
-       ORDER BY s.visible_from_seq DESC, s.joined_at DESC, s.id DESC LIMIT 1`,
-    ).get<{ visible_from_seq: number; visible_to_seq: number | null; latest: number }>(this.roomId, cooId);
-    return row ? { visibleFromSeq: row.visible_from_seq, visibleUntilSeq: row.visible_to_seq, latest: row.latest } : null;
+      `SELECT visible_from_seq, visible_to_seq FROM room_seats
+       WHERE room_id = ? AND coo_id = ?
+       ORDER BY visible_from_seq DESC, joined_at DESC, id DESC LIMIT 1`,
+    ).get<{ visible_from_seq: number; visible_to_seq: number | null }>(this.roomId, cooId);
+    return row ? { visibleFromSeq: row.visible_from_seq, visibleUntilSeq: row.visible_to_seq } : null;
   }
 }

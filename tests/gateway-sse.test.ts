@@ -26,7 +26,7 @@ function stream(initial: RoomEvent[], latest = initial.at(-1)?.seq ?? 0) {
   vi.spyOn(EventDb.prototype, 'latest').mockResolvedValue(latest);
   const history = vi.spyOn(EventDb.prototype, 'history').mockImplementation(async (_room, query) =>
     initial.filter(item => item.seq > (query.since ?? 0)));
-  const streamStart = vi.fn(async (_cooId: string, since: number) => ({
+  const streamStart = vi.fn(async (_seat: SeatRow, since: number) => ({
     since, events: initial.filter(item => item.seq > since),
   }));
   const host = {
@@ -62,6 +62,7 @@ describe('网关 SSE 游标与写入背压', () => {
     const { hub, open, writeHead, history, frames, streamStart } = stream([event(3), event(4)]);
     streamStart.mockResolvedValueOnce({ since: 2, events: [event(3)] });
     await open(1_000_002);
+    expect(streamStart).toHaveBeenCalledWith(seat, 1_000_002, expect.any(Number));
     expect(writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ [STREAM_SINCE_HEADER]: '2' }));
     await hub.pump();
     expect(history).toHaveBeenCalledWith(seat.roomId, expect.objectContaining({ since: 3 }));
