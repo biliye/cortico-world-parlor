@@ -61,7 +61,7 @@ let reconnectFailures = 0;
 let locationTask: { key: string; promise: Promise<boolean> } | undefined;
 let sharedSeatPending = false;
 let refreshTimer: number | undefined;
-let refreshTask: { key: string; controller: AbortController; promise: Promise<void> } | undefined;
+let refreshTask: { key: string; controller: AbortController; promise: Promise<void>; rosterChanged: boolean } | undefined;
 let hallTask: { promise: Promise<void> } | undefined;
 let directoryTask: { promise: Promise<void> } | undefined;
 let hallAt = 0;
@@ -260,13 +260,14 @@ export async function refreshSnapshot(): Promise<void> {
   const controller = new AbortController();
   const { signal } = controller;
   const stillSeated = () => key === seatKey() && key === seatKey(readStoredSeat());
-  const task = { key, controller, promise: Promise.resolve() };
+  const task = { key, controller, promise: Promise.resolve(), rosterChanged: false };
   task.promise = (async () => {
     const deadline = window.setTimeout(() => controller.abort(new DOMException('快照请求超时', 'TimeoutError')), 25_000);
     try {
       let next: Snapshot;
       for (let attempt = 0; ; attempt++) {
         try {
+          task.rosterChanged = false;
           next = await api<Snapshot>('/v1/room?limit=1', { signal });
           break;
         } catch (error) {
@@ -292,7 +293,11 @@ export async function refreshSnapshot(): Promise<void> {
       throw error;
     } finally {
       window.clearTimeout(deadline);
-      if (refreshTask === task) refreshTask = undefined;
+      if (refreshTask === task) {
+        refreshTask = undefined;
+        // 入离事件可能发生在本次读取名单之后，等请求结束再合并补读。
+        if (task.rosterChanged && stillSeated()) scheduleRefresh(1000);
+      }
     }
   })();
   refreshTask = task;
@@ -498,7 +503,8 @@ function handleEvent(event: ChatEvent): void {
   }
   if (type === 'parlor.whisper') noteWhisper();
   if (type === 'parlor.joined' || type === 'parlor.left') {
-    scheduleRefresh(1000);
+    if (refreshTask?.key === seatKey() && !refreshTask.controller.signal.aborted) refreshTask.rosterChanged = true;
+    else scheduleRefresh(1000);
   }
   if (type === 'parlor.ledger') {
     scheduleRefresh(120);

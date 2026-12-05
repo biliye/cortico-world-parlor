@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { EventOrigin, StoragePart, ToolCallContext, ToolDef, ToolOutcome, World, WorldHost, WorldWebUiDecl } from 'cortico/core/types.ts';
 import { nowIso } from 'cortico/core/util.ts';
@@ -914,13 +915,27 @@ export class ParlorWorld implements World {
     });
   }
 
-  private async refreshFocus(): Promise<RoomSnapshot | null> {
-    if (!this.client || !this.token) return null;
-    try {
-      const snapshot = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-      this.applySnapshot(snapshot);
-      return snapshot;
-    } catch { /* 下一轮再说；专注状态不因此误改 */ }
+  private async refreshFocus(retryBusy = false): Promise<RoomSnapshot | null> {
+    const { client, token } = this;
+    if (!client || !token) return null;
+    const room = this.roomArg();
+    const seat = this.seat?.id;
+    const signal = this.abort?.signal;
+    const current = () => !signal?.aborted && !this.stopped && this.client === client
+      && this.token === token && this.roomArg() === room && this.seat?.id === seat;
+    for (let attempt = 0; current(); attempt++) {
+      try {
+        const snapshot = await client.snapshot(token, 0, 1, room, signal);
+        if (!current()) return null;
+        this.applySnapshot(snapshot);
+        return snapshot;
+      } catch (error) {
+        if (!retryBusy || attempt >= 2 || !(error instanceof ParlorHttpError) || error.status !== 429 || !current()) break;
+        const retryAfterMs = error.retryAfterMs ?? 1000;
+        if (retryAfterMs > 5000) break;
+        await wait(retryAfterMs, undefined, { signal, ref: false }).catch(() => {});
+      }
+    }
     return null;
   }
 
@@ -2502,36 +2517,45 @@ export class ParlorWorld implements World {
     this.enteringTable = true;
     this.abort?.abort();
     await this.streamTask?.catch(() => {});
+    let entered = false;
     try {
       const result = await this.client.enterTable(this.token, { ...target, requestId });
       if (!result.matched) return '暂时没有合适的开放牌桌，你仍在原来的客厅。可以稍后重试或自己开桌。';
-      const changed = this.currentRoom !== result.room;
-      const sameSeat = !changed && this.seat?.id === result.seat.id;
+      const sameSeat = this.currentRoom === result.room && this.seat?.id === result.seat.id;
       this.currentRoom = result.room;
       this.token = result.token;
       this.seat = { ...this.seat!, ...result.seat } as Seat;
       // 同一席位重放入桌回执时，保留已经消费的事件游标，避免重复唤醒。
       this.lastSeq = sameSeat ? Math.max(this.lastSeq, result.joinSeq) : result.joinSeq;
-      if (changed) {
+      if (!sameSeat) {
         this.clearPendingMessages();
         this.tableStateCursor = undefined;
       }
-      this.myTableId = result.tableId;
-      this.focused = true;
+      if (this.acceptTableState(result.seq)) {
+        if (!sameSeat || this.myTableId !== result.tableId) {
+          this.myTableGame = undefined;
+          this.myTableRevision = result.revision;
+        } else {
+          this.myTableRevision = Math.max(this.myTableRevision ?? 0, result.revision);
+        }
+        this.myTableId = result.tableId;
+        this.focused = true;
+      }
       this.historyRooms.add(result.room);
       this.historySeats.add(result.seat.id);
-      this.ctx.storeSecret(SEAT_SECRET, result.token);
+      try { this.ctx.storeSecret(SEAT_SECRET, result.token); } catch { /* 席位已更新，保留内存中的新令牌 */ }
       this.saveCursor();
-      this.saveCursor();
-      const snap = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-      this.applySnapshot(snap);
+      entered = true;
       await this.reportLink('external', `已进入「${result.roomName}」并坐到牌桌。`);
-      return `已进入「${result.roomName}」并坐下，桌号 ${result.tableId}。等待桌主开局。\n${snap.table?.text || ''}`;
+      return `已进入「${result.roomName}」并坐下，桌号 ${result.tableId}。等待桌主开局。`;
     } catch (error) {
       return this.failed(`${messageOf(error)}\n重试这次加入请沿用 requestId: ${requestId}；也可以先查看当前客厅确认是否已坐下。`);
     } finally {
       this.enteringTable = false;
-      if (!this.stopped) this.streamTask = this.runStream();
+      if (!this.stopped) {
+        this.streamTask = this.runStream();
+        if (entered) void this.refreshFocus(true);
+      }
     }
   }
 

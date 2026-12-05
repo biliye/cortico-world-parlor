@@ -664,15 +664,15 @@ describe('大厅与客厅就地转场', () => {
   });
 
   it('切厅回执没有首屏时先用新令牌连 SSE，快照 429 自动恢复', async () => {
-    mocks.api.mockResolvedValueOnce(moved()).mockRejectedValueOnce(snapshotBusy())
+    mocks.api.mockResolvedValueOnce(moved()).mockRejectedValueOnce(snapshotBusy(500))
       .mockResolvedValueOnce(destination()).mockResolvedValueOnce({ events: [] });
     const hopping = store.goRoom('hall');
     await vi.advanceTimersByTimeAsync(0);
     const stream = Stream.last;
     expect(stream.token).toBe('Bearer next-token');
     expect(store.roomTransition.value).toMatchObject({ to: 'hall', error: '' });
-    stream.emit(7, 'parlor.say');
-    await vi.advanceTimersByTimeAsync(1000);
+    stream.emit(7, 'parlor.joined');
+    await vi.advanceTimersByTimeAsync(1500);
     expect(await hopping).toBe(true);
     expect(Stream.last).toBe(stream);
     expect(store.latest.value).toBe(7);
@@ -720,6 +720,37 @@ describe('大厅与客厅就地转场', () => {
     expect(roomCalls()).toHaveLength(1);
     expect(tableCalls()).toHaveLength(oldCalls + 1);
     expect(store.snapshot.value.table.revision).toBe(2);
+  });
+
+  it('换厅首屏在途收到入离事件后合并补读成员名单', async () => {
+    const firstSnapshot = deferred();
+    const self = moved().seat;
+    const leaving = { id: 's3', name: '离开的朋友' };
+    const arriving = { id: 's4', name: '刚入座的朋友' };
+    const first = { ...destination(), seat: self, seats: [self, leaving], online: [self.id, leaving.id] };
+    const updated = { ...first, latest: 7, seats: [self, arriving], online: [self.id, arriving.id] };
+    let reads = 0;
+    mocks.api.mockImplementation((path: string) => {
+      if (path.endsWith('/switch')) return Promise.resolve(moved());
+      if (path === '/v1/room?limit=1') return reads++ === 0 ? firstSnapshot.promise : Promise.resolve(updated);
+      return Promise.resolve({ events: [] });
+    });
+
+    const hopping = store.goRoom('hall');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(roomCalls()).toHaveLength(1);
+    Stream.last.emit(6, 'parlor.joined');
+    Stream.last.emit(7, 'parlor.left');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(roomCalls()).toHaveLength(1);
+    expect(store.snapshot.value).toBeNull();
+
+    firstSnapshot.resolve(first);
+    expect(await hopping).toBe(true);
+    await vi.advanceTimersByTimeAsync(1500);
+
+    expect(roomCalls()).toHaveLength(2);
+    expect(store.onlineHallSeats.value).toEqual([self, arriving]);
   });
 
   it('旧厅快照在途不阻塞新厅，迟到响应和回放不串厅', async () => {

@@ -8,6 +8,7 @@ import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../src/definition.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import type { RoomSnapshot, Seat, SwitchResponse } from '../src/room/protocol.ts';
+import type { TableEntryResult } from '../src/room/table-discovery-protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
 
 type StreamArgs = Parameters<ParlorClient['stream']>;
@@ -22,6 +23,12 @@ const snap = (room: string, seat: Seat): RoomSnapshot => ({
   id: room, seat, seats: [seat], latest: 10, now: Date.now(), at: '测试时刻', events: [], maxSeats: 30,
 });
 const moved: SwitchResponse = { ok: true, room: 'target', seat: newSeat, token: 'new-token', leaveSeq: 10, joinSeq: 10 };
+const entered: TableEntryResult = {
+  ok: true, matched: true, room: moved.room, roomName: '打牌厅', seat: newSeat, token: moved.token,
+  tableId: 't-gomoku', revision: 7, seq: 11, joinSeq: moved.joinSeq,
+};
+const tableLink = '/play?room=target&view=table&table=t-gomoku';
+const readGatewaySnapshot = ParlorClient.prototype.snapshot;
 const call = async (name: string, args: Record<string, unknown>) => {
   const result = await toolForOperation(world, name)!.handler(args, {} as ToolCallContext);
   return typeof result === 'string' ? result : result.text;
@@ -102,6 +109,65 @@ describe('换厅与旧连接隔离', () => {
     await first;
     expect(ParlorClient.prototype.switchTo).toHaveBeenCalledTimes(1);
     expect(streams).toHaveLength(2);
+  });
+
+  it('分享入桌用回执确认，快照限流按 Retry-After 有限补读', async () => {
+    const enter = vi.spyOn(ParlorClient.prototype, 'enterTable').mockResolvedValue(entered);
+    vi.mocked(ParlorClient.prototype.snapshot).mockImplementation(readGatewaySnapshot);
+    const realFetch = globalThis.fetch;
+    const retryAfter = (seconds: string) => Response.json({ code: 'rate_limited', error: '快照繁忙' }, {
+      status: 429, headers: { 'Retry-After': seconds },
+    });
+    let finishFirstRead!: (response: Response) => void;
+    const firstRead = new Promise<Response>(resolve => { finishFirstRead = resolve; });
+    const readAt: number[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+      if (new URL(String(input)).pathname !== '/v1/rooms/target/room') return realFetch(input, options);
+      readAt.push(performance.now());
+      return readAt.length === 1 ? firstRead : retryAfter('0');
+    });
+
+    expect(await call('parlor_table_join', { link: tableLink, requestId: 'direct-join' })).toContain('并坐下');
+    expect(secrets.PARLOR_SEAT_TOKEN).toBe(entered.token);
+    expect(streams[1].args.slice(0, 2)).toEqual([entered.token, entered.joinSeq]);
+    expect(streams[1].args[4]).toBe(entered.room);
+    expect((await world.envPromptVars())?.['parlor.focus']).toBe('专注牌桌');
+    await vi.waitFor(() => expect(readAt).toHaveLength(1));
+
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({
+      ok: true, seq: 12, ts: Date.now(), at: '测试时刻', text: '落子',
+    });
+    await call('parlor_game_action', { action: 'place', params: { row: 7, col: 7 } });
+    expect(action).toHaveBeenCalledWith(entered.token, expect.objectContaining({ table: entered.tableId, revision: 7 }), entered.room);
+
+    const retryStartedAt = performance.now();
+    finishFirstRead(retryAfter('1'));
+    await vi.waitFor(() => expect(readAt).toHaveLength(3), { timeout: 2500 });
+    expect(readAt[1] - retryStartedAt).toBeGreaterThanOrEqual(950);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(readAt).toHaveLength(3);
+    expect(enter).toHaveBeenCalledOnce();
+  });
+
+  it('再次换厅会取消入桌后在途的快照', async () => {
+    vi.spyOn(ParlorClient.prototype, 'enterTable').mockResolvedValue(entered);
+    const readRoom = vi.mocked(ParlorClient.prototype.snapshot).mockClear();
+    let signal: AbortSignal | undefined;
+    let finishRead!: (snapshot: RoomSnapshot) => void;
+    readRoom.mockImplementationOnce((_token, _since, _limit, _room, pendingSignal) => {
+      signal = pendingSignal;
+      return new Promise(resolve => { finishRead = resolve; });
+    });
+    expect(await call('parlor_table_join', { link: tableLink })).toContain('并坐下');
+    expect(signal?.aborted).toBe(false);
+
+    vi.mocked(ParlorClient.prototype.switchTo).mockResolvedValueOnce({ ...moved, room: 'hall', seat: oldSeat, token: 'hall-token' });
+    expect(await call('parlor_room_visit', { room: 'hall' })).toContain('到了大厅');
+    expect(signal?.aborted).toBe(true);
+    finishRead(snap('target', newSeat));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(readRoom.mock.calls.map(([, , , room]) => room)).toEqual(['target', 'hall']);
+    expect((await world.envPromptVars())?.['parlor.room']).toBe('hall');
   });
 
   it('当前流真正401时仍按原机制重入座，不能把所有401都忽略', async () => {
