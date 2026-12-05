@@ -24,6 +24,7 @@ import { LedgerDb } from './ledger-db.ts';
 import { MailDb } from './mail-db.ts';
 import { mentionsInText } from './mentions.ts';
 import { lockCooRows, lockRoomRow } from './storage/locks.ts';
+import { withRoomWrites } from './room-write-queue.ts';
 import {
   RoomSeatError, activeSeatForCoo, activeSeats, getRoom, hashSeatToken, joinSeat, releaseSeat,
   seatByTokenHash, touchSeatSeen, updateSeatToken, type RoomRow, type SeatRow,
@@ -307,7 +308,7 @@ export class RoomHost {
     mail?: { seq: number; ts: number; room: string; action?: string }): Promise<RoomEvent> {
     const now = this.now();
     const senderSeat = await activeSeatForCoo(this.db, fromCooId);
-    return this.events.append(this.roomId, {
+    return withRoomWrites(this.db, [this.roomId], () => this.events.append(this.roomId, {
       type: 'parlor.whisper',
       ts: now,
       from: senderSeat?.id ?? 'system',
@@ -315,7 +316,7 @@ export class RoomHost {
       text,
       data: { name: fromName, to: target.name, dm: true, ...(mail ? { mail } : {}) },
       audience: [{ cooId: target.cooId, seatId: target.id }],
-    });
+    }));
   }
 
   async leave(cooId: string, expectedSeatId?: string): Promise<LeaveResult> {
@@ -416,11 +417,8 @@ export class RoomHost {
     await this.assertNotLocked(cooId, '换客厅');
     const name = cleanName(input.name ?? seat.name);
     const token = input.token ?? this.makeToken();
-    const now = this.now();
-    const targetFrom = await this.events.latest(targetRoomId);
 
-    const txRequested = performance.now();
-    return withTransaction(this.db, async () => {
+    const transact = (txRequested: number) => withTransaction(this.db, async () => {
       const lockStarted = performance.now();
       if (input.timings) input.timings.txStartMs = lockStarted - txRequested;
       await lockCooRows(this.db, [cooId]);
@@ -438,6 +436,8 @@ export class RoomHost {
         if (Number(fresh.business_active_at) > input.idleBefore) throw new HostError('conflict', '席位刚有新活动');
       }
       await this.assertNotLocked(cooId, '换客厅');
+      const targetFrom = await this.events.latest(targetRoomId);
+      const now = this.now();
       const leaveEvent = await this.events.append(this.roomId, {
         type: 'parlor.left',
         ts: now,
@@ -486,6 +486,7 @@ export class RoomHost {
         .run(input.preserveToken ? targetRoomId : null, cooId);
       return { released, seat: joined, token, leaveEvent, joinEvent };
     });
+    return withRoomWrites(this.db, [this.roomId, targetRoomId], () => transact(performance.now()));
   }
 
   async say(cooId: string, text: string): Promise<SayResult> {

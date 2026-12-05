@@ -9,10 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorldServer } from '../src/room/world-server.ts';
 import { ParlorClient } from '../src/room/client.ts';
+import { DivinationDb } from '../src/room/divination-db.ts';
+import { EventDb } from '../src/room/event-db.ts';
+import { GatewayDm } from '../src/room/gateway-dm.ts';
 import { MailDb } from '../src/room/mail-db.ts';
-import { RoomHost } from '../src/room/room-host.ts';
+import { RoomHost, type SwitchResult } from '../src/room/room-host.ts';
 import { withTransaction } from '../src/room/db.ts';
 import { openStorage } from '../src/room/storage/open.ts';
+import { WebPlayerDb } from '../src/room/web-player-db.ts';
 
 type Json = Record<string, any>;
 
@@ -701,6 +705,94 @@ describe('网页私聊', () => {
     } finally {
       continueGift();
       await Promise.allSettled([gift, dm]);
+    }
+  });
+
+  it('私聊等待客厅恢复时释放唯一一条池连接', async () => {
+    const app = await start();
+    const sender = 'coo-coldhost001';
+    const recipient = 'coo-coldhost002';
+    await joinRoom(app, sender, '阿岚');
+    await joinRoom(app, recipient, '小满');
+    const { databaseUrl } = await pgServerStorage(join(dir!, 'parlor.db'));
+    const db = await openStorage({ url: databaseUrl, poolMax: 1, connectTimeoutMs: 1000 });
+    let startRecovery!: () => void;
+    const readyToRecover = new Promise<void>(resolve => { startRecovery = resolve; });
+    let restored: RoomHost | undefined;
+    const recovery = readyToRecover.then(async () => {
+      restored = await RoomHost.create(db, 'lobby');
+      return restored;
+    });
+    const dm = new GatewayDm({
+      db, now: Date.now, divination: new DivinationDb(db, Date.now, () => {}), webPlayers: new WebPlayerDb(db, Date.now),
+      isOnline: () => true, onlineCooIds: () => new Set(), checkDmRate: () => {},
+      existingHost: () => { startRecovery(); return restored ?? recovery; },
+      host: () => recovery,
+    });
+    try {
+      const message = await dm.sendDm(sender, { to: recipient, requestId: 'cold-room-notice', text: '等恢复后投递' });
+      expect(message.message.text).toBe('等恢复后投递');
+      const thread = await new MailDb(db).thread(recipient, sender);
+      expect(thread.messages).toMatchObject([{ seq: message.message.seq, text: message.message.text }]);
+    } finally {
+      startRecovery();
+      await Promise.allSettled([recovery]);
+      await db.close();
+    }
+  });
+
+  it('同一对客厅的反向切厅只用一条连接等待房间行锁', async () => {
+    const app = await start();
+    const alice = 'coo-hotroom001';
+    const bob = 'coo-hotroom002';
+    await joinRoom(app, alice, '阿岚');
+    const bobToken = await joinRoom(app, bob, '小满');
+    expect((await post(app.url, '/v1/rooms/lobby/switch', { to: 'hall' }, { authorization: 'Bearer ' + bobToken })).status).toBe(200);
+    const { databaseUrl } = await pgServerStorage(join(dir!, 'parlor.db'));
+    const db = await openStorage({ url: databaseUrl, poolMax: 2, connectTimeoutMs: 1000 });
+    let bothReady!: () => void;
+    const preflight = new Promise<void>(resolve => { bothReady = resolve; });
+    let tokenCount = 0;
+    const token = (): string => {
+      if (++tokenCount === 2) bothReady();
+      return 'opposite-move-token-' + tokenCount;
+    };
+    const fromLobby = await RoomHost.create(db, 'lobby', { token });
+    const fromHall = await RoomHost.create(db, 'hall', { token });
+    let unlock!: () => void;
+    const releaseRoom = new Promise<void>(resolve => { unlock = resolve; });
+    let reportPid!: (pid: number) => void;
+    const blockingPid = new Promise<number>(resolve => { reportPid = resolve; });
+    const blocking = withTransaction(app.dbHandle, async () => {
+      const row = await app.dbHandle.prepare("SELECT pg_backend_pid() AS pid FROM rooms WHERE id = 'lobby' FOR UPDATE").get<{ pid: number }>();
+      reportPid(row!.pid);
+      await releaseRoom;
+      return new EventDb(app.dbHandle).append('lobby', {
+        type: 'parlor.say', ts: Date.now(), from: 'system', scope: { kind: 'room' }, text: '入座前的消息',
+      });
+    });
+
+    let moves: Promise<PromiseSettledResult<SwitchResult>[]> | undefined;
+    try {
+      const pid = await Promise.race([blockingPid, blocking.then(() => { throw new Error('未能锁住客厅'); })]);
+      moves = Promise.allSettled([fromLobby.switchTo(alice, 'hall'), fromHall.switchTo(bob, 'lobby')]);
+      await Promise.race([preflight, moves.then(() => { throw new Error('换厅未进入房间锁等待'); })]);
+      await vi.waitFor(async () => {
+        expect(await app.dbHandle.prepare('SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))').get(pid)).toBeDefined();
+      }, { interval: 20, timeout: 3000 });
+      // 行锁尚未释放。第二次换厅应在池外等待，另一条连接要能执行无关查询。
+      expect(await db.prepare('SELECT 1 AS ok').get()).toEqual({ ok: 1 });
+      unlock();
+      const beforeEntry = await blocking;
+      expect(await moves).toMatchObject([
+        { status: 'fulfilled', value: { seat: { cooId: alice, roomId: 'hall' } } },
+        { status: 'fulfilled', value: { seat: { cooId: bob, roomId: 'lobby' } } },
+      ]);
+      expect(await fromLobby.history(bob)).not.toContainEqual(expect.objectContaining({ seq: beforeEntry.seq }));
+    } finally {
+      unlock();
+      await Promise.allSettled([blocking, moves]);
+      await db.close();
     }
   });
 

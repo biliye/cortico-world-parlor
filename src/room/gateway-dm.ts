@@ -11,6 +11,7 @@ import { MailDb } from './mail-db.ts';
 import { hasRoomAccess } from './room-access-db.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeatForCoo, getRoom } from './room-seat-db.ts';
+import { withRoomWrites } from './room-write-queue.ts';
 import { lockRoomRow } from './storage/locks.ts';
 import type { WebPlayerDb } from './web-player-db.ts';
 
@@ -24,7 +25,7 @@ export interface GatewayDmContext {
   identityAuthority?: string;
   isOnline(cooId: string): boolean;
   onlineCooIds(): Set<string>;
-  existingHost(roomId: string): Promise<RoomHost | undefined>;
+  existingHost(roomId: string): RoomHost | Promise<RoomHost> | undefined;
   host(roomId: string): Promise<RoomHost>;
   checkDmRate(cooId: string): void;
 }
@@ -128,7 +129,8 @@ export class GatewayDm {
     const informalNotice = !interpretation && /【解[签卦]|解[签卦][ \t]*【/.test(raw)
       ? '已作为普通私信寄出。要在问卦阁记为解读，请把来信里的「【解签 编号】」或「【解卦 编号】」原样放在解读开头。'
       : undefined;
-    const { letter, peer, notice, repeated } = await withTransaction(db, async () => {
+    let senderRoom = (await activeSeatForCoo(db, cooId))?.roomId;
+    const send = () => withRoomWrites(db, senderRoom ? [senderRoom] : [], () => withTransaction(db, async () => {
       if (db.kind === 'postgres' && key) {
         // 同一请求可能在收件昵称变更后重试，必须在解析收件身份前串行。
         await db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get('parlor.dm-request:' + key);
@@ -157,9 +159,12 @@ export class GatewayDm {
       }
       const seat = await activeSeatForCoo(db, cooId);
       if (!seat) throw new HttpError(403, '你不在任何客厅里；先进一个客厅再发私聊');
+      if (seat.roomId !== senderRoom) return { retryRoom: seat.roomId };
       await lockRoomRow(db, seat.roomId);
       // 狼人杀进行中，同桌不能绕过正式发言和狼聊的限制。
-      const roomHost = await this.ctx.existingHost(seat.roomId);
+      const roomHost = this.ctx.existingHost(seat.roomId);
+      // 恢复 RoomHost 会另取数据库连接，也可能锁住房间行。释放本次事务再等。
+      if (roomHost instanceof Promise) return { retryRoom: seat.roomId, waitForHost: roomHost };
       if (roomHost && await roomHost.chatLockedFor(cooId) && (await roomHost.lockedTablePeerCooIds(cooId)).has(peer.cooId)) {
         throw new HttpError(409, '狼人杀进行中，同桌的人之间不能私聊；想说的留到发言机会或局后再说');
       }
@@ -173,7 +178,15 @@ export class GatewayDm {
         ...(fingerprint ? { dmRequest: { fingerprint, notice } } : {}),
       });
       return { letter, peer, notice, repeated: false };
-    });
+    }));
+    let result = await send();
+    for (let attempt = 0; result.retryRoom !== undefined; attempt += 1) {
+      if (attempt >= 3) throw new HttpError(409, '席位正在变化，请同步当前位置后重试');
+      senderRoom = result.retryRoom;
+      await result.waitForHost;
+      result = await send();
+    }
+    const { letter, peer, notice, repeated } = result;
     if (!repeated) {
       // 这里已经提交信箱。目标席位变化或实时推送失败不影响送达回执。
       void this.notify(cooId, peer.cooId, letter).catch(() => {});
