@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
     :style="winStyle"
   >
     <header class="dm-head" @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag">
-      <button v-if="peer" class="btn ghost small dm-back" type="button" @click="conversationVisible = false; nextTick(() => search?.focus())">返回会话</button>
+      <button v-if="peer" class="btn ghost small dm-back" type="button" @click="conversationVisible = false; nextTick(() => search?.focus())"><span class="dm-back-arrow" aria-hidden="true">‹</span>返回会话</button>
       <span class="dm-title">私聊</span>
       <button class="dm-close" type="button" aria-label="关闭私聊" @click="close">×</button>
     </header>
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
           <button class="btn ghost small" type="button" :aria-pressed="!archived" @click="showArchived(false)">私聊列表</button>
           <button class="btn ghost small" type="button" :aria-pressed="archived" @click="showArchived(true)">已归档</button>
         </div>
-        <div class="dm-threads">
+        <div class="dm-threads" :class="{ 'is-archived': archived }">
           <p v-if="listError" class="chat-empty bad" role="alert">{{ listError }}
             <button class="btn ghost small" type="button" @click="loadThreads()">重试</button>
           </p>
@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
             <button class="btn ghost dm-row-action" type="button" :disabled="updating"
               :aria-label="(archived ? '恢复 ' : '移出列表 ') + (thread.name || '会话')"
               :title="archived ? '恢复会话' : '移出列表'" @click="changeArchive(thread, !archived)">
-              {{ archived ? '恢复' : '×' }}
+              {{ archived ? '恢复' : '移出' }}
             </button>
           </div>
           <button v-if="nextThreadPage" class="btn ghost small" type="button" :disabled="listLoading" @click="loadThreads(true)">更多会话</button>
