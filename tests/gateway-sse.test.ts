@@ -7,6 +7,7 @@ import { SseHub } from '../src/room/gateway-sse.ts';
 import type { RoomEvent } from '../src/room/protocol.ts';
 import type { RoomHost } from '../src/room/room-host.ts';
 import { activeSeats, type SeatRow } from '../src/room/room-seat-db.ts';
+import { STREAM_SINCE_HEADER } from '../src/room/stream-protocol.ts';
 import type { WebPlayerDb } from '../src/room/web-player-db.ts';
 
 vi.mock('../src/room/room-seat-db.ts', () => ({ activeSeats: vi.fn(), touchSeatSeen: vi.fn(async () => {}) }));
@@ -25,32 +26,54 @@ function stream(initial: RoomEvent[], latest = initial.at(-1)?.seq ?? 0) {
   vi.spyOn(EventDb.prototype, 'latest').mockResolvedValue(latest);
   const history = vi.spyOn(EventDb.prototype, 'history').mockImplementation(async (_room, query) =>
     initial.filter(item => item.seq > (query.since ?? 0)));
+  const streamStart = vi.fn(async (_seat: SeatRow, since: number) => ({
+    since, events: initial.filter(item => item.seq > since),
+  }));
   const host = {
     roomId: seat.roomId,
     seatByToken: async () => seat,
     refreshClientVersion: async () => {},
-    eventsSince: async () => initial,
+    streamStart,
   } as unknown as RoomHost;
   const hub = new SseHub({} as Db, {} as WebPlayerDb, () => Date.now());
   const req = new IncomingMessage(new Socket());
   const res = new ServerResponse(req);
+  const writeHead = vi.spyOn(res, 'writeHead');
   vi.spyOn(res, 'flushHeaders').mockImplementation(() => {});
   const write = vi.spyOn(res, 'write').mockReturnValue(true);
   const destroy = vi.spyOn(res, 'destroy').mockImplementation(() => {
     res.emit('close');
     return res;
   });
-  const open = () => hub.open(req, res, seat.roomId, host, 'seat-token', 0);
+  const open = (since = 0) => hub.open(req, res, seat.roomId, host, 'seat-token', since);
   const frames = () => write.mock.calls.map(([frame]) => frame);
-  return { hub, res, open, write, destroy, history, frames };
+  return { hub, res, open, write, writeHead, destroy, history, frames, streamStart };
 }
 
-describe('网关 SSE 写入背压', () => {
+describe('网关 SSE 游标与写入背压', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('超前游标在响应头确认，初次补发与后续推送之间不会漏读或重发', async () => {
+    const { hub, open, writeHead, history, frames, streamStart } = stream([event(3), event(4)]);
+    streamStart.mockResolvedValueOnce({ since: 2, events: [event(3)] });
+    await open(1_000_002);
+    expect(streamStart).toHaveBeenCalledWith(seat, 1_000_002, expect.any(Number));
+    expect(writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ [STREAM_SINCE_HEADER]: '2' }));
+    await hub.pump();
+    expect(history).toHaveBeenCalledWith(seat.roomId, expect.objectContaining({ since: 3 }));
+    expect(frames()).toEqual(['retry: 3000\n\n', expect.stringContaining('消息 3'), expect.stringContaining('消息 4')]);
+  });
+
+  it('游标等于当前水位时保留游标且不发送回退响应头', async () => {
+    const { open, writeHead, frames } = stream([event(1)]);
+    await open(1);
+    expect(writeHead).toHaveBeenCalledWith(200, expect.not.objectContaining({ [STREAM_SINCE_HEADER]: expect.anything() }));
+    expect(frames()).toEqual(['retry: 3000\n\n']);
   });
 
   it('重连提示写入遇到背压时，排空后才从原游标补发历史', async () => {

@@ -6,6 +6,7 @@ import { headerValue, HttpError } from './http.ts';
 import type { RoomEvent } from './protocol.ts';
 import type { RoomHost } from './room-host.ts';
 import { activeSeats, touchSeatSeen } from './room-seat-db.ts';
+import { STREAM_SINCE_HEADER } from './stream-protocol.ts';
 import { isWebSeatToken, type WebPlayerDb } from './web-player-db.ts';
 
 export interface SseClient {
@@ -159,7 +160,8 @@ export class SseHub {
     await host.refreshClientVersion(seat.cooId, clientVersion);
     // PG 查询会让出事件循环。发出 200 之前先完成在线登记，否则客户端已
     // 看到 SSE 建连成功时，离线清理仍可能把它当成没有连接的旧席位释放。
-    const initial = await host.eventsSince(seat.cooId, since, SSE_EVENT_PAGE_SIZE);
+    const initial = await host.streamStart(seat, since, SSE_EVENT_PAGE_SIZE);
+    const rewound = initial.since < since;
     const now = this.now();
     await touchSeatSeen(this.db, roomId, seat.id, now);
     if (req.destroyed || res.destroyed) return;
@@ -172,7 +174,7 @@ export class SseHub {
       host,
       tokenHash: seat.tokenHash,
       webSeat: isWebSeatToken(token),
-      since,
+      since: initial.since,
       lastPing: now,
       openedAt: now,
       closed: false,
@@ -206,10 +208,12 @@ export class SseHub {
       'cache-control': 'no-cache, no-transform',
       connection: 'keep-alive',
       'x-accel-buffering': 'no',
+      ...(rewound ? { [STREAM_SINCE_HEADER]: String(initial.since) } : {}),
     });
     res.flushHeaders?.();
     if (this.writeFrame(client, 'retry: 3000\n\n') !== 'ready') return;
-    for (const event of initial) if (!this.writeEvent(client, event, true)) break;
+    for (const event of initial.events) if (!this.writeEvent(client, event, true)) break;
+    if (rewound) this.markDirty(roomId);
   }
 
   private writeFrame(client: SseClient, frame: string, replay = false, turn = false): WriteResult {

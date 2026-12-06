@@ -15,6 +15,7 @@ import { showToast } from './ui.ts';
 import { backToRoom, enterTable, readView, view, watchTableId } from './view.ts';
 import type { ChatEvent, Directory, HallPayload, HallSeat, RoomCard, SeatConfig, Snapshot, TableSummary } from '../api/types.ts';
 import type { TableEntryResponse, TableRecruitment } from '../../src/room/table-discovery-protocol.ts';
+import { rewoundStreamSince, STREAM_SINCE_HEADER } from '../../src/room/stream-protocol.ts';
 import type { WebSeatEntry } from '../api/web-player.ts';
 
 export const snapshot = ref<Snapshot | null>(null);
@@ -67,6 +68,7 @@ let directoryTask: { promise: Promise<void> } | undefined;
 let hallAt = 0;
 let directoryAt = 0;
 const seen = new Set<number>();
+let roomStreamEpoch = 0;
 let syncEpoch = 0;
 let appliedTableSeq = 0;
 let tableTargetSeq = 0;
@@ -158,9 +160,10 @@ function pushLog(event: ChatEvent): void {
   log.value = [...log.value, event].slice(-300);
 }
 
-/** 换席位后清掉上一个厅的界面状态：事件 seq 每厅各自从 1 开始，不能跨厅去重。 */
-function resetRoomState(): void {
+/** 换席位或网关校正游标后，旧序号不再用于去重或判断牌桌新旧。 */
+function resetRoomStreamState(since: number): void {
   syncEpoch += 1;
+  roomStreamEpoch += 1;
   appliedTableSeq = tableTargetSeq = 0;
   tableQueued = false;
   window.clearTimeout(tableTimer);
@@ -168,19 +171,24 @@ function resetRoomState(): void {
   tableTimer = ledgerTimer = undefined;
   log.value = [];
   seen.clear();
-  latest.value = 0;
+  latest.value = since;
   offset.value = 0;
   snapshot.value = null;
   resetChatState();
+}
+
+function resetRoomState(): void {
+  resetRoomStreamState(0);
   resetMailState();
 }
 
 /** 首屏补历史；拿不到不影响开局。 */
 export async function seedLog(): Promise<void> {
   const key = seatKey();
+  const epoch = roomStreamEpoch;
   try {
     const page = await api<{ events?: ChatEvent[] }>('/v1/replay?limit=80');
-    if (key !== seatKey()) return;
+    if (key !== seatKey() || epoch !== roomStreamEpoch) return;
     for (const event of page.events || []) pushLog(event);
     log.value = [...log.value].sort((a, b) => (a.seq || 0) - (b.seq || 0));
   } catch {
@@ -566,11 +574,10 @@ export function connect(refreshOnOpen = true): void {
   connection.value = 'connecting';
   const source = new AbortController();
   stream = source;
-  const path = scopedPath('/v1/stream?cap=seat-location-v1&since=' + latest.value);
-  void readRoomStream(path, currentSeat.token, source, refreshOnOpen);
+  void readRoomStream(latest.value, currentSeat.token, source, refreshOnOpen);
 }
 
-async function readRoomStream(path: string, token: string, source: AbortController, refreshOnOpen: boolean): Promise<void> {
+async function readRoomStream(since: number, token: string, source: AbortController, refreshOnOpen: boolean): Promise<void> {
   let watchdog: number | undefined;
   const arm = () => {
     window.clearTimeout(watchdog);
@@ -578,11 +585,19 @@ async function readRoomStream(path: string, token: string, source: AbortControll
   };
   try {
     arm();
+    const path = scopedPath('/v1/stream?cap=seat-location-v1&since=' + since);
     const response = await fetch(path, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream', 'X-Parlor-Stream': 'compact-table-v1' },
       signal: source.signal,
     });
     if (stream !== source || !response.ok || !response.body) return;
+    const rewoundSince = rewoundStreamSince(response.headers.get(STREAM_SINCE_HEADER), since);
+    if (rewoundSince !== undefined) {
+      refreshTask?.controller.abort();
+      resetRoomStreamState(rewoundSince);
+      refreshOnOpen = true;
+      void seedLog();
+    }
     connection.value = 'on';
     reconnectFailures = 0;
     if (openDmWindow.value || refreshOnOpen) noteWhisper();
@@ -936,6 +951,7 @@ export async function act(body: Record<string, unknown>): Promise<Record<string,
   }
   acting = true;
   const key = seatKey();
+  const epoch = roomStreamEpoch;
   try {
     const payload = withTableFields(body);
     const retryable = typeof payload.type === 'string' && IDEMPOTENT.has(payload.type);
@@ -951,10 +967,12 @@ export async function act(body: Record<string, unknown>): Promise<Record<string,
     } catch (error) {
       // 只重发「可能没到服务器」的那一次；同一个 requestId，服务器会去重。
       if (!retryable || !(error instanceof TypeError)) throw error;
+      if (epoch !== roomStreamEpoch) throw error;
       if (key !== seatKey() || seatKey(readStoredSeat()) !== key) { void followSharedSeat(); return null; }
       receipt = await send();
     }
     if (key !== seatKey() || seatKey(readStoredSeat()) !== key) { void followSharedSeat(); return null; }
+    if (epoch !== roomStreamEpoch) return receipt;
     if (typeof receipt.seq === 'number') latest.value = Math.max(latest.value, receipt.seq);
     if ('table' in receipt || 'tablePrivate' in receipt || Array.isArray(receipt.tables)) {
       if (!applyTablePatch(receipt as TablePatch)) {
@@ -967,7 +985,7 @@ export async function act(body: Record<string, unknown>): Promise<Record<string,
     }
     return receipt;
   } catch (error) {
-    if (key !== seatKey()) throw error;
+    if (key !== seatKey() || epoch !== roomStreamEpoch) throw error;
     if ((error as { status?: number }).status === 401) {
       await handleExpiredSeat((error as { seatToken?: string }).seatToken || seat.value?.token || '');
       throw error;
@@ -986,16 +1004,18 @@ export async function act(body: Record<string, unknown>): Promise<Record<string,
 }
 
 export async function openRoomTable(game: string, requireHuman = false, seatCount?: 6 | 9 | 12): Promise<boolean> {
+  const epoch = roomStreamEpoch;
   const receipt = await act({ type: 'table_open', game, ...(requireHuman ? { requireHuman: true } : {}), ...(seatCount === undefined ? {} : { seatCount }) });
   if (!receipt) return false;
-  enterTable(typeof receipt.tableId === 'string' ? receipt.tableId : '');
+  if (epoch === roomStreamEpoch) enterTable(typeof receipt.tableId === 'string' ? receipt.tableId : '');
   return true;
 }
 
 export async function joinRoomTable(id: string): Promise<boolean> {
+  const epoch = roomStreamEpoch;
   const receipt = await act({ type: 'table_join', ...(id ? { table: id } : {}) });
   if (!receipt) return false;
-  enterTable(id);
+  if (epoch === roomStreamEpoch) enterTable(id);
   return true;
 }
 
@@ -1004,12 +1024,13 @@ export async function joinRoomTable(id: string): Promise<boolean> {
  * 服务端不复用刚结束的那张桌（终局表以桌号为主键），所以这里只需要一次动作。
  */
 export async function rematchRoomTable(game: string, seatCount?: 6 | 9 | 12): Promise<boolean> {
+  const epoch = roomStreamEpoch;
   const receipt = await act({
     type: 'table_rematch', game,
     ...(seatCount === undefined ? {} : { seatCount }),
   });
   if (!receipt) return false;
-  enterTable(typeof receipt.tableId === 'string' ? receipt.tableId : '');
+  if (epoch === roomStreamEpoch) enterTable(typeof receipt.tableId === 'string' ? receipt.tableId : '');
   return true;
 }
 
@@ -1018,8 +1039,9 @@ export async function startRoomTable(): Promise<boolean> {
 }
 
 export async function leaveRoomTable(): Promise<boolean> {
+  const epoch = roomStreamEpoch;
   const done = (await act({ type: 'table_leave' })) !== null;
-  if (done) backToRoom();
+  if (done && epoch === roomStreamEpoch) backToRoom();
   return done;
 }
 

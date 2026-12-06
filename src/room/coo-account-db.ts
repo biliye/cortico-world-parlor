@@ -14,6 +14,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { migrate, withTransaction, type Db } from './db.ts';
 import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { isCooId, isCooSecret, type ClaimResult } from './ledger.ts';
+import { withAccountCreation } from './room-write-queue.ts';
 
 /**
  * 家长账户的默认容量。
@@ -385,7 +386,7 @@ export class CooAccountDb {
     const current = await this.byCooId(cooId);
     if (current) return { account: current, created: false };
 
-    return withTransaction(this.db, async () => {
+    return withAccountCreation(this.db, () => withTransaction(this.db, async () => {
       // 不同身份共享容量。串行核对并写入，以免并发创建超过上限。
       if (this.db.kind === 'postgres') {
         await this.db.prepare("SELECT pg_advisory_xact_lock(hashtext('cortico-parlor-account-capacity'))").get();
@@ -424,7 +425,7 @@ export class CooAccountDb {
       await this.insertAccount(account);
       this.db.afterCommit(() => this.warnIfNearCapacity(count + 1));
       return { account, ownerKey, created: true };
-    });
+    }));
   }
 
   /** 家长账户的默认显示名：「<孩子名>的家长」；孩子不在座就退回 coo 显示名，最后「家长」。 */
