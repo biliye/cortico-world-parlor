@@ -1465,9 +1465,12 @@ export class ParlorWorld implements World {
     this.recordHistoryEvent(event, this.currentRoom);
     this.lastSeq = event.seq;
     this.saveCursor();
+    // 两次席位同步之间也可能短暂切到 quiet。观察到时就清掉旧公聊。
+    if (this.roomChatOnDemand) {
+      this.discardQueuedRoomChat();
+      if (this.isOrdinaryRoomChat(event)) return;
+    }
     if (event.from === this.seat.id) return;
-    // quiet 的普通公聊已归档，留给历史查询。点名仍走直接提醒。
-    if (this.roomChatOnDemand && this.isOrdinaryRoomChat(event)) return;
 
     // 行动通知已经带着这一手的私视图：先同步版本，再叫醒，不能等后台 HTTP 刷新。
     if (event.type === 'parlor.table.turn' && event.scope.kind === 'seat' && event.scope.seatId === this.seat.id) {
@@ -1611,15 +1614,16 @@ export class ParlorWorld implements World {
   private async flushFocus(): Promise<void> {
     if (this.stopped || !this.host) return;
     const batch = this.focusBacklog.take();
-    if (batch.events.length === 0) return;
+    const hasEvents = batch.events.length > 0;
+    if (!hasEvents && batch.omitted === 0) return;
     if (!this.seat || this.seat.tier === 'off' || this.ctx.cfg.wakeTier === 'off') return;
-    this.pending.merge({ ...batch, focus: true });
-    await this.flushAmbient();
+    this.pending.merge({ ...batch, focus: hasEvents });
+    // 只剩省略计数时，随下一批本来就要发的消息交付。
+    if (hasEvents) await this.flushAmbient();
   }
 
   /** 有人直接找我时带上积压消息；豁免投递不消耗普通闲聊的额度。 */
   private async pushDirect(event: RoomEvent, addressed: boolean): Promise<void> {
-    if (this.roomChatOnDemand) this.discardQueuedRoomChat();
     const batch = this.pending.take();
     const chat = this.tableChat.take();
     const merged = new PendingMessages(this.isOrdinaryRoomChat);
@@ -1765,9 +1769,9 @@ export class ParlorWorld implements World {
   private async reconcileTier(): Promise<void> {
     if (!this.client || !this.token || !this.seat) return;
     const wanted = this.ctx.cfg.wakeTier;
-    if (!WAKE_TIERS.includes(wanted) || wanted === this.seat.tier) return;
     // 先清理本轮旧公聊。同步返回前可能已经切回摘要并收到了新公聊。
     if (wanted === 'quiet') this.discardQueuedRoomChat();
+    if (!WAKE_TIERS.includes(wanted) || wanted === this.seat.tier) return;
     try {
       await this.client.action(this.token, { type: 'set_tier', tier: wanted }, this.roomArg());
       this.seat = { ...this.seat, tier: wanted };

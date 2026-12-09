@@ -221,6 +221,18 @@ describe('World 普通闲聊预算', () => {
     expect(messages().map(event => event.text)).toEqual(['阿岚：切到摘要后的新公聊']);
   });
 
+  it('两次席位同步之间短暂切入 quiet，下一轮摘要只发恢复后收到的公聊', async () => {
+    const cfg = await start('digest');
+    emit('切入 quiet 前的积压');
+    cfg.wakeTier = 'quiet';
+    await vi.advanceTimersByTimeAsync(10_000);
+    emit('quiet 期间的公聊');
+    cfg.wakeTier = 'digest';
+    emit('切回摘要后的新公聊');
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：切回摘要后的新公聊']);
+  });
+
   it('进入 quiet 的同步迟到时，保留期间切回 digest 后收到的公聊', async () => {
     const cfg = await start('digest');
     const receipt = { ok: true as const, seq, ts: Date.now(), at: '测试时刻' };
@@ -282,6 +294,29 @@ describe('World 普通闲聊预算', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(messages()).toHaveLength(3);
     expect(messages()[2].text).toBe('阿岚：恢复挡位后的新闲聊');
+  });
+
+  it('局中队列只剩非公聊的省略计数时，随局后下一次提醒交付', async () => {
+    const cfg = await start('digest');
+    await enterTable();
+    emit('先到的进厅提示', { type: 'parlor.joined', from: 'system' });
+    for (let i = 0; i < 50; i += 1) emit(`局中公聊 ${i}`);
+    cfg.wakeTier = 'quiet';
+    snapshot.table = undefined;
+    snapshot.tablePrivate = null;
+    emit('狼人杀终局', { type: 'parlor.table.end', from: 'system', data: { tableId: 't1' } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].text).toContain('狼人杀终局');
+    expect(messages()[0].meta?.omitted).toBeUndefined();
+    emit('@小满 第一次点名', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(2);
+    expect(messages()[1].meta?.omitted).toBe(1);
+    expect(messages()[1].text).toContain('省略了 1 条');
+    expect(messages()[1].text).not.toContain('局中公聊');
+    emit('@小满 第二次点名', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(3);
+    expect(messages()[2].meta?.omitted).toBeUndefined();
   });
 
   it('待发消息有条数和正文上限，省略旧消息会明示', async () => {
