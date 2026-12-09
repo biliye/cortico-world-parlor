@@ -12,6 +12,62 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+it('激活预检的 HTTPS 连接超时显示目标、错误码和 MTU 排查步骤', async () => {
+  const cause = new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(cause);
+  try {
+    const gateway = 'https://parlor.test';
+    const client = new ParlorClient(gateway);
+    const check = client.initializeIdentity(gateway, '', '小满');
+    await expect(check).rejects.toBeInstanceOf(TypeError);
+    await expect(check).rejects.toMatchObject({ cause });
+    await expect(check).rejects.toThrow(`${gateway}/healthz（UND_ERR_CONNECT_TIMEOUT）`);
+    await expect(check).rejects.toThrow('ping -4 -f -l 1472 parlor.test');
+    await expect(check).rejects.toThrow('MTU 设为 1400');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  } finally { fetchMock.mockRestore(); }
+});
+
+it('入座前换身份票失败时显示身份服务地址和错误码，协议错误不提示改 MTU', async () => {
+  const gateway = 'https://parlor.test';
+  const authority = 'https://identity.test';
+  const cause = new TypeError('fetch failed', { cause: { code: 'EPROTO' } });
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({ protocol: 2, globalIdentity: { authority, audience: gateway } }),
+  ).mockRejectedValueOnce(cause);
+  try {
+    const client = new ParlorClient(gateway, { cooId: 'coo-test-client', cooSecret: 'fixture-secret' });
+    await client.initializeIdentity(authority, 'fixture-invite', '小满');
+    const join = client.join('fixture-invite', { name: '小满' });
+    await expect(join).rejects.toMatchObject({ cause });
+    await expect(join).rejects.toThrow(`身份服务暂时无法连接。${authority}/v1/identity/session（EPROTO）`);
+    await expect(join).rejects.not.toThrow('MTU');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally { fetchMock.mockRestore(); }
+});
+
+it('茶室连接失败的提示省略地址凭据和查询参数', async () => {
+  const cause = new TypeError('fetch failed', { cause: { code: 'ECONNRESET', message: 'fixture-secret' } });
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(cause);
+  try {
+    const client = new ParlorClient('https://name:fixture-password@parlor.test');
+    const request = client.messageHistory('fixture-token', 123);
+    await expect(request).rejects.toThrow('https://parlor.test/v1/me/message-history（ECONNRESET）');
+    await expect(request).rejects.not.toThrow(/fixture-|name:|after=123/);
+  } finally { fetchMock.mockRestore(); }
+});
+
+it('停用时取消入座请求会传回原有取消错误', async () => {
+  const cancellation = new AbortController();
+  cancellation.abort();
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(cancellation.signal.reason);
+  try {
+    const client = new ParlorClient('https://parlor.test');
+    const join = client.join('', { name: '小满' }, undefined, cancellation.signal);
+    await expect(join).rejects.toBe(cancellation.signal.reason);
+  } finally { fetchMock.mockRestore(); }
+});
+
 it('茶室 API 的 307 提示最终地址，且不转发身份头、入场请求或 SSE 令牌', async () => {
   let redirected = 0;
   const other = createServer((req, res) => {

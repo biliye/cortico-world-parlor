@@ -1,4 +1,5 @@
 /** 客厅客户端：World 用它与服务器说话。只发请求，不判断可见性。 */
+import { describeNetworkFailure } from '../network-error.ts';
 import type { CooIdentity } from './identity.ts';
 import { COO_HEADER, COO_SECRET_HEADER } from './identity.ts';
 import { GLOBAL_HEADER, identityOrigin, identityRequest, type IdentityTicket } from './identity-protocol.ts';
@@ -64,7 +65,16 @@ export class ParlorHttpError extends Error {
 
 async function fetchParlor(url: string, init: RequestInit): Promise<Response> {
   // 身份头和入场请求体只发送给配置的茶室网关，不能随重定向转发。
-  const response = await fetch(url, { ...init, redirect: 'manual' });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, redirect: 'manual' });
+  } catch (cause) {
+    if (init.signal?.aborted && init.signal.reason === cause
+      && !(cause instanceof Error && cause.name === 'TimeoutError')) throw cause;
+    // World 用 TypeError 识别可以沿用幂等键重试的网络错误。
+    const ErrorType = cause instanceof TypeError ? TypeError : Error;
+    throw new ErrorType(`暂时无法连接茶室。${describeNetworkFailure(url, cause)}`, { cause });
+  }
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400 && response.status !== 304)) {
     void response.body?.cancel().catch(() => {});
     throw new ParlorHttpError(response.status, '茶室网关返回了重定向，请在 World 设置中填写最终的服务器地址');

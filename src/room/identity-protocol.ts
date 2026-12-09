@@ -1,3 +1,5 @@
+import { describeNetworkFailure } from '../network-error.ts';
+
 export const GLOBAL_HEADER = 'x-parlor-identity';
 export interface GlobalPerson { cooId: string; handle: string; name: string; kind: 'pet' | 'human' }
 export interface IdentityTicket { token: string; expiresAt: number; person: GlobalPerson }
@@ -22,7 +24,7 @@ export async function identityRequest<T>(origin: string, path: string, body: unk
       body: JSON.stringify(body),
     });
   } catch (cause) {
-    throw new Error('身份服务暂时无法连接，请稍后重试；新的身份验证或入座需要等它恢复。', { cause });
+    throw new Error(`身份服务暂时无法连接。${describeNetworkFailure(url, cause)}`, { cause });
   }
   if (response.status >= 500) throw new Error(`身份服务暂时不可用（HTTP ${response.status}），请稍后重试。`);
   if (!response.ok) throw new Error(`身份服务 HTTP ${response.status}`);
