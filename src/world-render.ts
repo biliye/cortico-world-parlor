@@ -8,7 +8,7 @@ import {
   type Point, type XiangqiHint, type XiangqiMove,
 } from './room/games/xiangqi.ts';
 import {
-  WAKE_TIER_LABELS,
+  isAddressed, WAKE_TIER_LABELS,
   type ActionResponse, type RecruitTableHint, type RoomEvent, type RoomSnapshot,
 } from './room/protocol.ts';
 import type { TablePrivateSummary, TableSummary } from './room/table-engine.ts';
@@ -22,6 +22,10 @@ export interface WakeBatch {
   events: RoomEvent[];
   omitted: number;
   focus: boolean;
+}
+
+export function isOrdinaryRoomChat(event: RoomEvent, seatId: string): boolean {
+  return event.type === 'parlor.say' && !isAddressed(event, seatId);
 }
 
 /** 超出待发上限的旧消息仍在服务器历史里，投递时明确提示省略。 */
@@ -50,6 +54,13 @@ export class PendingMessages {
     const batch = { events: this.events, omitted: this.omitted, focus: this.focus };
     this.clear();
     return batch;
+  }
+
+  discardRoomChat(seatId: string): void {
+    this.events = this.events.filter(event => !isOrdinaryRoomChat(event, seatId));
+    // 原来的省略计数混有现在只供查询的公聊。
+    this.omitted = 0;
+    if (this.events.length === 0) this.focus = false;
   }
 
   clear(): void {

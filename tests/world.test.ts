@@ -195,7 +195,7 @@ describe('客厅 World', () => {
     expect((await client.snapshot(friend.token, 0, 100)).events.map((event) => event.text)).toContain('我也说一句');
   });
 
-  it('安静挡位下闲聊不叫醒，@ 才叫，醒来带摘要', async () => {
+  it('安静挡位下闲聊按需查，公开点名会提醒', async () => {
     await startServer();
     const secrets: Record<string, string> = { PARLOR_INVITE_CODE: 'inv' };
     const ctx = makeContext(secrets);
@@ -217,8 +217,11 @@ describe('客厅 World', () => {
     await client.action(friend.token, { type: 'say', text: '@小满 喊你' });
     await until(() => host.events.some((event) => event.type === 'parlor.message'));
     const message = host.events.find((event) => event.type === 'parlor.message')!;
-    expect(message.text).toContain('今天天气不错');
+    expect(message.text).not.toContain('今天天气不错');
     expect(message.text).toContain('@小满 喊你');
+    const query = toolForOperation(world, 'parlor_query')!;
+    const history = await query.handler({ op: 'history', params: { limit: 20 } }, {} as ToolCallContext);
+    expect(history).toContain('今天天气不错');
   });
 
   it('离开挡位连 @ 也不叫', async () => {
