@@ -209,6 +209,48 @@ describe('World 普通闲聊预算', () => {
     expect(messages()).toHaveLength(0);
   });
 
+  it('退出 quiet 后，席位同步前到达的新公聊进入下一轮摘要', async () => {
+    const cfg = await start('quiet');
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({ ok: true, seq, ts: Date.now(), at: '测试时刻' });
+    emit('quiet 期间的旧公聊');
+    cfg.wakeTier = 'digest';
+    emit('切到摘要后的新公聊');
+    expect(action).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(action.mock.calls.map(([, args]) => args)).toEqual([{ type: 'set_tier', tier: 'digest' }]);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：切到摘要后的新公聊']);
+  });
+
+  it('进入 quiet 的同步迟到时，保留期间切回 digest 后收到的公聊', async () => {
+    const cfg = await start('digest');
+    const receipt = { ok: true as const, seq, ts: Date.now(), at: '测试时刻' };
+    let confirmQuiet!: () => void;
+    const sync = new Promise<typeof receipt>(resolve => { confirmQuiet = () => resolve(receipt); });
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockReturnValueOnce(sync).mockResolvedValue(receipt);
+    emit('切入 quiet 前的旧公聊');
+    cfg.wakeTier = 'quiet';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(action.mock.calls.map(([, args]) => args)).toEqual([{ type: 'set_tier', tier: 'quiet' }]);
+    cfg.wakeTier = 'digest';
+    emit('同步期间收到的新公聊');
+    confirmQuiet();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：同步期间收到的新公聊']);
+  });
+
+  it.each(['quiet', 'digest'] as const)('从 %s 到 quiet，省略计数保留非公聊的积压通知', async (tier) => {
+    const cfg = await start(tier);
+    for (let i = 0; i < 20; i += 1) emit(`旧公聊 ${i}`);
+    for (let i = 0; i < 60; i += 1) emit(`来访者 ${i} 进了客厅`, { type: 'parlor.joined', from: 'system' });
+    cfg.wakeTier = 'quiet';
+    emit('@小满 找你', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].meta?.omitted).toBe(11);
+    expect(messages()[0].text).toContain('省略了 11 条');
+    expect(messages()[0].text).toContain('来访者 11 进了客厅');
+    expect(messages()[0].text).not.toContain('旧公聊');
+  });
+
   it('局中切入 quiet 保留桌聊和行动，恢复摘要后只发送新闲聊', async () => {
     await start('digest');
     vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({ ok: true, seq, ts: Date.now(), at: '测试时刻' });

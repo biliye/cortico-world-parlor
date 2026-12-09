@@ -38,7 +38,7 @@ import { PARLOR_TOOL_DECLS, OPERATION_DECLS, TOOL_OPERATIONS, operationHelp } fr
 import {
   PendingMessages, collapseRecruitEvents, compactGameResult, formatActionReceipt,
   formatLedgerDay, formatLedgerTime, formatRecruitLine, formatRoomSnapshot,
-  isOrdinaryRoomChat, recruitSignalsOf, renderRoomEvents, type WakeBatch,
+  recruitSignalsOf, renderRoomEvents, type WakeBatch,
 } from './world-render.ts';
 import { cursorStoragePart, identityStoragePart, ownerKeyBinding, roomStoragePart } from './world-storage.ts';
 export { PARLOR_TOOL_DECLS } from './tool-contract.ts';
@@ -159,13 +159,15 @@ export class ParlorWorld implements World {
     client: ParlorClient; token: string; room: string; seat: string; signal?: AbortSignal;
     epoch: number; pending: boolean;
   };
-  private readonly focusBacklog = new PendingMessages();
+  private readonly isOrdinaryRoomChat = (event: RoomEvent): boolean =>
+    event.type === 'parlor.say' && !isAddressed(event, this.seat?.id ?? '');
+  private readonly focusBacklog = new PendingMessages(this.isOrdinaryRoomChat);
   private abort?: AbortController;
   private streamTask?: Promise<void>;
   private enteringTable = false;
   private digestTimer?: NodeJS.Timeout;
-  private readonly pending = new PendingMessages();
-  private readonly tableChat = new PendingMessages();
+  private readonly pending = new PendingMessages(this.isOrdinaryRoomChat);
+  private readonly tableChat = new PendingMessages(this.isOrdinaryRoomChat);
   private readonly ambientBudget = new AmbientWakeBudget();
   private ambientTimer?: NodeJS.Timeout;
   private tableChatTimer?: NodeJS.Timeout;
@@ -1465,7 +1467,7 @@ export class ParlorWorld implements World {
     this.saveCursor();
     if (event.from === this.seat.id) return;
     // quiet 的普通公聊已归档，留给历史查询。点名仍走直接提醒。
-    if (this.roomChatOnDemand && isOrdinaryRoomChat(event, this.seat.id)) return;
+    if (this.roomChatOnDemand && this.isOrdinaryRoomChat(event)) return;
 
     // 行动通知已经带着这一手的私视图：先同步版本，再叫醒，不能等后台 HTTP 刷新。
     if (event.type === 'parlor.table.turn' && event.scope.kind === 'seat' && event.scope.seatId === this.seat.id) {
@@ -1620,10 +1622,11 @@ export class ParlorWorld implements World {
     if (this.roomChatOnDemand) this.discardQueuedRoomChat();
     const batch = this.pending.take();
     const chat = this.tableChat.take();
-    const merged = new PendingMessages();
+    const merged = new PendingMessages(this.isOrdinaryRoomChat);
     merged.merge({
       events: [...batch.events, ...chat.events, event].sort((a, b) => a.seq - b.seq),
       omitted: batch.omitted + chat.omitted,
+      omittedRoomChat: batch.omittedRoomChat + chat.omittedRoomChat,
       focus: batch.focus,
     });
     if (this.ambientTimer) clearTimeout(this.ambientTimer);
@@ -1634,13 +1637,12 @@ export class ParlorWorld implements World {
   }
 
   private get roomChatOnDemand(): boolean {
-    return this.ctx.cfg.wakeTier === 'quiet' || this.seat?.tier === 'quiet';
+    return this.ctx.cfg.wakeTier === 'quiet';
   }
 
   private discardQueuedRoomChat(): void {
-    if (!this.seat) return;
-    this.pending.discardRoomChat(this.seat.id);
-    this.focusBacklog.discardRoomChat(this.seat.id);
+    this.pending.discardRoomChat();
+    this.focusBacklog.discardRoomChat();
   }
 
   private clearPendingMessages(): void {
@@ -1764,11 +1766,12 @@ export class ParlorWorld implements World {
     if (!this.client || !this.token || !this.seat) return;
     const wanted = this.ctx.cfg.wakeTier;
     if (!WAKE_TIERS.includes(wanted) || wanted === this.seat.tier) return;
+    // 先清理本轮旧公聊。同步返回前可能已经切回摘要并收到了新公聊。
+    if (wanted === 'quiet') this.discardQueuedRoomChat();
     try {
       await this.client.action(this.token, { type: 'set_tier', tier: wanted }, this.roomArg());
       this.seat = { ...this.seat, tier: wanted };
       if (wanted === 'off') this.clearPendingMessages();
-      else if (wanted === 'quiet') this.discardQueuedRoomChat();
     } catch { /* 下一轮再试 */ }
   }
 
