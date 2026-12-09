@@ -57,9 +57,20 @@ it('茶室连接失败的提示省略地址凭据和查询参数', async () => {
   } finally { fetchMock.mockRestore(); }
 });
 
-it('停用时取消入座请求会传回原有取消错误', async () => {
+it('激活预检的请求时限到期时显示超时和目标地址', async () => {
+  const cause = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(cause);
+  try {
+    const client = new ParlorClient('https://parlor.test');
+    const check = client.initializeIdentity('https://parlor.test', '', '小满');
+    await expect(check).rejects.toMatchObject({ cause });
+    await expect(check).rejects.toThrow('https://parlor.test/healthz（请求超时）');
+  } finally { fetchMock.mockRestore(); }
+});
+
+it.each([undefined, new TypeError('fixture cancellation')])('停用时取消入座请求会传回原有取消错误（%s）', async (reason) => {
   const cancellation = new AbortController();
-  cancellation.abort();
+  cancellation.abort(reason);
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(cancellation.signal.reason);
   try {
     const client = new ParlorClient('https://parlor.test');

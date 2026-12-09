@@ -69,8 +69,9 @@ async function fetchParlor(url: string, init: RequestInit): Promise<Response> {
   try {
     response = await fetch(url, { ...init, redirect: 'manual' });
   } catch (cause) {
-    if (init.signal?.aborted && init.signal.reason === cause
-      && !(cause instanceof Error && cause.name === 'TimeoutError')) throw cause;
+    const timedOut = cause instanceof Error && cause.name === 'TimeoutError';
+    const cancelled = init.signal?.aborted && init.signal.reason === cause;
+    if (!timedOut && (!(cause instanceof TypeError) || cancelled)) throw cause;
     // World 用 TypeError 识别可以沿用幂等键重试的网络错误。
     const ErrorType = cause instanceof TypeError ? TypeError : Error;
     throw new ErrorType(`暂时无法连接茶室。${describeNetworkFailure(url, cause)}`, { cause });
