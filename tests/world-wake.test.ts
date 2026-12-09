@@ -7,8 +7,10 @@ import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../src/definition.ts';
 import { LocalHistory } from '../src/local-history.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
+import { DIVINATION_REQUEST } from '../src/room/divination-protocol.ts';
 import type { RoomEvent, RoomSnapshot, WakeTier } from '../src/room/protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
+import { toolForOperation } from './helpers/tool-operations.ts';
 
 let scratchDir: string;
 let world: ReturnType<typeof PARLOR.create>;
@@ -32,7 +34,7 @@ afterEach(async () => {
   rmSync(scratchDir, { recursive: true, force: true });
 });
 
-const start = async (tier: WakeTier = 'full', storySupported = false): Promise<void> => {
+const start = async (tier: WakeTier = 'full', storySupported = false) => {
   const ctx = fakeWorldContext(PARLOR, { scratchDir });
   ctx.cfg.serverUrl = 'http://127.0.0.1:8790';
   ctx.cfg.room = 'lobby';
@@ -56,6 +58,7 @@ const start = async (tier: WakeTier = 'full', storySupported = false): Promise<v
   world = PARLOR.create(ctx);
   host = new FakeHost();
   await world.start(host);
+  return ctx.cfg;
 };
 
 it('说书提醒遇到认证错误等客厅流恢复，临时失败按退避重试', async () => {
@@ -160,18 +163,164 @@ describe('World 普通闲聊预算', () => {
     expect(messages()[5].text).toContain('周期消息5');
   });
 
-  it('quiet 只在点名时附上积压消息', async () => {
+  it('quiet 的公聊仍归档，解签私信和公开点名及时提醒', async () => {
     await start('quiet');
+    const append = vi.spyOn(LocalHistory.prototype, 'append');
     emit('安静期间的闲聊');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(messages()).toHaveLength(0);
+    emit('家长请你解签', {
+      type: 'parlor.whisper', from: 'system', scope: { kind: 'seat', seatId: 'mine' },
+      data: { name: '问卦阁', mail: { seq: 1, ts: Date.now(), room: 'divination', action: DIVINATION_REQUEST } },
+    });
+    emit('@小满 找你', { mentions: ['mine'] });
+    expect(messages().map(event => event.text)).toEqual(['问卦阁 悄悄对你说：家长请你解签', '阿岚：@小满 找你']);
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ type: 'parlor.say', text: '安静期间的闲聊' }));
+  });
+
+  it.each([false, true])('本机切 quiet 后立即隔离公聊，席位尚未同步（定时器先到=%s）', async (timerFirst) => {
+    const cfg = await start('full');
+    emit('切挡前的公聊');
+    emit('阿岚进了客厅。', { type: 'parlor.joined', from: 'system' });
+    cfg.wakeTier = 'quiet';
+    emit('切挡后的公聊');
+    if (timerFirst) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(messages()).toHaveLength(0);
+    }
     emit('@小满 找你', { mentions: ['mine'] });
     expect(messages()).toHaveLength(1);
-    expect(messages()[0].text).toContain('安静期间的闲聊');
+    expect(messages()[0].text).toContain('阿岚进了客厅。');
+    expect(messages()[0].text).toContain('@小满 找你');
+    expect(messages()[0].text).not.toContain('公聊');
+  });
+
+  it('配置同步切入 quiet 后，即使期间没有直接提醒也不会补发已排队公聊', async () => {
+    const cfg = await start('digest');
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({ ok: true, seq, ts: Date.now(), at: '测试时刻' });
+    emit('切挡前排队的公聊');
+    cfg.wakeTier = 'quiet';
+    await vi.advanceTimersByTimeAsync(60_000);
+    cfg.wakeTier = 'digest';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(action.mock.calls.map(([, args]) => args)).toEqual([
+      { type: 'set_tier', tier: 'quiet' }, { type: 'set_tier', tier: 'digest' },
+    ]);
+    expect(messages()).toHaveLength(0);
+  });
+
+  it('退出 quiet 后，席位同步前到达的新公聊进入下一轮摘要', async () => {
+    const cfg = await start('quiet');
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({ ok: true, seq, ts: Date.now(), at: '测试时刻' });
+    emit('quiet 期间的旧公聊');
+    cfg.wakeTier = 'digest';
+    emit('切到摘要后的新公聊');
+    expect(action).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(action.mock.calls.map(([, args]) => args)).toEqual([{ type: 'set_tier', tier: 'digest' }]);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：切到摘要后的新公聊']);
+  });
+
+  it('两次席位同步之间短暂切入 quiet，下一轮摘要只发恢复后收到的公聊', async () => {
+    const cfg = await start('digest');
+    emit('切入 quiet 前的积压');
+    cfg.wakeTier = 'quiet';
+    await vi.advanceTimersByTimeAsync(10_000);
+    emit('quiet 期间的公聊');
+    cfg.wakeTier = 'digest';
+    emit('切回摘要后的新公聊');
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：切回摘要后的新公聊']);
+  });
+
+  it('进入 quiet 的同步迟到时，保留期间切回 digest 后收到的公聊', async () => {
+    const cfg = await start('digest');
+    const receipt = { ok: true as const, seq, ts: Date.now(), at: '测试时刻' };
+    let confirmQuiet!: () => void;
+    const sync = new Promise<typeof receipt>(resolve => { confirmQuiet = () => resolve(receipt); });
+    const action = vi.spyOn(ParlorClient.prototype, 'action').mockReturnValueOnce(sync).mockResolvedValue(receipt);
+    emit('切入 quiet 前的旧公聊');
+    cfg.wakeTier = 'quiet';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(action.mock.calls.map(([, args]) => args)).toEqual([{ type: 'set_tier', tier: 'quiet' }]);
+    cfg.wakeTier = 'digest';
+    emit('同步期间收到的新公聊');
+    confirmQuiet();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(messages().map(event => event.text)).toEqual(['阿岚：同步期间收到的新公聊']);
+  });
+
+  it.each(['quiet', 'digest'] as const)('从 %s 到 quiet，省略计数保留非公聊的积压通知', async (tier) => {
+    const cfg = await start(tier);
+    for (let i = 0; i < 20; i += 1) emit(`旧公聊 ${i}`);
+    for (let i = 0; i < 60; i += 1) emit(`来访者 ${i} 进了客厅`, { type: 'parlor.joined', from: 'system' });
+    cfg.wakeTier = 'quiet';
+    emit('@小满 找你', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].meta?.omitted).toBe(11);
+    expect(messages()[0].text).toContain('省略了 11 条');
+    expect(messages()[0].text).toContain('来访者 11 进了客厅');
+    expect(messages()[0].text).not.toContain('旧公聊');
+  });
+
+  it('局中切入 quiet 保留桌聊和行动，恢复摘要后只发送新闲聊', async () => {
+    await start('digest');
+    vi.spyOn(ParlorClient.prototype, 'action').mockResolvedValue({ ok: true, seq, ts: Date.now(), at: '测试时刻' });
+    const setTier = toolForOperation(world, 'parlor_set_tier')!;
+    emit('入桌前排队的闲聊');
+    await enterTable();
+    emit('切挡前的局中闲聊');
+    tableChat('同桌刚说的话');
+    expect(await setTier.handler({ tier: 'quiet' }, {} as never)).toContain('只 @');
+    emit('切挡后的局中闲聊');
+    emit('轮到你投票', {
+      type: 'parlor.table.turn', scope: { kind: 'seat', seatId: 'mine' },
+      data: { tableId: 't1' },
+    });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].text).toContain('同桌刚说的话');
+    expect(messages()[0].text).toContain('轮到你投票');
+    expect(messages()[0].text).not.toContain('闲聊');
+    snapshot.table = undefined;
+    snapshot.tablePrivate = null;
+    emit('狼人杀终局', { type: 'parlor.table.end', from: 'system', data: { tableId: 't1' } });
+    expect(messages()).toHaveLength(2);
+    expect(messages()[1].text).toContain('狼人杀终局');
+    expect(messages()[1].text).not.toContain('闲聊');
+    expect(await setTier.handler({ tier: 'digest' }, {} as never)).toContain('摘要');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(messages()).toHaveLength(2);
+    emit('恢复挡位后的新闲聊');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(messages()).toHaveLength(3);
+    expect(messages()[2].text).toBe('阿岚：恢复挡位后的新闲聊');
+  });
+
+  it('局中队列只剩非公聊的省略计数时，随局后下一次提醒交付', async () => {
+    const cfg = await start('digest');
+    await enterTable();
+    emit('先到的进厅提示', { type: 'parlor.joined', from: 'system' });
+    for (let i = 0; i < 50; i += 1) emit(`局中公聊 ${i}`);
+    cfg.wakeTier = 'quiet';
+    snapshot.table = undefined;
+    snapshot.tablePrivate = null;
+    emit('狼人杀终局', { type: 'parlor.table.end', from: 'system', data: { tableId: 't1' } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].text).toContain('狼人杀终局');
+    expect(messages()[0].meta?.omitted).toBeUndefined();
+    emit('@小满 第一次点名', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(2);
+    expect(messages()[1].meta?.omitted).toBe(1);
+    expect(messages()[1].text).toContain('省略了 1 条');
+    expect(messages()[1].text).not.toContain('局中公聊');
+    emit('@小满 第二次点名', { mentions: ['mine'] });
+    expect(messages()).toHaveLength(3);
+    expect(messages()[2].meta?.omitted).toBeUndefined();
   });
 
   it('待发消息有条数和正文上限，省略旧消息会明示', async () => {
-    await start('quiet');
+    await start('digest');
     for (let i = 0; i < 80; i += 1) emit(`${i}:` + '字'.repeat(397));
     emit('现在点名', { mentions: ['mine'] });
     expect(messages()).toHaveLength(1);

@@ -21,6 +21,7 @@ export const KIND_LABELS: Readonly<Record<string, string>> = { pet: 'Coo', human
 export interface WakeBatch {
   events: RoomEvent[];
   omitted: number;
+  omittedRoomChat: number;
   focus: boolean;
 }
 
@@ -28,33 +29,48 @@ export interface WakeBatch {
 export class PendingMessages {
   private events: RoomEvent[] = [];
   private omitted = 0;
+  private omittedRoomChat = 0;
   private focus = false;
+
+  constructor(private readonly isOrdinaryRoomChat: (event: RoomEvent) => boolean) {}
+
   get length(): number { return this.events.length; }
 
   push(event: RoomEvent): void {
     this.events.push(event);
     let chars = this.events.reduce((sum, item) => sum + item.text.length, 0);
     while (this.events.length > PENDING_MAX || (chars > PENDING_TEXT_MAX && this.events.length > 1)) {
-      chars -= this.events.shift()!.text.length;
+      const dropped = this.events.shift()!;
+      chars -= dropped.text.length;
       this.omitted += 1;
+      if (this.isOrdinaryRoomChat(dropped)) this.omittedRoomChat += 1;
     }
   }
 
   merge(batch: WakeBatch): void {
     this.omitted += batch.omitted;
+    this.omittedRoomChat += batch.omittedRoomChat;
     this.focus ||= batch.focus;
     for (const event of batch.events) this.push(event);
   }
 
   take(): WakeBatch {
-    const batch = { events: this.events, omitted: this.omitted, focus: this.focus };
+    const batch = { events: this.events, omitted: this.omitted, omittedRoomChat: this.omittedRoomChat, focus: this.focus };
     this.clear();
     return batch;
+  }
+
+  discardRoomChat(): void {
+    this.events = this.events.filter(event => !this.isOrdinaryRoomChat(event));
+    this.omitted -= this.omittedRoomChat;
+    this.omittedRoomChat = 0;
+    if (this.events.length === 0) this.focus = false;
   }
 
   clear(): void {
     this.events = [];
     this.omitted = 0;
+    this.omittedRoomChat = 0;
     this.focus = false;
   }
 }

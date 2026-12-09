@@ -411,7 +411,12 @@ describe('大厅进出不主动推给 Coo', () => {
     await sleep(60);
     await friend.action(friendToken, { type: 'say', text: '@小满 大厅点名仍收到' }, 'hall');
     await until(() => pushedText(host).includes('大厅点名仍收到'));
-    expect(pushedText(host)).toContain('大厅里仍可说话');
+    if (tier === 'quiet') {
+      expect(pushedText(host)).not.toContain('大厅里仍可说话');
+      expect(await call('parlor_query', { op: 'history', params: { limit: 50 } })).toContain('大厅里仍可说话');
+    } else {
+      expect(pushedText(host)).toContain('大厅里仍可说话');
+    }
     expect(pushedText(host)).not.toContain('进了大厅');
     expect(pushedText(host)).not.toContain('离开了大厅');
     // 只停自动投递；主动查看与网页共用的历史仍保留记录。

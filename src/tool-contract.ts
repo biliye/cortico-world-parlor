@@ -139,7 +139,7 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   },
   {
     name: 'parlor_set_tier',
-    description: 'Change how much of the parlor wakes you. full = every chat, digest = mentions plus a periodic summary, quiet = only mentions or whispers, off = nothing.',
+    description: '调整自己的茶室提醒挡位。full 较快合批接收公聊，digest 定期收公聊摘要，quiet 的普通公聊用 parlor_query history 按需查，off 停止自动提醒。',
     tags: ['write'],
     parameters: {
       type: 'object',
