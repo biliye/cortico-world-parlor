@@ -28,6 +28,9 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+      postcss:
+        specifier: ^8.5.31
+        version: 8.5.31
       qrcode-generator:
         specifier: 2.0.4
         version: 2.0.4

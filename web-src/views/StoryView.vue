@@ -436,13 +436,13 @@ onUnmounted(() => {
 .story-transcript, .story-archived-text { line-height: 1.85; font-size: 1.08rem; }
 .story-transcript { min-height: 13rem; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; padding: .4rem .9rem; border-block: 1px solid var(--line-2); margin-bottom: 1rem; }
 .story-transcript p, .story-archived-text p, .story-notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.story-form, .story-notes, .story-queue { margin-block: 1rem; padding: .85rem; border: 1px solid var(--line-2); border-radius: .65rem; background: var(--panel-2); }
+.story-form, .story-notes, .story-queue { margin-block: 1rem; padding: .85rem; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--panel-2); }
 .story-form { display: grid; gap: .55rem; }
 .story-chat-form { border: 0; margin-bottom: 0; padding: 0; }
 .story-form p, .story-notes h3 { margin: 0; }
 .story-notes blockquote { margin: .65rem 0 0; padding-left: .8rem; border-left: 2px solid var(--line-2); }
 .story-notes blockquote p { margin: 0; }
-.story-page button, .story-form :is(textarea, input, select) { font: inherit; color: inherit; padding: .48rem .7rem; border: 1px solid var(--line-2); border-radius: .5rem; background: var(--panel-2); }
+.story-page button, .story-form :is(textarea, input, select) { font: inherit; color: inherit; padding: .48rem .7rem; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--panel-2); }
 .story-page button { cursor: pointer; }
 .story-page button:disabled { cursor: default; opacity: .55; }
 .story-page button.story-primary, .story-nav button[aria-pressed=true] { background: var(--text); color: var(--panel-2); }

@@ -153,7 +153,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
   min-width: 0;
   padding: clamp(7px, 1vw, 16px);
   border: 1px solid #634b37;
-  border-radius: 22px;
+  border-radius: var(--r-4);
   background: #2b1d16;
 }
 .colour-felt {
@@ -165,7 +165,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
   min-height: clamp(445px, 64vh, 715px);
   padding: clamp(10px, 2vw, 24px);
   border: 3px double #74915d;
-  border-radius: 15px;
+  border-radius: var(--r-4);
   background: radial-gradient(ellipse at center, #2a5445, #193a31 68%);
   color: #f2edd6;
   text-align: center;
@@ -192,7 +192,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
   box-sizing: border-box;
   min-width: 0;
   border: 1px solid #7d956a;
-  border-radius: 11px;
+  border-radius: var(--r-3);
   background: #17372e;
 }
 .spot-left { grid-area: left; }
@@ -215,7 +215,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
   flex: none;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: #d4deac;
   color: #243325;
   font-weight: 700;
@@ -230,7 +230,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
   display: block;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-2);
   background: transparent;
   cursor: pointer;
 }
@@ -238,7 +238,7 @@ async function submit(action: 'draw' | 'play' | 'pass' | 'call', colour?: FourCo
 .card-button:focus-visible, .card-button.playable:hover { outline: 2px solid #f9da98; outline-offset: 2px; }
 .card-button.chosen { outline: 2px solid #f9da98; outline-offset: 2px; transform: translateY(-5px); }
 .current-colour { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 8px; }
-.current-colour i { width: 10px; height: 10px; border: 1px solid #fff7dc; border-radius: 50%; background: var(--tone); }
+.current-colour i { width: 10px; height: 10px; border: 1px solid #fff7dc; border-radius: var(--r-round); background: var(--tone); }
 .tone-red { --tone: #df6760; }
 .tone-yellow { --tone: #efc96c; }
 .tone-green { --tone: #86bd88; }

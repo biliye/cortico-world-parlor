@@ -321,8 +321,10 @@ async function parentPlay(): Promise<void> {
         <p v-if="props.inviteCode" class="note">要使用这张新邀请，请先退出当前会馆登录。</p>
         <div v-if="player.guest && !player.seated" class="field"><label for="resume-guest-name">游客昵称</label><input id="resume-guest-name" v-model="guestName" maxlength="24" autocomplete="nickname"></div>
         <button class="btn primary" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="play">{{ operation === 'play' ? '正在进入…' : player.seated ? (player.guest ? '继续试玩' : '接管席位') : (player.guest ? '进入试玩客厅' : '进入所选客厅') }}</button>
-        <a v-if="!player.guest" class="btn ghost" href="/parent?from=play">家长页</a>
-        <button class="btn ghost" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="logout">{{ player.guest ? '结束试玩' : '退出登录' }}</button>
+        <div class="session-actions">
+          <a v-if="!player.guest" class="btn ghost" href="/parent?from=play">家长页</a>
+          <button class="btn ghost" type="button" :disabled="busy || checkingPlayer || !!statusError" @click="logout">{{ player.guest ? '结束试玩' : '退出登录' }}</button>
+        </div>
         <WebInvites v-if="!player.guest" />
       </template>
       <template v-else>
@@ -372,22 +374,23 @@ async function parentPlay(): Promise<void> {
 </template>
 
 <style scoped>
-.entry-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.session-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.entry-options { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
 .entry-options [aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
 .entry-status { margin: 0 0 14px; color: var(--text); font-size: 14px; }
 .room-choice { color: var(--muted); font-size: 12px; }
 .room-choice-button { align-self: flex-start; }
 .join .field select {
   width: 100%;
-  height: 46px;
+  height: var(--control-touch);
   border: 1px solid var(--line-2);
-  border-radius: 13px;
+  border-radius: var(--r-2);
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  padding-inline: 14px;
+  padding-inline: var(--space-3);
 }
-details { margin-block: 12px; }
+details { margin-block: var(--space-3); }
 /* 品牌行现在是回首页的链接；触屏没有 hover，所以底部另留一条带下划线的文字链接。 */
 .brand:hover, .brand:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
 .join .home-note { margin-top: 20px; }

@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
   padding: 1.6rem 1.5rem 1.25rem;
   color: var(--paper-ink);
   border: 0;
-  border-radius: .3rem;
+  border-radius: var(--r-1);
   background:
     repeating-linear-gradient(90deg, rgba(120, 84, 48, .035) 0 1px, transparent 1px 6px),
     radial-gradient(120% 90% at 50% 0%, #fffaf0, var(--paper) 62%, #efe4cd);
@@ -155,13 +155,13 @@ onBeforeUnmount(() => {
 .divination-notice[open] { animation: dv-appear .3s cubic-bezier(.2, .9, .2, 1); }
 .divination-notice::backdrop { background: color-mix(in oklab, #140c07 58%, transparent); backdrop-filter: blur(4px); }
 .dv-eyebrow { display: flex; align-items: center; gap: .45rem; margin: 0 0 .5rem; color: #8a6b46; font-size: .76rem; letter-spacing: .16em; }
-.dv-eyebrow i { width: .34rem; height: .34rem; border-radius: 50%; background: #9c2f22; }
+.dv-eyebrow i { width: .34rem; height: .34rem; border-radius: var(--r-round); background: #9c2f22; }
 .notice-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
 .notice-head h2 { margin: 0; font-size: 1.5rem; letter-spacing: .08em; color: #2a1a10; }
 .dv-seal {
   display: grid; place-items: center; width: 2.5rem; height: 2.5rem;
   color: #fff3e2; background: #9c2f22; font-size: .8rem; font-weight: 700; line-height: 1;
-  writing-mode: vertical-rl; letter-spacing: .1em; border-radius: .18rem;
+  writing-mode: vertical-rl; letter-spacing: .1em; border-radius: var(--r-1);
   box-shadow: inset 0 0 0 2px rgba(255, 240, 220, .32);
   transform: rotate(-3deg);
 }
@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
 footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.35rem; }
 footer span { color: #8a6b46; font-size: .74rem; }
 footer button {
-  padding: .52rem 1.5rem; border-radius: 999px; color: #fff3e2; background: #2a1a10;
+  padding: .52rem 1.5rem; border-radius: var(--r-2); color: #fff3e2; background: #2a1a10;
   font: inherit; font-size: .9rem; font-weight: 600; letter-spacing: .1em;
 }
 footer button:disabled { opacity: .6; }

@@ -239,25 +239,25 @@ async function submit(action: string, fields: Record<string, unknown> = {}) {
     <section v-if="mine && !ended" class="hand-panel" aria-label="你的手牌和操作">
       <div v-if="!myShowdown" class="dock" :aria-label="actions.length ? '可选动作' : undefined">
         <template v-if="actions.includes('exchange')">
-          <button class="act act-primary" type="button" :disabled="busy || selected.length !== 3"
-            @click="submit('exchange', { tiles: selected.map(i => hand[i].tile) })"><span>确认换牌</span></button>
+          <button class="btn primary" type="button" :disabled="busy || selected.length !== 3"
+            @click="submit('exchange', { tiles: selected.map(i => hand[i].tile) })">确认换牌</button>
         </template>
         <template v-else-if="actions.includes('missing')">
-          <button v-for="(suit, index) in SUITS" :key="suit" class="act" type="button" :disabled="busy"
-            @click="submit('missing', { suit: index })"><span>缺{{ suit }}</span></button>
+          <button v-for="(suit, index) in SUITS" :key="suit" class="btn ghost" type="button" :disabled="busy"
+            @click="submit('missing', { suit: index })">缺{{ suit }}</button>
         </template>
         <template v-else-if="actions.includes('discard')">
-          <button class="act act-primary" type="button" :disabled="busy || selectedTile === undefined"
-            @click="submit('discard', { tile: selectedTile })"><span>打出</span></button>
-          <button v-if="actions.includes('hu')" class="act act-gold" type="button" :disabled="busy"
-            @click="submit('hu')"><span>自摸</span></button>
-          <button v-for="tile in mine?.kongs ?? []" :key="tile" class="act" type="button" :disabled="busy"
-            @click="submit('kong', { tile })"><span>杠{{ tileText(tile) }}</span></button>
+          <button class="btn primary" type="button" :disabled="busy || selectedTile === undefined"
+            @click="submit('discard', { tile: selectedTile })">打出</button>
+          <button v-if="actions.includes('hu')" class="btn primary" type="button" :disabled="busy"
+            @click="submit('hu')">自摸</button>
+          <button v-for="tile in mine?.kongs ?? []" :key="tile" class="btn ghost" type="button" :disabled="busy"
+            @click="submit('kong', { tile })">杠{{ tileText(tile) }}</button>
         </template>
         <template v-else-if="actions.includes('pass')">
           <button v-for="response in responses.filter(option => actions.includes(option.id))" :key="response.id"
-            class="act" :class="{ 'act-gold': response.id === 'hu', 'act-quiet': response.id === 'pass' }" type="button"
-            :disabled="busy" @click="submit(response.id)"><span>{{ response.label }}</span></button>
+            class="btn" :class="response.id === 'hu' ? 'primary' : 'ghost'" type="button"
+            :disabled="busy" @click="submit(response.id)">{{ response.label }}</button>
         </template>
       </div>
 
@@ -367,7 +367,7 @@ html[data-theme="light"] .mahjong {
 .hud-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .hud-line strong { font-size: 18px; }
 .hud-sub { color: var(--muted); font-size: 12.5px; }
-.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--dim); }
+.dot { width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--dim); }
 .dot.live { background: var(--lime); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 22%, transparent); animation: mj-pulse 1.8s ease-in-out infinite; }
 @keyframes mj-pulse { 50% { opacity: .45; } }
 
@@ -382,7 +382,7 @@ html[data-theme="light"] .mahjong {
     "left dn   right";
   gap: 8px 12px;
   padding: clamp(32px, 6.5cqw, 63px) clamp(22px, 6cqw, 58px) clamp(24px, 4.5cqw, 44px);
-  border-radius: 22px;
+  border-radius: var(--r-4);
   background: var(--mj-cloth) var(--mj-board-img) center / 100% 100% no-repeat;
   box-shadow: 0 18px 38px rgba(0, 0, 0, .28);
 }
@@ -427,7 +427,7 @@ html[data-theme="light"] .mahjong {
 .who {
   position: relative;
   display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-width: 0;
-  padding: 4px 8px; border-radius: 9px; background: rgba(8, 22, 17, .34);
+  padding: 4px 8px; border-radius: var(--r-2); background: rgba(8, 22, 17, .34);
   border: 1px solid rgba(255, 255, 255, .07);
 }
 .seat-left .who, .seat-right .who {
@@ -435,15 +435,15 @@ html[data-theme="light"] .mahjong {
   box-sizing: border-box; padding: 5px 6px; text-align: right;
 }
 .seat-left .who .seat-name, .seat-right .who .seat-name { font-size: 12px; line-height: 1.25; }
-.position { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--mj-line); background: rgba(0, 0, 0, .2); color: var(--mj-sub); font-size: 10px; letter-spacing: .08em; }
+.position { flex: none; padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--mj-line); background: rgba(0, 0, 0, .2); color: var(--mj-sub); font-size: 10px; letter-spacing: .08em; }
 .position.self { border-color: transparent; background: var(--mj-gold); color: #2b1a06; font-weight: 700; }
 .seat-name { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
-.mark { flex: none; padding: 0 5px; border: 1px solid rgba(247, 215, 155, .35); border-radius: 999px; color: #f7d79b; font-size: 10px; }
+.mark { flex: none; padding: 0 5px; border: 1px solid rgba(247, 215, 155, .35); border-radius: var(--r-pill); color: #f7d79b; font-size: 10px; }
 .mark.win { background: rgba(247, 215, 155, .18); }
 .points { flex: none; color: var(--mj-sub); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; }
 .points.plus { color: #ffd998; }
 .points.minus { color: #a9c6b4; opacity: .85; }
-.lack { flex: none; padding: 0 6px; border-radius: 999px; background: var(--mj-lack-bg); color: var(--mj-lack-ink); font-size: 10.5px; }
+.lack { flex: none; padding: 0 6px; border-radius: var(--r-pill); background: var(--mj-lack-bg); color: var(--mj-lack-ink); font-size: 10.5px; }
 
 /* ── 牌面：实体瓷砖（亮顶面 + 前壁厚度 + 接触阴影，参照雀魂的实牌观感） ──
    结构：.tile 自身是整块牌（背景只在下沿 --thick 露出来 = 前壁），
@@ -452,7 +452,7 @@ html[data-theme="light"] .mahjong {
   --thick: 3px;
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
   position: relative; flex: none; box-sizing: border-box; padding: 0;
-  border: 0; border-radius: 4px;
+  border: 0; border-radius: var(--r-1);
   /* 顶面区域透明，只让下沿一条露出前壁（浅→深，模拟侧壁受光） */
   background: linear-gradient(180deg,
     rgba(0, 0, 0, 0) 0 calc(100% - var(--thick)),
@@ -510,11 +510,11 @@ html[data-theme="light"] .mahjong {
     0 calc(var(--thick) + 1px) 2px -1px rgba(0, 0, 0, .48);
 }
 
-.sz-river { width: var(--rv-w); height: var(--rv-h); font-size: calc(var(--rv-w) * .44); border-radius: 3px; --thick: 3px; }
-.sz-mini { width: clamp(19px, 2.4cqw, 24px); aspect-ratio: 1 / 1.14; font-size: 11px; border-radius: 3px; --thick: 3px; }
+.sz-river { width: var(--rv-w); height: var(--rv-h); font-size: calc(var(--rv-w) * .44); border-radius: var(--r-1); --thick: 3px; }
+.sz-mini { width: clamp(19px, 2.4cqw, 24px); aspect-ratio: 1 / 1.14; font-size: 11px; border-radius: var(--r-1); --thick: 3px; }
 .sz-mini .face { inset: 2px 2px calc(var(--thick) + 1px); width: auto; height: auto; }
-.sz-show { width: 30px; height: 35px; font-size: 14px; border-radius: 3px; --thick: 2.5px; }
-.sz-hand { width: clamp(40px, 4.4vw, 54px); aspect-ratio: 1 / 1.32; font-size: 20px; border-radius: 5px; --thick: 4px; }
+.sz-show { width: 30px; height: 35px; font-size: 14px; border-radius: var(--r-1); --thick: 2.5px; }
+.sz-hand { width: clamp(40px, 4.4vw, 54px); aspect-ratio: 1 / 1.32; font-size: 20px; border-radius: var(--r-1); --thick: 4px; }
 button.sz-hand { cursor: pointer; }
 .sz-hand::before { border-radius: 5px 5px 1px 1px; }
 
@@ -525,7 +525,7 @@ button.sz-hand { cursor: pointer; }
 .mahjong:not(.ended) :is(.seat-left, .seat-right) .melds { flex-direction: column; }
 .mahjong:not(.ended) :is(.seat-left, .seat-right) .meld { position: relative; flex-direction: column; }
 .mahjong:not(.ended) :is(.seat-left, .seat-right) .meld::before {
-  content: ''; position: absolute; inset: -2px; border-radius: 4px; pointer-events: none;
+  content: ''; position: absolute; inset: -2px; border-radius: var(--r-1); pointer-events: none;
   background: rgba(8, 22, 17, .22); box-shadow: inset 0 0 0 1px rgba(239, 231, 197, .23);
 }
 .mahjong:not(.ended) :is(.seat-left, .seat-right) .sz-mini {
@@ -533,7 +533,7 @@ button.sz-hand { cursor: pointer; }
 }
 .mahjong:not(.ended) :is(.seat-left, .seat-right) .sz-mini .face { inset-block: 1px var(--thick); }
 
-.showdown { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 4px 6px 5px; border-radius: 8px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+.showdown { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 4px 6px 5px; border-radius: var(--r-2); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
 .showdown.is-win { background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(240, 185, 94, .34); }
 .showdown-tag { flex: none; margin-inline-end: 3px; color: #f7d79b; font-size: 10px; letter-spacing: .1em; white-space: nowrap; }
 .tile.win { z-index: 1; transform: translateY(-2px); outline: 2px solid var(--mj-gold); outline-offset: 1px; }
@@ -557,7 +557,7 @@ button.sz-hand { cursor: pointer; }
 .mahjong.ended .felt .seat {
   display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
   gap: 6px; padding: 8px; box-sizing: border-box;
-  border-radius: 8px; background: rgba(8, 22, 17, .55);
+  border-radius: var(--r-2); background: rgba(8, 22, 17, .55);
 }
 .mahjong.ended .felt .seat > * { align-self: stretch; }
 .mahjong.ended .seat-rack { flex-direction: column; align-items: stretch; }
@@ -584,7 +584,7 @@ button.sz-hand { cursor: pointer; }
   position: relative; width: var(--back-w); height: var(--back-h);
 }
 .backs:not(.backs-side) > span {
-  border-radius: 3px;
+  border-radius: var(--r-1);
   background: linear-gradient(145deg, #78b293, #4e896e 60%, #34624f);
   box-shadow: inset 1px 0 rgba(233, 251, 237, .27), 0 2px 3px rgba(3, 17, 11, .62);
 }
@@ -659,7 +659,7 @@ button.sz-hand { cursor: pointer; }
 .river > .tile.taken .face { opacity: .62; }
 .claim-mark {
   position: absolute; z-index: 2; inset: auto 0 0 auto; padding: 1px 2px;
-  border-radius: 3px; background: #1d2b26; color: #fff1d3; font-size: 10px; line-height: 1.1;
+  border-radius: var(--r-1); background: #1d2b26; color: #fff1d3; font-size: 10px; line-height: 1.1;
 }
 
 /* ── 中央场况 ── */
@@ -668,7 +668,7 @@ button.sz-hand { cursor: pointer; }
   justify-self: center; align-self: center;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   width: clamp(108px, 13.2cqw, 126px); aspect-ratio: 1;
-  padding: 10px; box-sizing: border-box; border-radius: 18px;
+  padding: 10px; box-sizing: border-box; border-radius: var(--r-4);
   background: radial-gradient(120% 110% at 50% -8%, #3d5249, #1d2b26 76%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, .14),
@@ -685,43 +685,17 @@ button.sz-hand { cursor: pointer; }
 
 /* ── 牌桌和手牌之间预留动作区 ── */
 .dock {
-  display: flex; align-items: center; justify-content: safe center; gap: 8px;
-  block-size: 46px; min-width: 0; padding-inline: 8px;
+  display: flex; align-items: center; justify-content: safe center; gap: var(--space-2);
+  block-size: var(--control-large); min-width: 0; padding-inline: var(--space-2);
   overflow-x: auto; scrollbar-width: thin;
 }
-.dock .act {
-  flex: none;
-  appearance: none; cursor: pointer; font-family: inherit;
-  min-width: 72px; padding: 12px 18px; border-radius: 3px;
-  border: 1px solid rgba(255, 245, 220, .5); border-bottom: 3px solid rgba(0, 0, 0, .6);
-  background: linear-gradient(180deg, #5a4632, #241a12 58%, #120d09);
-  color: #fdf7e8; font-size: 16px; font-weight: 800; letter-spacing: .16em;
-  line-height: 1; transform: skewX(-13deg);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .3);
-  transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
-}
-.dock .act > span { display: inline-block; transform: skewX(13deg); }
-.dock .act:hover:not(:disabled) { filter: brightness(1.18); box-shadow: 0 11px 24px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .26); }
-.dock .act:active:not(:disabled) { transform: skewX(-13deg) translateY(1px); }
-.dock .act:disabled { opacity: .58; }
-.dock .act-quiet { border-color: rgba(255, 255, 255, .26); color: #ddd5c6; }
-.dock .act-primary {
-  border-color: rgba(255, 216, 150, .74);
-  background: linear-gradient(180deg, #bd4a32, #7d1d11);
-  box-shadow: 0 9px 22px rgba(150, 40, 20, .5), inset 0 1px 0 rgba(255, 232, 196, .32);
-}
-.dock .act-gold {
-  border-color: rgba(255, 228, 162, .88);
-  background: linear-gradient(180deg, #e0ac48, #a06a14);
-  color: #2a1704;
-  box-shadow: 0 9px 24px rgba(190, 140, 30, .5), inset 0 1px 0 rgba(255, 248, 218, .6);
-}
-.dock .act:focus-visible { outline: 2px solid var(--mj-gold); outline-offset: 3px; }
+.dock .btn { flex: none; white-space: nowrap; }
+.dock .btn:focus-visible { outline: 2px solid var(--mj-gold); outline-offset: 2px; }
 
 /* ── 手牌区 ── */
 .hand-panel {
   min-width: 0;
-  display: grid; gap: 5px; padding: 6px 15px 12px; border-radius: 12px 12px 16px 16px;
+  display: grid; gap: 5px; padding: 6px 15px 12px; border-radius: var(--r-3) var(--r-3) var(--r-4) var(--r-4);
   background-image:
     radial-gradient(130% 96% at 50% -18%, rgba(255, 255, 255, .08), transparent 62%),
     var(--mj-cloth-img, none);
@@ -774,7 +748,7 @@ button.sz-hand { cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .result { justify-content: center; }
 .waiting { color: var(--mj-sub); font-size: 13px; }
-.tips { margin: 8px 0 0; padding: 8px 10px 8px 26px; border-radius: 9px; background: rgba(0, 0, 0, .3); color: var(--mj-sub); font-size: 12.5px; }
+.tips { margin: 8px 0 0; padding: 8px 10px 8px 26px; border-radius: var(--r-2); background: rgba(0, 0, 0, .3); color: var(--mj-sub); font-size: 12.5px; }
 
 /* 窄桌让对家和自己横跨桌面，为两侧手牌留出各自的桌边。 */
 @container (max-width: 760px) {
@@ -790,7 +764,7 @@ button.sz-hand { cursor: pointer; }
 }
 
 @container (max-width: 560px) {
-  .felt { padding: 29px 15px 24px; border-radius: 14px; gap: 6px 4px; }
+  .felt { padding: 29px 15px 24px; border-radius: var(--r-3); gap: 6px 4px; }
   .seat-left, .seat-right {
     --side-tile-w: 20px; --side-tile-h: 13px;
     gap: 5px 3px;
@@ -806,7 +780,7 @@ button.sz-hand { cursor: pointer; }
   .seat-left .who :is(.points, .lack, .hand-count), .seat-right .who :is(.points, .lack, .hand-count) { font-size: 9px; }
   .mahjong:not(.ended) :is(.seat-left, .seat-right) .position,
   .mahjong:not(.ended) .seat-me.is-self .who { display: none; }
-  .core { width: 70px; border-radius: 12px; padding: 6px; }
+  .core { width: 70px; border-radius: var(--r-3); padding: 6px; }
   .core-cap { font-size: 9px; letter-spacing: .12em; }
   .core-num { font-size: 24px; }
   .core-turn { font-size: 9px; }
@@ -818,12 +792,12 @@ button.sz-hand { cursor: pointer; }
 
 @media (max-width: 720px) {
   .dock { gap: 6px; }
-  .dock .act { min-width: 56px; padding: 9px 12px; font-size: 13.5px; }
+  .dock .btn { padding-inline: var(--space-3); }
 }
 
 @media (max-width: 560px) {
   .hud-line strong { font-size: 16px; }
-  .dock .act { min-width: 50px; padding: 8px 11px; font-size: 13px; }
+  .dock .btn { padding-inline: var(--space-2); }
   .hand { flex-wrap: nowrap; justify-content: start; overflow-x: auto; scrollbar-width: thin; }
 }
 @media (prefers-reduced-motion: reduce) {

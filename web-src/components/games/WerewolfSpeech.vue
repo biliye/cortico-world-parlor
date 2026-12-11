@@ -44,7 +44,7 @@ defineProps<{
   width: 28px;
   height: 28px;
   border: 1px solid var(--line-2);
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--panel-2);
   color: var(--text);
   font-size: 12px;
@@ -59,7 +59,7 @@ defineProps<{
   margin-top: 4px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 4px 11px 11px;
+  border-radius: var(--r-1) var(--r-3) var(--r-3);
   background: var(--panel-2);
   color: var(--text);
   font-size: 13px;

@@ -377,7 +377,7 @@ function closeDrawer(): void {
 .quick-phrases { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 8px; }
 .quick-phrases button {
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--r-2);
   padding: 4px 10px;
   min-height: 30px;
   background: var(--panel-2);

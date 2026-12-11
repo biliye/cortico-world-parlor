@@ -82,10 +82,10 @@ onUnmounted(() => { alive = false; });
 </template>
 
 <style scoped>
-.story-chat { margin-block: 1rem; padding: .85rem; border: 1px solid var(--line-2); border-radius: .65rem; background: var(--panel-2); }
+.story-chat { margin-block: 1rem; padding: .85rem; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--panel-2); }
 .story-chat h3 { margin: 0 0 .65rem; overflow-wrap: anywhere; }
 .story-chat-log { list-style: none; padding: 0; max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; }
 .story-chat-log li { padding: .45rem 0; border-bottom: 1px solid var(--line-2); overflow-wrap: anywhere; }
 .story-chat-log p { margin: .15rem 0 0; white-space: pre-wrap; }
-.story-chat button { font: inherit; color: inherit; padding: .45rem .7rem; border: 1px solid var(--line-2); border-radius: .5rem; background: var(--panel-2); cursor: pointer; }
+.story-chat button { font: inherit; color: inherit; padding: .45rem .7rem; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--panel-2); cursor: pointer; }
 </style>

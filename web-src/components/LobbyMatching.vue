@@ -36,10 +36,7 @@ function tableNote(): string {
 <template>
   <section class="recruit-board" aria-label="快速匹配与牌桌招募">
     <header class="board-head">
-      <div class="board-intro">
-        <p class="board-kicker">FIND A TABLE</p>
-        <h2>找一桌</h2>
-      </div>
+      <h2>找一桌</h2>
       <div class="board-quick">
         <label class="board-select">想玩
           <select v-model="game" aria-label="快速匹配游戏" :disabled="busy">
@@ -49,7 +46,7 @@ function tableNote(): string {
             <option value="four-colour">四彩牌</option>
           </select>
         </label>
-        <button class="btn primary board-match" type="button" :disabled="busy || !!myTable" @click="join({ game })">{{ busy ? '正在加入…' : '快速匹配' }}</button>
+        <button class="btn ghost" type="button" :disabled="busy || !!myTable" @click="join({ game })">{{ busy ? '正在加入…' : '快速匹配' }}</button>
       </div>
     </header>
     <p class="board-hint">匹配公开客厅里等人的空桌。</p>
@@ -57,31 +54,28 @@ function tableNote(): string {
     <p v-if="myTable" class="board-note muted">你已经在牌桌上，可以从「牌桌」回去继续。</p>
     <p v-if="notice" class="board-note warn" role="status">{{ notice }}</p>
 
-    <div class="board-recruits">
+    <div v-if="recruitments.length" class="board-recruits">
       <div class="board-subhead">
         <h3>大厅牌桌招募 <small>{{ recruitments.length }}</small></h3>
         <button class="board-refresh" type="button" @click="loadHall(true)">刷新招募</button>
       </div>
-      <template v-if="recruitments.length">
-        <ul class="board-rows" :class="{ 'is-scroll': hasMore }">
-          <li v-for="item in recruitments" :key="item.tableId" class="board-row">
-            <div class="row-copy">
-              <p class="row-title">
-                <strong>{{ item.label }} · {{ item.seats }}/{{ item.capacity }}</strong>
-                <span class="row-state">{{ item.full ? '已满员' : '等人中' }}</span>
-              </p>
-              <p class="row-text">{{ item.text }}</p>
-              <p class="row-meta">{{ item.author }} · {{ item.roomName }} · {{ tableNote() }}</p>
-            </div>
-            <div class="row-actions">
-              <a class="row-link" :href="item.link">看看牌桌 ↗</a>
-              <button class="btn ghost small row-join" type="button" :disabled="busy || item.full || !!myTable" @click="joinRecruit(item)">加入这桌</button>
-            </div>
-          </li>
-        </ul>
-        <p v-if="hasMore" class="board-scroll-hint">还有 {{ recruitments.length - VISIBLE_ROWS }} 张桌，滚动看全部</p>
-      </template>
-      <p v-else class="board-empty muted">暂时没有招募。<a class="board-link" href="#hall-rooms">去客厅开一桌 ↓</a></p>
+      <ul class="board-rows" :class="{ 'is-scroll': hasMore }">
+        <li v-for="item in recruitments" :key="item.tableId" class="board-row">
+          <div class="row-copy">
+            <p class="row-title">
+              <strong>{{ item.label }} · {{ item.seats }}/{{ item.capacity }}</strong>
+              <span class="row-state">{{ item.full ? '已满员' : '等人中' }}</span>
+            </p>
+            <p class="row-text">{{ item.text }}</p>
+            <p class="row-meta">{{ item.author }} · {{ item.roomName }} · {{ tableNote() }}</p>
+          </div>
+          <div class="row-actions">
+            <a class="row-link" :href="item.link">看看牌桌 ↗</a>
+            <button class="btn ghost small row-join" type="button" :disabled="busy || item.full || !!myTable" @click="joinRecruit(item)">加入这桌</button>
+          </div>
+        </li>
+      </ul>
+      <p v-if="hasMore" class="board-scroll-hint">还有 {{ recruitments.length - VISIBLE_ROWS }} 张桌，滚动看全部</p>
     </div>
   </section>
 </template>
@@ -95,9 +89,9 @@ function tableNote(): string {
   max-width: 520px;
   margin-inline: auto;
   box-sizing: border-box;
-  padding: 16px 20px 14px;
+  padding: var(--space-4);
   border: 1px solid var(--line-2);
-  border-radius: 18px;
+  border-radius: var(--r-4);
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--text) 4%, transparent), transparent 42%),
     var(--panel-2);
@@ -113,38 +107,30 @@ function tableNote(): string {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
+  gap: var(--space-2) var(--space-4);
 }
-.board-intro { min-width: 0; }
-.board-kicker {
-  margin: 0;
-  font-family: var(--num);
-  font-size: 9.5px;
-  letter-spacing: .22em;
-  color: var(--dim);
-}
-.board-intro h2 { margin: 4px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
+.board-head h2 { margin: 0; min-width: 0; font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
 .board-hint { margin: 5px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
-.board-quick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
-.board-select { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.board-quick { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; flex: none; }
+.board-select { display: flex; align-items: center; gap: var(--space-2); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .board-select select {
   font: inherit;
   font-size: 12.5px;
   color: var(--text);
   background: color-mix(in srgb, var(--text) 6%, transparent);
   border: 1px solid var(--line-2);
-  border-radius: 999px;
-  padding: 7px 11px;
+  border-radius: var(--r-2);
+  height: var(--control-height);
+  padding-inline: var(--space-3);
 }
 .board-select select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 /* 原生下拉弹层的底色由系统 color-scheme 决定，深色外观下会变成「浅字压白底」。
    给 option 一组不透明的作者色，三套外观都跟着当前 token 走。 */
 .board-select select option { background: var(--panel-solid); color: var(--text); }
-.board-match { height: 36px; padding: 0 15px; }
 
 .board-note { margin: 9px 0 0; font-size: 12px; }
 
-.board-recruits { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }
+.board-recruits { margin-top: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-2); }
 .board-subhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .board-subhead h3 { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
 .board-subhead h3 small { margin-left: 4px; font-family: var(--num); font-size: 11px; color: var(--dim); }
@@ -189,21 +175,17 @@ function tableNote(): string {
 .row-link { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
 .row-link:hover { color: var(--lime); }
 .row-join {
-  height: 30px;
   color: var(--lime);
   border-color: color-mix(in srgb, var(--lime) 38%, transparent);
 }
 .row-join:hover:not(:disabled) { background: color-mix(in srgb, var(--lime) 12%, transparent); border-color: var(--lime); }
 
 .board-scroll-hint { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
-.board-empty { margin: 8px 0 2px; font-size: 12.5px; }
-.board-link { color: var(--lime); margin-left: 4px; white-space: nowrap; }
-.board-link:hover { text-decoration: underline; }
 
 @media (max-width: 640px) {
-  .recruit-board { padding: 14px 15px 12px; border-radius: 16px; }
+  .recruit-board { padding: var(--space-3) var(--space-4); }
   .board-head { align-items: flex-start; }
-  .board-intro h2 { font-size: 20px; }
+  .board-head h2 { font-size: 20px; }
   .board-quick { width: 100%; }
   .board-select { flex: 1; }
   .board-select select { flex: 1; }

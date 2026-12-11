@@ -480,7 +480,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   height: 38px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-2);
   background: var(--panel);
   color: var(--muted);
   cursor: pointer;
@@ -538,7 +538,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   margin-inline: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--r-4);
   background: var(--panel-2);
 }
 .m2d-cell {
@@ -551,7 +551,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   padding: 4px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-1);
   background: color-mix(in srgb, var(--panel) 94%, var(--tile-ink) 6%);
   --tile-ink: #c39665;
 }
@@ -634,7 +634,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   flex: 0 0 auto;
   width: 15px;
   height: 15px;
-  border-radius: 3px;
+  border-radius: var(--r-1);
 }
 .m2d-token.is-turn {
   outline: 1px solid var(--lime);
@@ -644,7 +644,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--r-1);
   display: grid;
   place-items: center;
   font-size: 9px;
@@ -665,7 +665,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   padding: clamp(6px, 2cqi, 16px);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line) 70%, #ba9b6c);
-  border-radius: 10px;
+  border-radius: var(--r-2);
   background: radial-gradient(ellipse at 52% 43%, color-mix(in srgb, var(--panel) 84%, #bd9b61), var(--panel-2) 85%);
   color: var(--text);
   text-align: center;
@@ -710,7 +710,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   gap: 8px;
   padding: 7px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-2);
   background: var(--panel);
 }
 .m2d-player.is-turn {
@@ -747,7 +747,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   flex: 0 0 auto;
   font-size: 9px;
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--lime);
   color: var(--lime-ink);
 }
@@ -763,7 +763,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   gap: 8px;
   margin: 0;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--r-2);
   border: 1px dashed var(--line);
   font-size: 11px;
   color: var(--muted);
@@ -793,7 +793,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--r-2);
   border: 1px solid var(--line);
   background: var(--panel);
 }
@@ -838,7 +838,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--lime);
-  border-radius: var(--radius);
+  border-radius: var(--r-4);
   background: color-mix(in srgb, var(--panel) 90%, var(--lime) 10%);
 }
 .m2d-result-head {
@@ -864,7 +864,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   column-gap: 8px;
   align-items: center;
   padding: 5px 6px;
-  border-radius: 7px;
+  border-radius: var(--r-2);
   background: color-mix(in srgb, var(--panel) 94%, transparent);
 }
 .m2d-result-row.is-won {

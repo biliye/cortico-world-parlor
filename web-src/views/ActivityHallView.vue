@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
 .activity-header h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.75rem); line-height: 1.2; }
 .activity-header p { margin: .55rem 0 0; color: var(--muted); line-height: 1.65; }
 .activity-layout { display: grid; grid-template: 'current feedback' auto 'archive feedback' 1fr / minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
-.activity-card { min-width: 0; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.activity-card { min-width: 0; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid var(--line); border-radius: var(--r-4); background: var(--panel); }
 .activity-card h2 { margin: 0; font-size: 1rem; }
 .activity-card h3 { margin: .85rem 0 .45rem; font-size: 1.2rem; line-height: 1.4; }
 .activity-card p { margin-block: .55rem; line-height: 1.6; }
@@ -367,13 +367,13 @@ onBeforeUnmount(() => {
 .activity-muted { color: var(--muted); }
 .activity-error { color: var(--bad); }
 .activity-time { font-size: .9rem; }
-.activity-status { padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 1rem; color: var(--muted); font-size: .82rem; }
+.activity-status { padding: .15rem var(--space-2); border: 1px solid var(--line); border-radius: var(--r-1); color: var(--muted); font-size: .82rem; }
 .activity-status.is-open { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
 .activity-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; }
 .activity-card .btn { min-height: 44px; }
 .activity-card .btn.primary:hover:not(:disabled) { background: var(--lime, var(--accent)); }
 .activity-feedback-form { display: grid; gap: .45rem; margin-top: 1rem; }
-.activity-feedback-form textarea { box-sizing: border-box; width: 100%; padding: .55rem .7rem; resize: vertical; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel-2); color: var(--text); }
+.activity-feedback-form textarea { box-sizing: border-box; width: 100%; padding: var(--space-2) var(--space-3); resize: vertical; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--panel-2); color: var(--text); }
 .activity-feedback-form textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .activity-feedback-form .btn { justify-self: start; }
 .activity-count { justify-self: end; font-size: .8rem; }

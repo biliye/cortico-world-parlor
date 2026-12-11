@@ -177,7 +177,7 @@ function resign(): void {
   min-width: 0;
   padding: 20px 7px 7px 20px;
   border: 1px solid #805536;
-  border-radius: 14px;
+  border-radius: var(--r-3);
   color: #50351f;
   background: linear-gradient(140deg, #e9c696, #d8a86e);
   box-shadow: 0 6px 16px #22130433, inset 0 0 0 2px #f6dcb577;
@@ -245,7 +245,7 @@ function resign(): void {
   aspect-ratio: 1;
   box-sizing: border-box;
   border: 1px solid currentColor;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   font-family: 'Songti SC', SimSun, serif;
   font-size: clamp(14px, 5.2cqw, 29px);
   font-weight: 700;
@@ -259,17 +259,17 @@ function resign(): void {
 .xiangqi-point.last { background: #ffeb9a66; }
 .xiangqi-point.target .piece { outline: 2px dotted #225148; }
 .xiangqi-point.selected { background: #386c5555; }
-.target-dot { width: 24%; aspect-ratio: 1; border-radius: 50%; background: #386c55; }
+.target-dot { width: 24%; aspect-ratio: 1; border-radius: var(--r-round); background: #386c55; }
 .xiangqi-side { display: grid; gap: 9px; }
 .xiangqi-side p { margin: 0; }
 .xiangqi-seats { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
-.xiangqi-seats li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid transparent; border-radius: 9px; overflow-wrap: anywhere; }
+.xiangqi-seats li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid transparent; border-radius: var(--r-2); overflow-wrap: anywhere; }
 .xiangqi-seats .current { border-color: var(--accent-border); background: var(--accent-soft); }
-.seat-color { border-radius: 50%; padding: 1px 5px; flex: none; font-weight: 700; color: #2e2722; background: #f6daaa; }
+.seat-color { border-radius: var(--r-round); padding: 1px 5px; flex: none; font-weight: 700; color: #2e2722; background: #f6daaa; }
 .seat-color.red { color: #9f2823; }
 .xiangqi-warning, .xiangqi-hint { padding: 4px 8px; border-left: 2px solid var(--accent-2); font-size: .875rem; }
 .xiangqi-warning { background: #d96b6b30; font-weight: 600; }
-.xiangqi-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); }
+.xiangqi-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--panel-2); }
 .xiangqi-result strong { flex: 1 1 180px; }
 @media (max-width: 690px) {
   .xiangqi-layout { grid-template-columns: minmax(0, 480px); gap: 12px; }
