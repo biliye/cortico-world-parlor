@@ -289,8 +289,8 @@ html.vue-app .extra-tools-list :is(.tool, .theme-picker) {
   padding: 0 12px;
   border-radius: var(--r-2);
 }
-html.vue-app .dm-outside { display: inline-flex; }
-html.vue-app .dm-in-menu { display: none; }
+html.vue-app .top-right .dm-outside { display: inline-flex; }
+html.vue-app .top-right .dm-in-menu { display: none; }
 /* 桌面端私聊就在顶条上，菜单按钮不再重复挂私聊未读角标。 */
 html.vue-app .top-right .tools-toggle .tool-badge { display: none; }
 html.vue-app .tool {
@@ -2115,8 +2115,8 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .tool-badge { top: 3px; right: 3px; }
   html.vue-app .top-right .tools-toggle { display: inline-flex; }
   html.vue-app .extra-tools { display: block; position: static; }
-  html.vue-app .dm-outside { display: none; }
-  html.vue-app .dm-in-menu { display: inline-flex; }
+  html.vue-app .top-right .dm-outside { display: none; }
+  html.vue-app .top-right .dm-in-menu { display: inline-flex; }
   html.vue-app .top-right .tools-toggle .tool-badge { display: grid; }
   html.vue-app .extra-tools-list {
     display: none;
