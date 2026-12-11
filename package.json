@@ -132,6 +132,7 @@
     "test:all": "node scripts/test.mjs all",
     "typecheck": "tsc --noEmit && pnpm typecheck:web && tsc --noEmit -p tsconfig.webui.json",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json",
+    "check:web-shapes": "node scripts/check-web-shapes.mjs",
     "sync:version": "node scripts/sync-release-version.mjs",
     "build:welcome": "node --experimental-strip-types scripts/build-welcome-rules.ts",
     "build:web": "node scripts/sync-release-version.mjs --check && vite build",

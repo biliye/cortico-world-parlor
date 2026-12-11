@@ -75,12 +75,12 @@ const latest = computed(() => lines.value.find(line => !line.empty));
 <style scoped>
 .coin-oracle { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; align-items: start; }
 .coin-oracle.complete { grid-template-columns: minmax(0, 1fr); }
-.coin-tray { display: grid; justify-items: center; gap: .65rem; padding: 0 .55rem 1rem; border-radius: .85rem; color: #ffe8ba; background: #3b2c20; }
+.coin-tray { display: grid; justify-items: center; gap: .65rem; padding: 0 .55rem 1rem; border-radius: var(--r-3); color: #ffe8ba; background: #3b2c20; }
 .tray-field { position: relative; display: grid; place-items: center; width: 100%; min-height: 9.8rem; overflow: hidden; background: radial-gradient(ellipse at center, #694e2e, transparent 72%); }
-.tray-field::before, .tray-field::after { content: ''; position: absolute; width: min(85%, 9rem); aspect-ratio: 1; border: 1px solid #e6bd7340; border-radius: 50%; }
+.tray-field::before, .tray-field::after { content: ''; position: absolute; width: min(85%, 9rem); aspect-ratio: 1; border: 1px solid #e6bd7340; border-radius: var(--r-round); }
 .tray-field::after { width: min(72%, 7.6rem); border-color: #e6bd732b; }
 .coins { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, 2.95rem); column-gap: .68rem; justify-items: center; perspective: 500px; }
-.copper { --tilt: -12deg; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; width: 100%; aspect-ratio: 1; padding: .26rem; border: 2px solid #bf995d; border-radius: 50%; transform: rotate(var(--tilt)); color: #3c2912; background: linear-gradient(145deg, #f4d596, #c39a5b 50%, #936632); box-shadow: inset 0 0 0 2px #7453327d, 0 .28rem .5rem #1b100b9c; font: 700 .69rem/1 SimSun, serif; }
+.copper { --tilt: -12deg; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; width: 100%; aspect-ratio: 1; padding: .26rem; border: 2px solid #bf995d; border-radius: var(--r-round); transform: rotate(var(--tilt)); color: #3c2912; background: linear-gradient(145deg, #f4d596, #c39a5b 50%, #936632); box-shadow: inset 0 0 0 2px #7453327d, 0 .28rem .5rem #1b100b9c; font: 700 .69rem/1 SimSun, serif; }
 .copper:first-child { --tilt: 9deg; grid-column: 1 / -1; width: 2.95rem; }
 .copper:last-child { --tilt: 17deg; }
 .inscription:nth-child(1) { grid-area: 1 / 2; }
@@ -98,16 +98,16 @@ const latest = computed(() => lines.value.find(line => !line.empty));
   45% { transform: translateY(-.95rem) rotateY(185deg) rotateZ(24deg); }
   100% { transform: rotateY(360deg) rotate(var(--tilt)); }
 }
-.coin-tray button { min-height: 2.75rem; padding: .48rem .85rem; color: #342313; background: #efd09a; border: 1px solid #fff1cf; border-radius: .48rem; font-weight: 700; }
+.coin-tray button { min-height: 2.75rem; padding: .48rem .85rem; color: #342313; background: #efd09a; border: 1px solid #fff1cf; border-radius: var(--r-2); font-weight: 700; }
 .coin-tray button:hover:not([aria-disabled='true']) { background: #ffe5b7; }
 .coin-tray button[aria-disabled='true'] { opacity: .75; cursor: wait; }
 .toss-caption { margin: 0; font-size: .78rem; text-align: center; }
-.coin-chart { min-width: 0; padding: .85rem; border: 1px solid var(--line-2); border-radius: .85rem; background: var(--panel-2); }
+.coin-chart { min-width: 0; padding: .85rem; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--panel-2); }
 .coin-chart header { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; }
 .coin-chart h3 { margin: 0; color: var(--text); font-size: .95rem; }
 .toss-count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .coin-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: .22rem; margin-block: .75rem .15rem; }
-.coin-steps i { height: 3px; border-radius: 2px; background: var(--line-2); }
+.coin-steps i { height: 3px; border-radius: var(--r-1); background: var(--line-2); }
 .coin-steps i.filled { background: var(--lime); }
 .coin-lines { display: grid; grid-template-columns: 1.05rem minmax(0, 1fr); gap: .2rem .45rem; align-items: center; margin-top: .55rem; }
 .coin-lines.changed { grid-template-columns: 1.05rem repeat(2, minmax(0, 1fr)); column-gap: .65rem; }
@@ -116,7 +116,7 @@ const latest = computed(() => lines.value.find(line => !line.empty));
 .line.moving { color: var(--red); }
 .line-mark { width: 1em; flex: none; font-size: .72rem; text-align: center; }
 .line-track { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 13%; align-items: center; max-width: 8rem; }
-.line-track::before, .line-track::after { content: ''; height: .3rem; border-radius: 2px; background: currentColor; }
+.line-track::before, .line-track::after { content: ''; height: .3rem; border-radius: var(--r-1); background: currentColor; }
 .line-track:is(.empty, .yang)::before { grid-column: 1 / -1; }
 .line-track:is(.empty, .yang)::after { display: none; }
 .line-track.empty::before { height: 1px; background: var(--line-2); }

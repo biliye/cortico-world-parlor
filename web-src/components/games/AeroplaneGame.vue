@@ -276,17 +276,17 @@ function resign(): void {
         <strong>{{ heading }}</strong>
         <span v-if="turnDetail">{{ turnDetail }}</span>
       </div>
-      <button v-if="canRoll" type="button" class="flight-action" :disabled="busy" @click="submit('roll')">掷骰</button>
+      <button v-if="canRoll" type="button" class="btn primary flight-action" :disabled="busy" @click="submit('roll')">掷骰</button>
       <div v-if="moves.length" class="flight-moves">
-        <button v-for="move in moves" :key="move.plane" type="button" class="flight-move" :disabled="busy"
+        <button v-for="move in moves" :key="move.plane" type="button" class="btn ghost flight-move" :disabled="busy"
           @click="submit('move', move.plane)" @pointerenter="preview = move.plane" @pointerleave="preview = null"
           @focus="preview = move.plane" @blur="preview = null">
           <b>{{ move.plane }} 号机</b>
           <span>{{ move.from === HANGAR ? '起飞' : positionText(move.to) }}{{ move.captures ? ` · 撞 ${move.captures} 架` : '' }}</span>
         </button>
       </div>
-      <button v-if="yours" type="button" class="flight-resign" :disabled="busy" @click="resign">认输</button>
-      <button v-if="winner && mySeat" type="button" class="flight-action" @click="ctx.rematch()">再来一局</button>
+      <button v-if="yours" type="button" class="link flight-resign" :disabled="busy" @click="resign">认输</button>
+      <button v-if="winner && mySeat" type="button" class="btn primary flight-action" @click="ctx.rematch()">再来一局</button>
     </section>
 
     <div class="flight-frame">
@@ -385,7 +385,7 @@ function resign(): void {
   min-width: 0;
   padding: clamp(7px, 1.5vw, 14px);
   border: 1px solid #805642;
-  border-radius: 18px;
+  border-radius: var(--r-4);
   background: linear-gradient(145deg, #a37255, #674332);
   box-shadow: 0 4px 0 #4b3228, 0 12px 24px #51322435;
 }
@@ -398,7 +398,7 @@ function resign(): void {
   width: 100%;
   aspect-ratio: 1;
   container-type: inline-size;
-  border-radius: 9px;
+  border-radius: var(--r-2);
   overflow: hidden;
   background-color: #faf1dd;
   background-image: linear-gradient(#ac895522 1px, transparent 1px), linear-gradient(90deg, #ac895522 1px, transparent 1px);
@@ -462,7 +462,7 @@ function resign(): void {
 .hub {
   background: #674634;
   color: #f7deb0;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   border: 1px solid #75543b;
   box-shadow: inset 0 0 0 2px #f7deb059;
 }
@@ -600,7 +600,7 @@ function resign(): void {
   padding: 15px;
   border: 1px solid #d5dfe6;
   border-top: 3px solid var(--flight-ink);
-  border-radius: 15px;
+  border-radius: var(--r-4);
   background: #fcfdff;
   box-shadow: 0 3px 12px #233b5012;
 }
@@ -614,7 +614,7 @@ function resign(): void {
   aspect-ratio: 1;
   box-sizing: border-box;
   border: 1px solid #d5dfe6;
-  border-radius: 11px;
+  border-radius: var(--r-3);
 }
 
 .flight-dice {
@@ -629,7 +629,7 @@ function resign(): void {
   box-shadow: 0 2px 0 #bdccd7;
 }
 
-.flight-dice i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.flight-dice i { width: 6px; height: 6px; border-radius: var(--r-round); background: currentColor; }
 .flight-dice span { grid-area: pip-5; font-weight: 800; line-height: 1; }
 .flight-dice.fresh-roll { animation: flight-dice-in 230ms ease-out; }
 @keyframes flight-dice-in { from { transform: rotate(-12deg) scale(.82); } to { transform: none; } }
@@ -648,31 +648,27 @@ function resign(): void {
 .flight-turn span { color: #536675; font-size: 12px; line-height: 1.5; }
 
 .flight-action, .flight-moves, .flight-resign { grid-column: 1 / -1; }
-.flight-action, .flight-move, .flight-resign {
-  min-height: 44px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  font: inherit;
-  cursor: pointer;
+.flight-control .btn {
+  height: auto;
+  min-height: var(--control-touch);
 }
 
 .flight-action {
-  background: var(--flight-ink);
-  color: #fff;
-  font-weight: 800;
+  --button-accent: var(--flight-ink);
+  --button-accent-ink: #fff;
   box-shadow: 0 2px 0 color-mix(in srgb, var(--flight-ink), #000 30%);
 }
 
 .flight-moves { display: grid; gap: 6px; min-width: 0; }
 
-.flight-move {
+.flight-control .flight-move {
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 2px 8px;
-  padding: 6px 10px;
+  gap: 2px var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-color: var(--flight-tint);
   background: #fff;
   color: var(--flight-ink);
@@ -682,19 +678,16 @@ function resign(): void {
 
 .flight-move span { font-size: 12px; }
 
-.flight-resign {
+.flight-control .flight-resign {
   justify-self: end;
-  min-height: 36px;
-  padding: 0 12px;
-  border-color: #ead7d4;
-  background: #fff;
+  min-height: var(--control-touch);
+  padding: 0 var(--space-3);
   color: #873c37;
   font-size: 12px;
 }
 
-.flight-action:hover:not(:disabled) { filter: brightness(1.15); }
-.flight-move:hover:not(:disabled), .flight-move:focus-visible { background: var(--flight-pale); }
-.flight-resign:hover:not(:disabled) { background: #fbebe8; }
+.flight-control .flight-move:is(:hover:not(:disabled), :focus-visible) { background: var(--flight-pale); }
+.flight-control .flight-resign:hover:not(:disabled) { text-decoration: underline; }
 .flight-control button:focus-visible { outline: 2px solid #234968; outline-offset: 2px; }
 .flight-control button:disabled { opacity: .65; cursor: wait; }
 
@@ -702,7 +695,7 @@ function resign(): void {
   grid-area: roster;
   overflow: hidden;
   border: 1px solid #d5dfe6;
-  border-radius: 15px;
+  border-radius: var(--r-4);
   background: #fcfdff;
 }
 
@@ -722,7 +715,7 @@ function resign(): void {
   min-width: 0;
   padding: 6px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--r-2);
 }
 
 .flight-seats li.current { border-color: var(--flight-tint); background: var(--flight-pale); }
@@ -733,7 +726,7 @@ function resign(): void {
   place-items: center;
   width: 28px;
   aspect-ratio: 1;
-  border-radius: 7px;
+  border-radius: var(--r-2);
   background: var(--flight-pale);
   color: var(--flight-ink);
 }
@@ -749,7 +742,7 @@ function resign(): void {
 .seat-entry small {
   margin-inline-start: 5px;
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   background: var(--flight-pale);
   color: var(--flight-ink);
   font-size: 10px;
@@ -757,7 +750,7 @@ function resign(): void {
 
 .seat-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .seat-segments { display: flex; gap: 3px; }
-.seat-segments i { width: 9px; height: 5px; border-radius: 2px; background: #dde6ec; }
+.seat-segments i { width: 9px; height: 5px; border-radius: var(--r-1); background: #dde6ec; }
 .seat-segments .landed { background: var(--flight-ink); }
 .seat-count { color: #536675; font-size: 11px; line-height: 1; white-space: nowrap; }
 

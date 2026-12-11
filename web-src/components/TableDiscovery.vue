@@ -56,7 +56,7 @@ async function copy(): Promise<void> {
 <style scoped>
 .table-recruit { margin-block: 16px; }
 .table-recruit-label { display: block; margin-block: 18px 8px; }
-.table-recruit textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #7778); border-radius: 10px; margin-bottom: 12px; }
+.table-recruit textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #7778); border-radius: var(--r-2); margin-bottom: 12px; }
 .table-recruit-link { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 .table-recruit-link a { color: inherit; overflow-wrap: anywhere; font-size: 12px; }
 </style>

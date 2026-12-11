@@ -124,7 +124,7 @@ function advance(): void {
 .survey-step { margin: 0; color: var(--accent); font-size: .85rem; font-weight: 600; }
 .survey-hint { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.55; }
 .survey-options { display: grid; gap: .5rem; padding: 0; border: 0; margin: 1rem 0 0; min-inline-size: 0; }
-.survey-option { display: flex; align-items: center; gap: .65rem; min-height: 44px; padding: .45rem .75rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel); cursor: pointer; }
+.survey-option { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-touch); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--panel); cursor: pointer; }
 .survey-option.selected { background: var(--accent-soft); border-color: var(--accent-border); }
 .survey-option:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .survey-option:has(input:disabled) { cursor: default; opacity: .65; }
@@ -141,7 +141,7 @@ function advance(): void {
   accent-color: var(--accent);
 }
 .survey-note { display: grid; gap: .35rem; margin-block: 1.1rem; }
-.survey-note textarea { box-sizing: border-box; width: 100%; min-height: 5rem; padding: .55rem .7rem; resize: vertical; border: 1px solid var(--line); border-radius: .65rem; color: var(--text); background: var(--panel); }
+.survey-note textarea { box-sizing: border-box; width: 100%; min-height: 5rem; padding: var(--space-2) var(--space-3); resize: vertical; border: 1px solid var(--line); border-radius: var(--r-2); color: var(--text); background: var(--panel); }
 .survey-note textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .survey-count { justify-self: end; color: var(--muted); font-size: .8rem; }
 .survey-error { color: var(--bad); }

@@ -251,7 +251,7 @@ async function createRoom(): Promise<void> {
              原先「找一桌」挂在右栏正中，正好压住茶柜。 -->
         <div class="hero-dock">
           <div v-if="model.current" class="hero-now">
-            <span class="hero-now-kicker"><i class="dot" />热闹正在发生 / PARLOR CLUB</span>
+            <span class="hero-now-kicker"><i class="dot" />热闹正在发生</span>
             <div class="hero-now-row">
               <div class="hero-now-main">
                 <h2>{{ model.current.name }}</h2>

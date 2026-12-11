@@ -36,14 +36,14 @@ defineEmits<{ retry: [] }>();
 }
 .transit-symbol {
   display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 30px;
-  border: 1px solid var(--line-2); border-radius: 50%; background: var(--bg-soft); color: var(--lime);
+  border: 1px solid var(--line-2); border-radius: var(--r-round); background: var(--bg-soft); color: var(--lime);
 }
 .transit-symbol :deep(svg.icon) { width: 32px; height: 32px; }
 .transit-route { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .transit-route b { font-weight: 500; color: var(--text); }
 .transit-content h1 { margin: 0; font-size: clamp(25px, 4vw, 32px); line-height: 1.35; font-weight: 600; letter-spacing: .02em; overflow-wrap: anywhere; text-wrap: balance; }
 .transit-description { margin: 16px 0 0; color: var(--muted); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
-.transit-track { width: 100px; height: 3px; margin: 30px auto 0; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.transit-track { width: 100px; height: 3px; margin: 30px auto 0; border-radius: var(--r-1); background: var(--line-2); overflow: hidden; }
 .transit-track span { display: block; width: 36px; height: 100%; border-radius: inherit; background: var(--lime); animation: transit-travel 1.2s ease-in-out infinite alternate; }
 .is-returning .transit-track span { animation-direction: alternate-reverse; }
 .transit-retry { margin-top: 28px; width: min(100%, 160px); min-width: 0; transition: transform 150ms ease; }

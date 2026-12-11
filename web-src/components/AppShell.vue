@@ -39,6 +39,10 @@ const ratingsOpen = ref(false);
 const giftOpen = ref(false);
 const leavingRoom = ref(false);
 const toolsOpen = ref(false);
+// Keep in sync with the compact top bar breakpoint in night.css.
+const compactToolsQuery = window.matchMedia('(max-width: 900px)');
+const compactTools = ref(compactToolsQuery.matches);
+const toolsUnread = computed(() => compactTools.value && !toolsOpen.value && !seat.value?.guest ? dmUnread.value : 0);
 const toolsRegion = ref<HTMLElement | null>(null);
 const toolsToggle = ref<HTMLButtonElement | null>(null);
 const stageBody = ref<HTMLElement | null>(null);
@@ -119,12 +123,18 @@ function dismissTools(event: Event): void {
   if (!(target instanceof Node) || !toolsRegion.value?.contains(target)) closeTools();
 }
 
+function updateToolsLayout(event: MediaQueryListEvent): void {
+  compactTools.value = event.matches;
+}
+
 onMounted(() => {
   if (!seat.value?.guest) void loadThreads();
+  compactToolsQuery.addEventListener('change', updateToolsLayout);
   document.addEventListener('pointerdown', dismissTools);
   document.addEventListener('focusin', dismissTools);
 });
 onBeforeUnmount(() => {
+  compactToolsQuery.removeEventListener('change', updateToolsLayout);
   document.removeEventListener('pointerdown', dismissTools);
   document.removeEventListener('focusin', dismissTools);
 });
@@ -179,7 +189,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <main id="main" class="stage" aria-label="大厅、客厅与牌桌">
-      <header class="topbar">
+      <header class="topbar" :class="{ 'tools-open': toolsOpen }">
         <a class="brand" href="/play"><b>鲸语</b><span>PARLOR CLUB</span></a>
         <span v-if="view === 'divination'" class="room-pill"><span class="room-pill-name">问卦阁</span></span>
         <span v-else-if="view === 'activity'" class="room-pill"><span class="room-pill-name">活动厅</span></span>
@@ -198,10 +208,10 @@ onBeforeUnmount(() => {
           <div ref="toolsRegion" class="extra-tools" :class="{ 'is-open': toolsOpen }"
             @keydown.esc="closeTools(true)">
             <button ref="toolsToggle" class="tool tools-toggle" type="button"
-              :aria-label="!toolsOpen && dmUnread ? '更多工具，私聊未读 ' + dmUnread + ' 条' : '更多工具'"
+              :aria-label="toolsUnread ? '更多工具，私聊未读 ' + toolsUnread + ' 条' : '更多工具'"
               aria-controls="extra-tools" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
               <Icon :name="toolsOpen ? 'close' : 'menu'" /><span class="tool-label">更多</span>
-              <span v-if="!toolsOpen && dmUnread" class="tool-badge" aria-hidden="true">{{ dmUnread }}</span>
+              <span v-if="toolsUnread" class="tool-badge" aria-hidden="true">{{ toolsUnread }}</span>
             </button>
             <div id="extra-tools" class="extra-tools-list">
               <button v-if="gateway && seat && view !== 'divination' && view !== 'activity'" class="tool" type="button" title="离开客厅" aria-label="离开客厅"
@@ -215,14 +225,14 @@ onBeforeUnmount(() => {
                 <Icon name="tea" /><span class="tool-label">茶点</span>
               </button>
               <ThemePicker />
-              <button v-if="!seat?.guest" class="tool dm-in-menu" type="button" title="私聊" data-open-dm
+              <button v-if="compactTools && !seat?.guest" class="tool dm-in-menu" type="button" title="私聊" data-open-dm
                 :aria-label="dmUnread ? '私聊，未读 ' + dmUnread + ' 条' : '私聊'" @click="closeTools(true); toggleDm()">
                 <Icon name="user" /><span class="tool-label">私聊</span>
                 <span v-if="dmUnread" class="tool-badge">{{ dmUnread }}</span>
               </button>
             </div>
           </div>
-          <button v-if="!seat?.guest" class="tool dm-outside" type="button" title="私聊" data-open-dm
+          <button v-if="!compactTools && !seat?.guest" class="tool dm-outside" type="button" title="私聊" data-open-dm
             :aria-label="dmUnread ? '私聊，未读 ' + dmUnread + ' 条' : '私聊'" @click="toggleDm()">
             <Icon name="user" /><span class="tool-label">私聊</span>
             <span v-if="dmUnread" class="tool-badge">{{ dmUnread }}</span>

@@ -713,7 +713,7 @@ onBeforeUnmount(() => {
                 <button
                   v-for="no in voteTargets"
                   :key="'vote-target-' + no"
-                  class="wf-chip"
+                  class="btn ghost small wf-chip"
                   :class="{ 'is-active': votePick?.target === no }"
                   type="button"
                   @click="votePick = { target: no }"
@@ -743,7 +743,7 @@ onBeforeUnmount(() => {
                   <button
                     v-for="no in wolfTargets"
                     :key="'wolf-target-' + no"
-                    class="wf-chip"
+                    class="btn ghost small wf-chip"
                     :class="{ 'is-active': wolfKillPick === no }"
                     type="button"
                     @click="wolfKillPick = wolfKillPick === no ? null : no"
@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
                   <button
                     v-for="no in targetsAliveOthers"
                     :key="'inspect-target-' + no"
-                    class="wf-chip"
+                    class="btn ghost small wf-chip"
                     :class="{ 'is-active': inspectPick === no }"
                     type="button"
                     @click="inspectPick = no"
@@ -787,7 +787,7 @@ onBeforeUnmount(() => {
                 <button
                   v-for="seat in seats.filter((entry) => entry.seatNo && canTarget(entry.seatNo))"
                   :key="seat.seatNo"
-                  class="wf-chip"
+                    class="btn ghost small wf-chip"
                   :class="{ 'is-active': guardPick === seat.seatNo }"
                   type="button"
                   @click="guardPick = seat.seatNo!"
@@ -806,7 +806,7 @@ onBeforeUnmount(() => {
                 <button
                   v-for="no in targetsAliveOthers"
                   :key="'poison-target-' + no"
-                  class="wf-chip"
+                    class="btn ghost small wf-chip"
                   :class="{ 'is-active': poisonPick === no }"
                   type="button"
                   @click="poisonPick = no"
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
                 <button
                   v-for="no in targetsAliveOthers"
                   :key="'shoot-target-' + no"
-                  class="wf-chip"
+                    class="btn ghost small wf-chip"
                   :class="{ 'is-active': shootPick === no }"
                   type="button"
                   @click="shootPick = no"
@@ -900,7 +900,7 @@ onBeforeUnmount(() => {
                     <button
                       v-for="seat in seats"
                       :key="'people-' + seat.seatNo"
-                      class="wf-chip"
+                      class="btn ghost small wf-chip"
                       :class="{ 'is-active': playerFilter === seat.seatNo }"
                       type="button"
                       @click="playerFilter = seat.seatNo ?? 0"
@@ -1061,7 +1061,7 @@ onBeforeUnmount(() => {
 .wf-room-summary p { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .wf-room-summary .wf-table-id { font-size: 12px; overflow-wrap: anywhere; }
 .wf-round-summary dl { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; }
-.wf-round-summary dl div { flex: 1 1 38px; padding: 6px; border-radius: 9px; background: var(--panel); }
+.wf-round-summary dl div { flex: 1 1 38px; padding: 6px; border-radius: var(--r-2); background: var(--panel); }
 .wf-round-summary dt { color: var(--muted); font-size: 11px; }
 .wf-round-summary dd { margin: 0; font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
@@ -1074,7 +1074,7 @@ onBeforeUnmount(() => {
   padding: 14px 12px;
   text-align: left;
   border: 1px solid #e4cb8c55;
-  border-radius: 16px;
+  border-radius: var(--r-4);
   background: radial-gradient(ellipse at 45% 0%, #e4cb8c29, transparent 67%), linear-gradient(152deg, #203e34, #122b25);
   color: #fff2cf;
 }
@@ -1102,7 +1102,7 @@ onBeforeUnmount(() => {
   margin-inline: auto;
   min-height: 340px;
   aspect-ratio: 1.36;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   isolation: isolate;
   border: 1px solid #597f65;
   background: radial-gradient(ellipse at 49% 41%, #4c7358, #2e5845 54%, #15392f 92%);
@@ -1151,7 +1151,7 @@ onBeforeUnmount(() => {
 .wf-core-sub.is-picked {
   padding: 2px 8px;
   border: 1px solid #ffd4ac85;
-  border-radius: 99px;
+  border-radius: var(--r-pill);
   background: #112d24cc;
   color: #ffe7cd;
 }
@@ -1204,7 +1204,7 @@ onBeforeUnmount(() => {
   width: clamp(36px, 3.7vw, 54px);
   aspect-ratio: 1;
   border: 1px solid #dcebd460;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: linear-gradient(145deg, #e2efde36, #102f2988);
   box-shadow: 0 4px 12px #061b2440;
   font-size: clamp(15px, 1.45vw, 22px);
@@ -1235,7 +1235,7 @@ onBeforeUnmount(() => {
 
 .wf-actionbar, .wf-room-chat > .wf-composer {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-3);
   background: var(--panel);
   padding: 10px;
 }
@@ -1271,6 +1271,7 @@ onBeforeUnmount(() => {
   background: var(--panel-2);
   color: var(--text);
   border-color: var(--line-2);
+  border-radius: var(--r-2);
 }
 .wf-main .wf-chip { border-color: var(--line-2); color: var(--text); }
 .wf-main .wf-chip.is-active {
@@ -1281,7 +1282,7 @@ onBeforeUnmount(() => {
 .game-werewolf .wf-end-banner {
   padding: clamp(18px, 3vw, 34px);
   border: 1px solid #dfc78852;
-  border-radius: var(--radius);
+  border-radius: var(--r-4);
   background: radial-gradient(ellipse at 10% 0%, #dbc77b31, transparent 70%), #17352d;
   color: #fff1cc;
 }

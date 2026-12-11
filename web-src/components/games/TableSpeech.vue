@@ -36,7 +36,7 @@ const speech = computed(() => tableSpeech(props.table, props.sender));
   max-width: min(170px, 22vw);
   padding: 6px 10px;
   border: 1px solid #786048;
-  border-radius: 10px;
+  border-radius: var(--r-2);
   background: #33251d;
   color: #fff1db;
   box-shadow: 0 3px 10px #0005;

@@ -27,11 +27,23 @@ html.vue-app {
   --paper: #f4efdf;
   --paper-ink: #2a1a10;
   --red: #c9553c;
-  /* 圆角四档：1 标签与 28px 以下的小图标按钮，2 按钮与输入，3 面板内卡片，4 大卡片与弹层。 */
+  /* 圆角四档：标签、控件、面板内卡片、大卡片与弹层。 */
   --r-1: 4px;
   --r-2: 8px;
   --r-3: 12px;
   --r-4: 16px;
+  --r-pill: 999px;
+  --r-round: 50%;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --control-small: 30px;
+  --control-icon: 34px;
+  --control-height: 38px;
+  --control-touch: 44px;
+  --control-large: 48px;
+  --caption-size: 11px;
   --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
   --num: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", var(--font);
   color-scheme: dark;
@@ -93,9 +105,9 @@ html.vue-app .skip-link {
   left: 12px;
   top: -48px;
   z-index: 200;
-  height: 34px;
+  height: var(--control-icon);
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--r-2);
   background: var(--lime);
   color: var(--lime-ink);
   font-size: 12.5px;
@@ -184,7 +196,7 @@ html.vue-app .rail-parent:hover { color: var(--muted); }
 html.vue-app .rail-me {
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   display: grid;
   place-items: center;
   background: linear-gradient(160deg, #f1e3b6, #cbb87e);
@@ -204,10 +216,11 @@ html.vue-app .stage { position: relative; min-width: 0; height: 100vh; overflow:
 html.vue-app .stage-body { height: 100%; overflow-y: auto; overflow-x: hidden; padding-top: 92px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 
 html.vue-app .topbar {
+  --topbar-height: 84px;
   position: absolute;
   inset: 0 0 auto 0;
   z-index: 30;
-  height: 84px;
+  height: var(--topbar-height);
   margin: 0;
   border: 0;
   display: flex;
@@ -217,6 +230,7 @@ html.vue-app .topbar {
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 94%, transparent), color-mix(in srgb, var(--bg) 55%, transparent) 70%, transparent);
   backdrop-filter: blur(8px);
 }
+html.vue-app .topbar.tools-open { z-index: 41; }
 html.vue-app .topbar .brand {
   position: static;
   width: auto;
@@ -230,12 +244,12 @@ html.vue-app .topbar .brand {
   color: var(--text);
 }
 html.vue-app .brand b { font-size: 21px; font-weight: 700; letter-spacing: .06em; }
-html.vue-app .brand span { font-family: var(--num); font-size: 9px; letter-spacing: .3em; color: var(--muted); }
+html.vue-app .brand span { font-family: var(--num); font-size: var(--caption-size); letter-spacing: .22em; color: var(--muted); }
 html.vue-app .topbar .room-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  height: var(--control-icon);
   padding: 0 12px;
   border-radius: var(--r-2);
   border: 1px solid var(--line-2);
@@ -251,31 +265,35 @@ html.vue-app .presence b { color: var(--lime); font-family: var(--num); font-wei
 html.vue-app .pulse {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--lime);
   box-shadow: 0 0 0 3px rgba(240, 185, 94, .12);
 }
 html.vue-app .pulse.off { background: var(--lamp); box-shadow: 0 0 0 3px rgba(243, 214, 160, .12); }
-html.vue-app .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lime); flex: none; }
+html.vue-app .live-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--lime); flex: none; }
 html.vue-app .live-dot.off { background: var(--lamp); }
 html.vue-app .conn-chip {
   font-size: 11px;
   color: var(--lamp);
   border: 1px solid rgba(243, 214, 160, .3);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   padding: 2px 9px;
 }
-html.vue-app .top-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+html.vue-app .top-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
 /* 「更多」菜单：桌面端也收成一颗按钮。退厅、榜单、茶点、外观进菜单，私聊留在顶条上。 */
 html.vue-app .extra-tools { display: block; position: relative; }
 html.vue-app .extra-tools-list {
   display: none;
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--space-1));
   right: 0;
   z-index: 2;
   width: 176px;
-  padding: 4px;
+  max-height: max(var(--control-height), calc(100dvh - var(--bottom-rail, 0px) - var(--topbar-height) - env(safe-area-inset-top) - var(--space-1)));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  padding: var(--space-1);
   border: 1px solid var(--line-2);
   border-radius: var(--r-3);
   background: var(--panel);
@@ -285,22 +303,18 @@ html.vue-app .extra-tools.is-open .extra-tools-list { display: grid; }
 html.vue-app .extra-tools-list :is(.tool, .theme-picker) {
   justify-content: flex-start;
   width: 100%;
-  height: 38px;
-  padding: 0 12px;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
   border-radius: var(--r-2);
 }
-html.vue-app .top-right .dm-outside { display: inline-flex; }
-html.vue-app .top-right .dm-in-menu { display: none; }
-/* 桌面端私聊就在顶条上，菜单按钮不再重复挂私聊未读角标。 */
-html.vue-app .top-right .tools-toggle .tool-badge { display: none; }
 html.vue-app .tool {
   position: relative;
-  height: 34px;
-  padding: 0 12px;
+  height: var(--control-icon);
+  padding: 0 var(--space-3);
   border-radius: var(--r-2);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   font-size: 12.5px;
   color: var(--muted);
   border: 1px solid transparent;
@@ -315,7 +329,7 @@ html.vue-app .tool-badge {
   min-width: 15px;
   height: 15px;
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--lime);
   color: var(--lime-ink);
   font-family: var(--num);
@@ -331,7 +345,7 @@ html.vue-app .theme-picker {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  height: var(--control-icon);
   padding: 0 11px;
   border-radius: var(--r-2);
   border: 1px solid transparent;
@@ -361,7 +375,7 @@ html.vue-app .eyebrow {
   align-items: center;
   gap: 12px;
   font-family: var(--num);
-  font-size: 10.5px;
+  font-size: var(--caption-size);
   letter-spacing: .26em;
   color: var(--lime);
   font-weight: 600;
@@ -373,25 +387,26 @@ html.vue-app .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: var(--space-2);
   border-radius: var(--r-2);
   border: 1px solid var(--line-2);
-  background: rgba(255, 255, 255, .04);
+  background: transparent;
   color: var(--text);
   font-size: 13px;
-  padding: 0 16px;
-  height: 38px;
+  padding: 0 var(--space-4);
+  height: var(--control-height);
+  min-height: var(--control-height);
   transition: background .18s, border-color .18s, color .18s;
 }
 html.vue-app .btn:hover:not(:disabled) { border-color: rgba(240, 185, 94, .45); background: rgba(255, 255, 255, .07); }
-html.vue-app .btn.small { height: 30px; padding: 0 12px; font-size: 12px; }
+html.vue-app .btn.small { height: var(--control-small); min-height: var(--control-small); padding: 0 var(--space-3); font-size: 12px; }
 html.vue-app .btn.primary {
-  background: var(--lime);
-  border-color: var(--lime);
-  color: var(--lime-ink);
+  background: var(--button-accent, var(--lime));
+  border-color: var(--button-accent, var(--lime));
+  color: var(--button-accent-ink, var(--lime-ink));
   font-weight: 700;
 }
-html.vue-app .btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
+html.vue-app .btn.primary:hover:not(:disabled) { background: var(--button-accent, var(--lime)); border-color: var(--button-accent, var(--lime)); color: var(--button-accent-ink, var(--lime-ink)); filter: brightness(1.05); }
 html.vue-app .btn.ghost { background: transparent; }
 /* 禁用态：两套外观都要读得清（浅色下不能靠透明度糊掉字） */
 html.vue-app .btn:disabled {
@@ -570,8 +585,8 @@ html.vue-app .hero-now {
 }
 html.vue-app .hero-now .hero-actions-inline { margin-top: 14px; }
 html.vue-app .cta {
-  height: 50px;
-  padding: 0 20px;
+  height: var(--control-large);
+  padding: 0 var(--space-4);
   border-radius: var(--r-2);
   background: var(--lime);
   color: var(--lime-ink);
@@ -604,7 +619,7 @@ html.vue-app .hero-now-kicker {
   color: var(--dim);
   white-space: nowrap;
 }
-html.vue-app .hero-now .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--lamp); flex: none; }
+html.vue-app .hero-now .dot { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--lamp); flex: none; }
 html.vue-app .hero-now-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 24px; margin-top: 8px; }
 html.vue-app .hero-now-main { min-width: 0; flex: 0 1 auto; }
 html.vue-app .hero-now-main h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
@@ -612,10 +627,10 @@ html.vue-app .hero-now-main > p { margin: 6px 0 0; font-size: 13px; line-height:
 html.vue-app .hero-now-meta { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px !important; color: var(--dim) !important; }
 html.vue-app .hero-now-meta b { color: var(--text); font-family: var(--num); font-size: 13.5px; }
 html.vue-app .hero-carousel { display: flex; align-items: center; gap: 7px; flex: none; padding-bottom: 4px; }
-html.vue-app .car-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-1);
+html.vue-app :is(.car-btn, .car-pause) {
+  width: var(--control-icon);
+  height: var(--control-icon);
+  border-radius: var(--r-2);
   border: 1px solid var(--line-2);
   color: var(--muted);
   display: grid;
@@ -624,10 +639,11 @@ html.vue-app .car-btn {
 }
 html.vue-app .car-btn:hover { color: var(--text); border-color: rgba(240, 185, 94, .5); }
 html.vue-app .car-count { font-family: var(--num); font-size: 10.5px; color: var(--dim); letter-spacing: .08em; }
-html.vue-app .car-dots { display: flex; align-items: center; gap: 5px; }
-html.vue-app .car-dot { width: 5px; height: 5px; border-radius: 99px; background: var(--line-2); padding: 0; }
-html.vue-app .car-dot.is-on { width: 15px; background: var(--lime); }
-html.vue-app .car-pause { width: 24px; height: 24px; border-radius: var(--r-1); display: grid; place-items: center; font-size: 9px; color: var(--dim); border: 1px solid transparent; }
+html.vue-app .car-dots { display: flex; align-items: center; }
+html.vue-app .car-dot { width: var(--space-4); height: var(--control-small); display: grid; place-items: center; padding: 0; }
+html.vue-app .car-dot::before { content: ''; width: 5px; height: 5px; border-radius: var(--r-round); background: var(--line-2); }
+html.vue-app .car-dot.is-on::before { background: var(--lime); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lime) 28%, transparent); }
+html.vue-app .car-pause { color: var(--dim); border-color: transparent; }
 html.vue-app .car-pause:hover { color: var(--muted); border-color: var(--line-2); }
 
 /* 首屏的静态茶馆（绿绒桌 + 三张扑克 + 吊灯）在 2026-11-07 撤掉了：
@@ -636,7 +652,7 @@ html.vue-app .car-pause:hover { color: var(--muted); border-color: var(--line-2)
 html.vue-app .scard {
   width: 56px;
   height: 78px;
-  border-radius: 7px;
+  border-radius: var(--r-2);
   flex: none;
   background: linear-gradient(160deg, #fbf8ec, var(--paper));
   color: var(--paper-ink);
@@ -706,7 +722,7 @@ html.vue-app .rchip {
 }
 html.vue-app .rchip:hover { transform: translateY(-3px); border-color: rgba(240, 185, 94, .3); }
 html.vue-app .rchip-top { display: flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: .08em; color: var(--dim); }
-html.vue-app .rchip-top .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--lime); flex: none; }
+html.vue-app .rchip-top .dot { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--lime); flex: none; }
 html.vue-app .rchip-top .dot.live { background: var(--lamp); }
 html.vue-app .rchip-name { font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
 html.vue-app .rchip-meta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: var(--dim); }
@@ -827,7 +843,7 @@ html.vue-app .notice-item::before {
   top: 6px;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--lamp);
 }
 html.vue-app .notice-item::after {
@@ -876,10 +892,10 @@ html.vue-app .search {
 html.vue-app .search::placeholder { color: var(--dim); }
 html.vue-app .search:focus { border-color: rgba(240, 185, 94, .4); }
 /* 五种玩法后会比三个按钮宽，允许在窄屏折行，别把整条筛选挤出目录头。 */
-html.vue-app .filters { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; gap: 0; padding: 0; border-radius: var(--r-2); border: 1px solid var(--line); }
-html.vue-app .filter { height: 28px; padding: 0 13px; border-radius: var(--r-2); font-size: 12px; color: var(--muted); }
+html.vue-app .filters { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; border-bottom: 1px solid var(--line); }
+html.vue-app .filter { height: var(--control-small); padding: 0 var(--space-3); border-radius: 0; font-size: 12px; color: var(--muted); }
 html.vue-app .filter:hover { color: var(--text); }
-html.vue-app .filter.is-on { background: rgba(240, 185, 94, .14); color: var(--lime); }
+html.vue-app .filter.is-on { box-shadow: inset 0 -2px var(--lime); color: var(--lime); }
 html.vue-app .refresh { font-size: 12px; color: var(--dim); padding: 4px 2px; }
 html.vue-app .refresh:hover { color: var(--lime); }
 html.vue-app .directory-pagination {
@@ -931,7 +947,7 @@ html.vue-app .poster-motif .die {
   position: absolute;
   width: 46px;
   height: 46px;
-  border-radius: 10px;
+  border-radius: var(--r-2);
   background: linear-gradient(155deg, #f6f1df, #ded6bd);
   box-shadow: 0 12px 22px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .55);
 }
@@ -943,12 +959,12 @@ html.vue-app .poster-motif .die::after {
   position: absolute;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: #26302a;
 }
 html.vue-app .poster-motif .die::before { left: 9px; top: 9px; box-shadow: 19px 0 0 #26302a, 0 19px 0 #26302a, 19px 19px 0 #26302a; }
 html.vue-app .poster-motif .die::after { right: 9px; bottom: 9px; }
-html.vue-app .poster-motif i:not(.die) { position: absolute; display: block; width: 30px; height: 44px; border-radius: 4px;
+html.vue-app .poster-motif i:not(.die) { position: absolute; display: block; width: 30px; height: 44px; border-radius: var(--r-1);
   background: linear-gradient(160deg, #fbf8ec, var(--paper)); color: var(--paper-ink);
   font-style: normal; font-size: 11px; font-weight: 600; font-family: var(--num);
   text-align: left; padding: 4px 5px; box-shadow: 0 8px 16px rgba(0, 0, 0, .35); }
@@ -962,7 +978,7 @@ html.vue-app .poster-motif i.moon-disc {
   top: 42%;
   width: 56px;
   height: 56px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   transform: translate(-50%, -50%);
   background: radial-gradient(circle at 36% 32%, #fdf6e2, #e8dbb8 62%, #c9b98f);
   box-shadow: 0 0 32px rgba(244, 231, 196, .28);
@@ -973,7 +989,7 @@ html.vue-app .poster-motif i.moon-disc::after {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: radial-gradient(circle at 118% 118%, rgba(21, 28, 42, .92) 0 34%, transparent 62%);
 }
 html.vue-app .poster-chip {
@@ -986,7 +1002,7 @@ html.vue-app .poster-chip {
   gap: 6px;
   height: 23px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: 10px;
   letter-spacing: .06em;
   background: rgba(10, 6, 3, .5);
@@ -994,16 +1010,16 @@ html.vue-app .poster-chip {
   color: #dfe9d9;
 }
 html.vue-app .poster-chip.live { color: var(--lamp); border-color: rgba(243, 214, 160, .35); }
-html.vue-app .poster-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--lime); }
+html.vue-app .poster-chip .dot { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--lime); }
 html.vue-app .poster-chip .dot.live { background: var(--lamp); }
 html.vue-app .poster-fav {
   position: absolute;
   right: 9px;
   top: 9px;
   z-index: 3;
-  width: 27px;
-  height: 27px;
-  border-radius: var(--r-1);
+  width: var(--control-icon);
+  height: var(--control-icon);
+  border-radius: var(--r-2);
   display: grid;
   place-items: center;
   font-size: 13px;
@@ -1076,7 +1092,7 @@ html.vue-app .mine-title { display: flex; align-items: baseline; gap: 10px; }
 html.vue-app .mine-title h3 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 html.vue-app .mine-tag {
   font-size: 10px; letter-spacing: .08em; color: var(--muted);
-  border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 8px;
+  border: 1px solid var(--line-2); border-radius: var(--r-pill); padding: 1px 8px;
 }
 html.vue-app .mine-copy > p { margin: 7px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 html.vue-app .mine-meta { margin-top: 9px; display: flex; align-items: baseline; gap: 7px; font-size: 11.5px; color: var(--muted); }
@@ -1093,7 +1109,7 @@ html.vue-app .mine-card.add {
   color: var(--muted);
 }
 html.vue-app .mine-card.add .add-plus {
-  width: 46px; height: 46px; border-radius: 50%;
+  width: var(--control-icon); height: var(--control-icon); border-radius: var(--r-2);
   display: grid; place-items: center;
   font-size: 22px; font-weight: 300;
   border: 1px dashed rgba(240, 185, 94, .4);
@@ -1111,7 +1127,7 @@ html.vue-app .fav-row {
   gap: 16px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--r-3);
+  border-radius: var(--r-4);
   background: var(--panel);
   transition: border-color .2s, transform .2s, background .2s;
 }
@@ -1127,12 +1143,12 @@ html.vue-app .fav-thumb {
 html.vue-app .fav-thumb.art-cards { background: radial-gradient(120% 130% at 70% 10%, #356a4f 0%, #24493a 52%, #162d25 100%); }
 html.vue-app .fav-thumb.art-moon { background: radial-gradient(120% 130% at 30% 6%, #40506e 0%, #28324a 46%, #151c2a 100%); }
 html.vue-app .fav-thumb.art-dice { background: radial-gradient(120% 130% at 66% 4%, #4b5b3c 0%, #2f3c2a 50%, #1a2419 100%); }
-html.vue-app .fav-thumb .poster-motif i:not(.die) { width: 22px; height: 32px; font-size: 8px; padding: 3px 3px; border-radius: 3px; }
+html.vue-app .fav-thumb .poster-motif i:not(.die) { width: 22px; height: 32px; font-size: 8px; padding: 3px 3px; border-radius: var(--r-1); }
 html.vue-app .fav-thumb .poster-motif i:nth-child(1) { left: 44%; top: 38%; }
 html.vue-app .fav-thumb .poster-motif i:nth-child(2) { left: 49%; top: 34%; }
 html.vue-app .fav-thumb .poster-motif i:nth-child(3) { left: 54%; top: 38%; }
 html.vue-app .fav-thumb .poster-motif i.moon-disc { width: 34px; height: 34px; }
-html.vue-app .fav-thumb .poster-motif .die { width: 28px; height: 28px; border-radius: 6px; }
+html.vue-app .fav-thumb .poster-motif .die { width: 28px; height: 28px; border-radius: var(--r-1); }
 html.vue-app .fav-thumb .poster-motif .die::before { width: 4px; height: 4px; left: 5px; top: 5px; box-shadow: 11px 0 0 #26302a, 0 11px 0 #26302a, 11px 11px 0 #26302a; }
 html.vue-app .fav-thumb .poster-motif .die::after { right: 5px; bottom: 5px; width: 4px; height: 4px; }
 html.vue-app .fav-copy { flex: 1; min-width: 0; }
@@ -1144,7 +1160,7 @@ html.vue-app .fav-copy p {
 html.vue-app .fav-meta { margin-top: 7px; display: flex; align-items: baseline; gap: 7px; font-size: 11px; color: var(--muted); }
 html.vue-app .fav-meta b { color: var(--text); font-family: var(--num); font-weight: 600; }
 html.vue-app .fav-star {
-  width: 34px; height: 34px; border-radius: var(--r-2); flex: none;
+  width: var(--control-icon); height: var(--control-icon); border-radius: var(--r-2); flex: none;
   display: grid; place-items: center;
   border: 1px solid rgba(240, 185, 94, .28);
   background: rgba(240, 185, 94, .08);
@@ -1173,13 +1189,13 @@ html.vue-app .empty-chair {
 html.vue-app .empty-dash {
   position: absolute; bottom: 4px;
   width: 172px; height: 22px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   border: 1px dashed var(--line-2);
 }
 html.vue-app .empty-frame {
   width: 88px; height: 64px;
   border: 2px dashed rgba(240, 185, 94, .36);
-  border-radius: 10px;
+  border-radius: var(--r-2);
   display: grid; place-items: center;
   font-size: 22px; color: var(--lime);
   opacity: .9;
@@ -1205,7 +1221,7 @@ html.vue-app .member-chip {
   align-items: center;
   gap: 8px;
   padding: 7px 11px;
-  border-radius: 999px;
+  border-radius: var(--r-3);
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, .025);
   font-size: 12px;
@@ -1216,7 +1232,7 @@ html.vue-app .member-chip strong { font-weight: 600; }
 html.vue-app .avatar {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   flex: none;
   display: grid;
   place-items: center;
@@ -1228,7 +1244,7 @@ html.vue-app .avatar {
 }
 html.vue-app .avatar.avatar-xs { width: 26px; height: 26px; font-size: 11px; }
 html.vue-app .avatar.avatar-sm { width: 30px; height: 30px; }
-html.vue-app .tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--dim); }
+html.vue-app .tag { font-size: 10px; padding: 1px 7px; border-radius: var(--r-pill); border: 1px solid var(--line-2); color: var(--dim); }
 html.vue-app .tag-coo { color: rgba(240, 185, 94, .8); border-color: rgba(240, 185, 94, .25); }
 html.vue-app .hall-create-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 html.vue-app .hall-create-row input, html.vue-app .hall-create-row select {
@@ -1276,7 +1292,7 @@ html.vue-app .chat-panel {
   padding: 0;
 }
 html.vue-app .chat-head { display: flex; align-items: flex-start; gap: 10px; padding: 17px 18px 0; }
-html.vue-app .chat-head .eyebrow { font-size: 9.5px; letter-spacing: .2em; }
+html.vue-app .chat-head .eyebrow { letter-spacing: .2em; }
 html.vue-app .chat-head h2 { margin: 5px 0 0; font-size: 18px; font-weight: 700; letter-spacing: .01em; }
 html.vue-app .chat-head-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 html.vue-app .chat-head-actions .btn { height: 26px; padding: 0 10px; font-size: 11.5px; }
@@ -1302,7 +1318,7 @@ html.vue-app .chat-tab.is-active::after {
   bottom: -1px;
   height: 2px;
   background: var(--lime);
-  border-radius: 2px;
+  border-radius: var(--r-1);
 }
 html.vue-app .tab-count {
   font-family: var(--num);
@@ -1345,7 +1361,7 @@ html.vue-app .chat-log .msg p {
 }
 html.vue-app .composer { border-top: 1px solid var(--line); padding: 10px 16px 14px; }
 html.vue-app .composer-scope { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--dim); margin-bottom: 8px; }
-html.vue-app .scope-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--lime); }
+html.vue-app .scope-dot { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--lime); }
 html.vue-app .composer-row {
   display: flex;
   align-items: center;
@@ -1357,7 +1373,7 @@ html.vue-app .composer-row {
 }
 html.vue-app .composer-row input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: inherit; font-size: 12.5px; }
 html.vue-app .composer-row input::placeholder { color: var(--dim); }
-html.vue-app .send-btn { width: 32px; height: 32px; border-radius: var(--r-2); flex: none; background: var(--lime); color: var(--lime-ink); display: grid; place-items: center; }
+html.vue-app .send-btn { width: var(--control-icon); height: var(--control-icon); border-radius: var(--r-2); flex: none; background: var(--lime); color: var(--lime-ink); display: grid; place-items: center; }
 html.vue-app .send-btn .icon { width: 15px; height: 15px; }
 html.vue-app .send-btn:disabled { opacity: .4; }
 html.vue-app .composer .warn { margin: 8px 0 0; }
@@ -1376,7 +1392,7 @@ html.vue-app .mail-item {
   transition: border-color .16s, background .16s;
 }
 html.vue-app .mail-item:hover { border-color: rgba(240, 185, 94, .3); background: rgba(255, 255, 255, .045); }
-html.vue-app .mail-seal { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: var(--line-2); flex: none; }
+html.vue-app .mail-seal { width: 7px; height: 7px; border-radius: var(--r-round); margin-top: 6px; background: var(--line-2); flex: none; }
 html.vue-app .mail-item.is-unread .mail-seal { background: var(--lime); box-shadow: 0 0 0 3px rgba(240, 185, 94, .12); }
 html.vue-app .mail-copy { min-width: 0; flex: 1; }
 html.vue-app .mail-meta { display: flex; align-items: baseline; gap: 7px; }
@@ -1387,7 +1403,7 @@ html.vue-app .mail-copy > p { margin: 5px 0 0; font-size: 12px; line-height: 1.5
 html.vue-app .mail-sub { display: block; margin-top: 4px; font-size: 10px; color: var(--dim); }
 html.vue-app .mail-actions { margin-top: 8px; display: flex; gap: 6px; }
 html.vue-app .mail-go { margin-top: 6px; font-size: 11px; color: var(--lime); }
-html.vue-app .unread-dot { position: absolute; right: 10px; bottom: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--lime); }
+html.vue-app .unread-dot { position: absolute; right: 10px; bottom: 10px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--lime); }
 
 /* ——— 加入页 ——— */
 html.vue-app .join {
@@ -1420,7 +1436,7 @@ html.vue-app .join-lamp::before {
   transform: translateX(-50%);
   width: 44px;
   height: 19px;
-  border-radius: 4px 4px 10px 10px;
+  border-radius: var(--r-1) var(--r-1) var(--r-2) var(--r-2);
   background: linear-gradient(180deg, #e9d3a5, #b79f74);
   box-shadow: 0 6px 22px rgba(243, 214, 160, .45);
 }
@@ -1441,7 +1457,7 @@ html.vue-app .join-felt {
   width: 940px;
   height: 420px;
   transform: translateX(-50%) rotate(-5deg);
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: radial-gradient(ellipse at 44% 24%, #7a5539 0%, #5a3d28 40%, #3d2a1c 74%, #2a1c12 100%);
   box-shadow:
     0 -24px 60px rgba(0, 0, 0, .5),
@@ -1453,7 +1469,7 @@ html.vue-app .join-felt::after {
   content: "";
   position: absolute;
   inset: 24px 32px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   border: 1px dashed rgba(240, 214, 176, .18);
 }
 html.vue-app .join-felt-mark {
@@ -1478,7 +1494,7 @@ html.vue-app .join-cards {
 html.vue-app .join-cards .scard {
   width: 76px;
   height: 106px;
-  border-radius: 8px;
+  border-radius: var(--r-2);
   flex: none;
   background: linear-gradient(160deg, #fbf8ec, var(--paper));
   color: var(--paper-ink);
@@ -1520,7 +1536,7 @@ html.vue-app .join .brand { display: block; margin: 0 0 18px; color: var(--text)
 html.vue-app .join .brand small {
   margin-left: 8px;
   font-family: var(--num);
-  font-size: 9px;
+  font-size: var(--caption-size);
   letter-spacing: .3em;
   color: var(--muted);
 }
@@ -1530,7 +1546,7 @@ html.vue-app .join .field { margin-top: 18px; }
 html.vue-app .join .field label { display: block; font-size: 11.5px; letter-spacing: .08em; color: var(--dim); margin-bottom: 7px; }
 html.vue-app .join .field input {
   width: 100%;
-  height: 46px;
+  height: var(--control-touch);
   border-radius: var(--r-2);
   border: 1px solid var(--line-2);
   background: rgba(255, 255, 255, .035);
@@ -1542,7 +1558,7 @@ html.vue-app .join .field input {
 }
 html.vue-app .join .field input:focus { border-color: rgba(240, 185, 94, .55); }
 html.vue-app .join .field input::placeholder { color: var(--dim); }
-html.vue-app .join .btn.primary { width: 100%; height: 48px; margin-top: 20px; font-size: 14.5px; }
+html.vue-app .join .btn.primary { width: 100%; height: var(--control-large); margin-top: 20px; font-size: 14.5px; }
 html.vue-app .join .note { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--dim); }
 html.vue-app .join .error { margin: 12px 0 0; font-size: 12px; color: #e6a6a2; }
 html.vue-app .join .parent-play { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -1599,10 +1615,10 @@ html.vue-app .club-scene {
   background: radial-gradient(120% 130% at 70% 10%, #356a4f 0%, #24493a 52%, #162d25 100%);
 }
 html.vue-app .club-table-card.is-night .club-scene { background: radial-gradient(120% 130% at 30% 6%, #40506e 0%, #28324a 46%, #151c2a 100%); }
-html.vue-app .club-felt { position: absolute; left: 50%; top: 58%; width: 150px; height: 74px; transform: translate(-50%, -50%) rotate(-6deg); border-radius: 50%;
+html.vue-app .club-felt { position: absolute; left: 50%; top: 58%; width: 150px; height: 74px; transform: translate(-50%, -50%) rotate(-6deg); border-radius: var(--r-round);
   background: radial-gradient(ellipse at 40% 28%, #4a8563, #2b5744 60%, #1b3b2d);
   box-shadow: 0 12px 22px rgba(0, 0, 0, .4), 0 0 0 4px #2c5a44, 0 0 0 5px rgba(200, 230, 185, .2); }
-html.vue-app .club-playing-card { position: absolute; display: block; width: 26px; height: 38px; border-radius: 4px;
+html.vue-app .club-playing-card { position: absolute; display: block; width: 26px; height: 38px; border-radius: var(--r-1);
   background: linear-gradient(160deg, #fbf8ec, var(--paper)); color: var(--paper-ink);
   font-family: var(--num); font-size: 10px; font-weight: 600; text-align: center; line-height: 38px;
   box-shadow: 0 6px 12px rgba(0, 0, 0, .35); }
@@ -1618,7 +1634,7 @@ html.vue-app .club-table-copy h3 { margin: 0; font-size: 17px; font-weight: 700;
 html.vue-app .club-table-copy small { display: block; margin-top: 3px; font-family: var(--num); font-size: 10px; color: var(--dim); }
 html.vue-app .club-table-copy p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 html.vue-app .club-room-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-html.vue-app .club-room-foot .btn.primary { height: 34px; font-size: 12.5px; }
+html.vue-app .club-room-foot .btn.primary { height: var(--control-height); font-size: 12.5px; }
 html.vue-app .game-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 26px; }
 html.vue-app .game-card {
   border: 1px solid var(--line);
@@ -1626,7 +1642,6 @@ html.vue-app .game-card {
   background: var(--panel);
   padding: 20px 22px;
 }
-html.vue-app .game-card .eyebrow { font-size: 9.5px; }
 html.vue-app .game-card h2 { margin: 10px 0 0; font-size: 22px; font-weight: 700; }
 html.vue-app .game-card p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 html.vue-app .game-card-foot { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
@@ -1660,7 +1675,7 @@ html.vue-app .turn-timer {
   position: relative;
   width: 48px;
   height: 48px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   display: grid;
   place-items: center;
   font-family: var(--num);
@@ -1668,7 +1683,7 @@ html.vue-app .turn-timer {
   color: var(--text);
   background: conic-gradient(var(--lime) calc(var(--p, 100) * 1%), rgba(230, 196, 150, .12) 0);
 }
-html.vue-app .turn-timer::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
+html.vue-app .turn-timer::before { content: ""; position: absolute; inset: 3px; border-radius: var(--r-round); background: var(--bg); }
 html.vue-app .turn-timer span { position: relative; z-index: 1; }
 html.vue-app .turn-timer.is-off { background: conic-gradient(var(--line-2) 100%, transparent 0); color: var(--dim); }
 html.vue-app .table-head-host { margin-top: 14px; }
@@ -1855,18 +1870,18 @@ html.vue-app .dm .dm-list-nav [aria-pressed="true"] {
 /* 「发送」：和输入框同高、同圆角。 */
 html.vue-app .dm .dm-send .dm-input { line-height: 20px; }
 html.vue-app .dm .dm-send .btn.primary {
-  height: 38px;
-  min-height: 38px;
+  height: var(--control-height);
+  min-height: var(--control-height);
   padding: 0 18px;
   border: 0;
   border-radius: var(--r-2);
   font-size: 13px;
 }
 
-/* 右上角关闭：命中区 28px，悬停给一点底。 */
+/* 右上角关闭，悬停给一点底。 */
 html.vue-app .dm .dm-close {
-  width: 28px;
-  height: 28px;
+  width: var(--control-icon);
+  height: var(--control-icon);
   padding: 0;
   display: grid;
   place-items: center;
@@ -1875,7 +1890,7 @@ html.vue-app .dm .dm-close {
 html.vue-app .dm .dm-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 
 html.vue-app .toast {
-  border-radius: 999px;
+  border-radius: var(--r-4);
   border: 1px solid color-mix(in srgb, var(--lime) 40%, transparent);
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   color: var(--text);
@@ -1944,7 +1959,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .hero-now-main > p { font-size: 14px; }
   html.vue-app .hero-now-meta { font-size: 13px !important; }
   html.vue-app .hero-now-meta b { font-size: 14.5px; }
-  html.vue-app .cta { height: 54px; font-size: 15.5px; }
+  html.vue-app .cta { font-size: 15.5px; }
   html.vue-app .scard { width: 64px; height: 90px; }
   /* 宽屏时告示牌铺满右栏、贴齐内容右缘，和左栏文案同一条中轴。 */
   html.vue-app .hero-side > .recruit-board { width: 100%; max-width: none; }
@@ -2042,12 +2057,13 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   }
   html.vue-app .hall-floor::after { height: 24px; }
   html.vue-app .topbar {
+    --topbar-height: 68px;
     --topbar-left: var(--stage-left);
     --topbar-right: var(--stage-right);
     position: relative;
     inset: auto;
     height: auto;
-    min-height: calc(68px + env(safe-area-inset-top));
+    min-height: calc(var(--topbar-height) + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) var(--topbar-right) 0 var(--topbar-left);
     gap: 10px;
     border-bottom: 1px solid var(--line);
@@ -2089,12 +2105,12 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
     display: block;
     width: 42px;
     height: 4px;
-    border-radius: 99px;
+    border-radius: var(--r-1);
     background: var(--line-2);
     margin: 10px auto 0;
   }
   html.vue-app .chat-head-actions .chat-collapse { display: none; }
-  html.vue-app .chat-head-actions .sheet-close { display: inline-flex; width: 44px; height: 44px; }
+  html.vue-app .chat-head-actions .sheet-close { display: inline-flex; width: var(--control-touch); height: var(--control-touch); }
   html.vue-app .chat-head { padding-top: 12px; }
   html.vue-app .toast { bottom: calc(var(--bottom-rail) + 10px); }
   html.vue-app .join .panel { padding: 26px 22px 24px; }
@@ -2107,38 +2123,24 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
 
 /* 手机横屏和平板竖屏同样需要给品牌和厅名留出空间。 */
 @media (max-width: 900px) {
-  html.vue-app .topbar .room-pill { min-height: 44px; padding: 0 8px; gap: 5px; }
+  html.vue-app .topbar .room-pill { min-height: var(--control-touch); padding: 0 var(--space-2); gap: var(--space-1); }
   html.vue-app .top-right { flex: none; gap: 0; }
-  html.vue-app .top-right .tool { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  html.vue-app .top-right .tool { width: var(--control-touch); height: var(--control-touch); justify-content: center; padding: 0; }
   html.vue-app .top-right .tool-label { display: none; }
   html.vue-app .top-right .tool .icon { width: 18px; height: 18px; }
   html.vue-app .tool-badge { top: 3px; right: 3px; }
   html.vue-app .top-right .tools-toggle { display: inline-flex; }
   html.vue-app .extra-tools { display: block; position: static; }
-  html.vue-app .top-right .dm-outside { display: none; }
-  html.vue-app .top-right .dm-in-menu { display: inline-flex; }
-  html.vue-app .top-right .tools-toggle .tool-badge { display: grid; }
   html.vue-app .extra-tools-list {
-    display: none;
-    position: absolute;
-    top: calc(100% + 4px);
+    top: calc(100% + var(--space-1));
     right: var(--topbar-right);
     width: 160px;
-    max-height: calc(100dvh - var(--bottom-rail) - 80px - env(safe-area-inset-top));
-    overflow-y: auto;
-    padding: 4px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--r-3);
-    background: var(--panel);
-    box-shadow: var(--shadow-md);
   }
-  html.vue-app .extra-tools.is-open .extra-tools-list { display: grid; }
   html.vue-app .extra-tools-list :is(.tool, .theme-picker) {
     justify-content: flex-start;
     width: 100%;
-    height: 44px;
-    padding: 0 12px;
-    border-radius: var(--r-2);
+    height: var(--control-touch);
+    padding: 0 var(--space-3);
   }
   html.vue-app .extra-tools-list .tool-label { display: inline; }
   html.vue-app .extra-tools-list .theme-picker .icon { display: block; }
@@ -2178,8 +2180,8 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .hero-sub > span { display: inline; }
   html.vue-app .hero-dock { margin-top: 16px; padding-bottom: 10px; }
   html.vue-app .hero-actions { flex-wrap: wrap; gap: 0 14px; margin-top: 14px; }
-  html.vue-app .hero-actions .ghost-link { min-height: 44px; }
-  html.vue-app .cta { min-width: 0; height: 44px; font-size: 13.5px; }
+  html.vue-app .hero-actions .ghost-link { min-height: var(--control-touch); }
+  html.vue-app .cta { min-width: 0; height: var(--control-touch); font-size: 13.5px; }
   html.vue-app .cta-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html.vue-app .cta-arrow { flex: none; }
   html.vue-app .hero-now .cta { width: 100%; justify-content: space-between; }
@@ -2187,7 +2189,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   /* 手机窄栏里把「人数/桌数」和轮播拆成两行，统计不再被挤断。 */
   html.vue-app .hero-now-main { flex: 1 1 100%; }
   html.vue-app .hero-carousel { justify-content: flex-start; padding-bottom: 0; }
-  html.vue-app .hero-carousel :is(.car-btn, .car-pause) { width: 40px; height: 40px; }
+  html.vue-app .hero-carousel :is(.car-btn, .car-pause) { width: var(--control-touch); height: var(--control-touch); }
   html.vue-app .hero-carousel .car-dots { display: none; }
   html.vue-app .scard { width: 48px; height: 68px; font-size: 12px; }
   html.vue-app .posters { grid-template-columns: minmax(0, 1fr); }
@@ -2200,9 +2202,9 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .hall-bg-mark { display: none; }
   html.vue-app .hero-now { padding: 12px 14px 13px; }
   html.vue-app .topbar {
+    --topbar-height: 56px;
     --topbar-left: max(10px, env(safe-area-inset-left));
     --topbar-right: max(10px, env(safe-area-inset-right));
-    min-height: calc(56px + env(safe-area-inset-top));
     gap: 6px;
   }
   html.vue-app .brand span { display: none; }
@@ -2210,7 +2212,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .room-pill-arrow { display: none; }
   html.vue-app .conn-chip { position: absolute; top: 100%; left: 14px; background: var(--panel); }
   html.vue-app :is(.composer-row input, .dm-input) { font-size: 16px; }
-  html.vue-app .composer-row .send-btn { width: 44px; height: 44px; }
+  html.vue-app .composer-row .send-btn { width: var(--control-touch); height: var(--control-touch); }
   html.vue-app .directory-head h2 { font-size: 23px; }
   html.vue-app .directory { padding-top: 22px; }
   html.vue-app .directory-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -2232,7 +2234,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   }
   html.vue-app .view-hall .refresh { min-height: 44px; padding: 0 12px; }
   html.vue-app .hall-rooms-list .poster-art { height: 96px; }
-  html.vue-app .poster-fav { width: 44px; height: 44px; font-size: 16px; }
+  html.vue-app .poster-fav { width: var(--control-touch); height: var(--control-touch); font-size: 16px; }
   html.vue-app .poster-body h3 { overflow-wrap: anywhere; }
   html.vue-app .poster-body p { min-height: 0; overflow-wrap: anywhere; }
   html.vue-app .poster-foot { align-items: center; flex-wrap: wrap; gap: 0 8px; padding-top: 2px; }
@@ -2322,7 +2324,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
 
 @media (min-width: 641px) and (max-width: 1100px) and (max-height: 500px) and (orientation: landscape) {
   html.vue-app .shell { --bottom-rail: calc(52px + env(safe-area-inset-bottom)); }
-  html.vue-app .topbar { min-height: calc(50px + env(safe-area-inset-top)); }
+  html.vue-app .topbar { --topbar-height: 50px; }
   html.vue-app .view-table:has(> .table-head) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
