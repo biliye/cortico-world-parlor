@@ -398,7 +398,7 @@ html.vue-app .btn {
   min-height: var(--control-height);
   transition: background .18s, border-color .18s, color .18s;
 }
-html.vue-app .btn:hover:not(:disabled) { border-color: rgba(240, 185, 94, .45); background: rgba(255, 255, 255, .07); }
+html.vue-app .btn:hover:not(:disabled) { border-color: rgba(240, 185, 94, .45); background: var(--button-secondary-bg, rgba(255, 255, 255, .07)); }
 html.vue-app .btn.small { height: var(--control-small); min-height: var(--control-small); padding: 0 var(--space-3); font-size: 12px; }
 html.vue-app .btn.primary {
   background: var(--button-accent, var(--lime));
@@ -1931,8 +1931,8 @@ html.vue-app[data-theme="light"] .poster-fav { background: rgba(255, 255, 255, .
 html.vue-app[data-theme="light"] .poster-chip { background: rgba(255, 255, 255, .72); border-color: rgba(38, 53, 44, .16); color: #2e4035; }
 html.vue-app[data-theme="light"] .club-page-nav .btn:hover { background: rgba(38, 53, 44, .05); }
 /* 浅色下只有次级按钮要那层淡底；主按钮必须保住自己的深底浅字，不能被这条覆盖。 */
-html.vue-app[data-theme="light"] .btn:not(.primary) { background: rgba(38, 53, 44, .05); }
-html.vue-app[data-theme="light"] .btn:not(.primary):hover:not(:disabled) { background: rgba(38, 53, 44, .09); }
+html.vue-app[data-theme="light"] .btn:not(.primary) { background: var(--button-secondary-bg, rgba(38, 53, 44, .05)); }
+html.vue-app[data-theme="light"] .btn:not(.primary):hover:not(:disabled) { background: var(--button-secondary-bg, rgba(38, 53, 44, .09)); }
 /* 私聊的文字按钮沿用无底样式，行内动作仅在悬停时铺底。 */
 html.vue-app[data-theme="light"] .dm :is(.dm-row-action, .dm-back, .dm-list-nav .btn) { background: none; }
 html.vue-app[data-theme="light"] .dm :is(.dm-back, .dm-list-nav .btn):hover:not(:disabled) { background: none; }

@@ -1275,8 +1275,9 @@ onBeforeUnmount(() => {
 }
 .wf-main .wf-chip { border-color: var(--line-2); color: var(--text); }
 .wf-main .wf-chip.is-active {
+  --button-secondary-bg: var(--lime);
   border-color: var(--lime);
-  background: var(--lime);
+  background: var(--button-secondary-bg);
   color: var(--lime-ink);
 }
 .game-werewolf .wf-end-banner {
