@@ -1034,7 +1034,7 @@ onBeforeUnmount(() => {
 .wf-room, .wf-side {
   padding: clamp(12px, 1.2vw, 18px);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--r-4);
   background: linear-gradient(155deg, var(--panel-2), var(--panel) 42%);
 }
 

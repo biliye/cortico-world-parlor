@@ -381,7 +381,7 @@ async function parentPlay(): Promise<void> {
   width: 100%;
   height: 46px;
   border: 1px solid var(--line-2);
-  border-radius: 13px;
+  border-radius: var(--r-2);
   background: var(--panel);
   color: var(--text);
   font: inherit;

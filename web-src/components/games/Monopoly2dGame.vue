@@ -538,7 +538,7 @@ function send(move: 'roll' | 'buy' | 'pass'): void {
   margin-inline: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--r-4);
   background: var(--panel-2);
 }
 .m2d-cell {

@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
 .lede { margin: .55rem 0 0; color: var(--muted); font-size: .9rem; }
 
 .note-line { display: flex; align-items: center; gap: .7rem; color: var(--muted); }
-.note-line button { padding: .2rem .6rem; border: 1px solid var(--line-2); border-radius: 999px; font-size: .82rem; }
+.note-line button { padding: .2rem .6rem; border: 1px solid var(--line-2); border-radius: var(--r-2); font-size: .82rem; }
 .note-line.loading::before { content: ''; width: .5rem; height: .5rem; border-radius: 50%; background: var(--red); animation: dv-pulse 1.4s ease-in-out infinite; }
 
 /* —— 主区 —— */
@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
 .tube.shaking { animation: dv-tube-shake .64s ease-in-out; }
 .tube.shaking .stick { animation: dv-stick-jump .64s ease-in-out; animation-delay: calc(var(--i) * 14ms); }
 .shake-btn {
-  min-width: 9.5rem; padding: .62rem 1.5rem; border-radius: 999px;
+  min-width: 9.5rem; padding: .62rem 1.5rem; border-radius: var(--r-2);
   color: var(--panel); background: var(--text); font-size: 1rem; font-weight: 650; letter-spacing: .12em;
   box-shadow: 0 .6rem 1.6rem color-mix(in oklab, var(--lime) 16%, transparent);
   transition: transform .16s ease, box-shadow .16s ease;

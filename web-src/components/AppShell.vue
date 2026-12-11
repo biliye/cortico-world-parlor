@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
             <button ref="toolsToggle" class="tool tools-toggle" type="button"
               :aria-label="!toolsOpen && dmUnread ? '更多工具，私聊未读 ' + dmUnread + ' 条' : '更多工具'"
               aria-controls="extra-tools" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen">
-              <Icon :name="toolsOpen ? 'close' : 'menu'" />
+              <Icon :name="toolsOpen ? 'close' : 'menu'" /><span class="tool-label">更多</span>
               <span v-if="!toolsOpen && dmUnread" class="tool-badge" aria-hidden="true">{{ dmUnread }}</span>
             </button>
             <div id="extra-tools" class="extra-tools-list">
@@ -215,13 +215,18 @@ onBeforeUnmount(() => {
                 <Icon name="tea" /><span class="tool-label">茶点</span>
               </button>
               <ThemePicker />
-              <button v-if="!seat?.guest" class="tool" type="button" title="私聊" data-open-dm
+              <button v-if="!seat?.guest" class="tool dm-in-menu" type="button" title="私聊" data-open-dm
                 :aria-label="dmUnread ? '私聊，未读 ' + dmUnread + ' 条' : '私聊'" @click="closeTools(true); toggleDm()">
                 <Icon name="user" /><span class="tool-label">私聊</span>
                 <span v-if="dmUnread" class="tool-badge">{{ dmUnread }}</span>
               </button>
             </div>
           </div>
+          <button v-if="!seat?.guest" class="tool dm-outside" type="button" title="私聊" data-open-dm
+            :aria-label="dmUnread ? '私聊，未读 ' + dmUnread + ' 条' : '私聊'" @click="toggleDm()">
+            <Icon name="user" /><span class="tool-label">私聊</span>
+            <span v-if="dmUnread" class="tool-badge">{{ dmUnread }}</span>
+          </button>
           <button v-if="!specialView" class="tool" type="button" aria-label="信箱" @click="openMail">
             <Icon name="mail" /><span class="tool-label">信箱</span>
             <span v-if="mailUnread" class="tool-badge">{{ mailUnread }}</span>

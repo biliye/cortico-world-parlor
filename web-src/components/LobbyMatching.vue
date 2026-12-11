@@ -97,7 +97,7 @@ function tableNote(): string {
   box-sizing: border-box;
   padding: 16px 20px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 18px;
+  border-radius: var(--r-4);
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--text) 4%, transparent), transparent 42%),
     var(--panel-2);
@@ -133,7 +133,7 @@ function tableNote(): string {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 6%, transparent);
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--r-2);
   padding: 7px 11px;
 }
 .board-select select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
@@ -201,7 +201,7 @@ function tableNote(): string {
 .board-link:hover { text-decoration: underline; }
 
 @media (max-width: 640px) {
-  .recruit-board { padding: 14px 15px 12px; border-radius: 16px; }
+  .recruit-board { padding: 14px 15px 12px; }
   .board-head { align-items: flex-start; }
   .board-intro h2 { font-size: 20px; }
   .board-quick { width: 100%; }

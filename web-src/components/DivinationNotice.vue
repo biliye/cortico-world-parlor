@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
 footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.35rem; }
 footer span { color: #8a6b46; font-size: .74rem; }
 footer button {
-  padding: .52rem 1.5rem; border-radius: 999px; color: #fff3e2; background: #2a1a10;
+  padding: .52rem 1.5rem; border-radius: var(--r-2); color: #fff3e2; background: #2a1a10;
   font: inherit; font-size: .9rem; font-weight: 600; letter-spacing: .1em;
 }
 footer button:disabled { opacity: .6; }
