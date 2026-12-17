@@ -9,7 +9,7 @@ export const unitTests = [
   'monopoly-rules', 'monopoly-table', 'monopoly2d-rules', 'monopoly2d-table',
   'dm-web', 'parent-entry-retry', 'parent-web', 'parlor-patch', 'play-seat-expiry', 'play',
   'promise-room', 'ratings', 'reconnect', 'replay', 'room-carousel', 'room-write-queue', 'room',
-  'seat-switch', 'social', 'table-art', 'table-chat', 'table', 'theme-toggle', 'theme',
+  'seat-switch', 'social', 'story-editor', 'table-art', 'table-chat', 'table', 'theme-toggle', 'theme',
   'visibility-interval', 'wake-budget', 'web-player-network', 'welcome', 'werewolf-e2e-flow',
   'werewolf-rules', 'werewolf-sim', 'werewolf-start-web', 'werewolf-table',
   'werewolf-web', 'world-room-transition', 'world-support', 'world-table-revision', 'world-wake', 'world',

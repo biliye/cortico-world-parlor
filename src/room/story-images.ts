@@ -45,6 +45,8 @@ export class StoryImages {
       const timer = setTimeout(() => req.destroy(), 60_000);
       const bytes = await readBytes(req, STORY_UPLOAD_BYTES).finally(() => clearTimeout(timer));
       const digest = createHash('sha256').update(bytes).digest('hex');
+      const existing = await story.existingImage(round, owner, key, digest);
+      if (existing) return json(res, 200, existing);
       const image = await this.store.put(bytes);
       const saved = await story.saveImage(round, owner, key, digest, image).catch(async error => {
         // A transport failure during COMMIT has an unknown outcome. The orphan sweep will reconcile it.

@@ -8,7 +8,7 @@ import * as vue from 'vue';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
-const runtime = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {} };
+const runtime = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, onUnmounted: vue.onScopeDispose };
 
 function evaluate(source: string, filename: string, imports: Record<string, unknown> = {}): any {
   const code = ts.transpileModule(source, {
@@ -30,7 +30,11 @@ function evaluate(source: string, filename: string, imports: Record<string, unkn
 }
 
 export function gameComponent(name: string, imports: Record<string, unknown> = {}) {
-  const filename = resolve('web-src/components/games', name);
+  return webComponent('games/' + name, imports);
+}
+
+export function webComponent(name: string, imports: Record<string, unknown> = {}) {
+  const filename = resolve('web-src/components', name);
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename });
   const script = compileScript(descriptor, { id: name });
   const component = evaluate(script.content, filename, imports).default;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from 'vue';
-import { STORY_PART_LIMIT, STORY_UPLOAD_BYTES, storyImagePath, type StoryImage, type StoryBlock } from '../../src/room/story-protocol.ts';
-import { api } from '../api/client.ts';
+import { STORY_PART_LIMIT, STORY_UPLOAD_BYTES, storyImagePath, type StoryImage, type StoryBlock, type StoryState } from '../../src/room/story-protocol.ts';
+import { api, ApiError } from '../api/client.ts';
 import { newRequestId } from '../stores/parlor.ts';
 
 const props = defineProps<{
@@ -16,8 +16,11 @@ const picker = ref<HTMLInputElement>();
 const pending = ref('');
 const error = ref('');
 const length = computed(() => [...lines.value.join('')].length);
-const otherDrafts = computed(() => props.drafts.filter(id => !pictures.value.some(pic => pic.imageId === id)));
-const remaining = computed(() => props.limit - props.used - pictures.value.length);
+// 场次切换会重建编辑器。忽略删除前发出的轮询仍带回的旧 ID。
+const discarded = ref(new Set<string>());
+const otherDrafts = computed(() => props.drafts.filter(id =>
+  !discarded.value.has(id) && !pictures.value.some(pic => pic.imageId === id)));
+const remaining = computed(() => Math.max(0, props.limit - props.used - pictures.value.length - otherDrafts.value.length));
 const locked = computed(() => props.disabled || !!pending.value);
 let active = 0;
 let fingerprint = '';
@@ -38,7 +41,7 @@ onUnmounted(() => { controller.abort(); reset(); });
 function insert(files: FileList | undefined, at = active) {
   if (locked.value || !files?.length || !props.limit) return;
   error.value = '';
-  if (files.length > remaining.value) { error.value = '本场还可以添加 ' + Math.max(0, remaining.value) + ' 张图片'; return; }
+  if (files.length > remaining.value) { error.value = '本场还可以添加 ' + remaining.value + ' 张图片'; return; }
   const selected = Array.from(files);
   if (selected.some(f => !/^image\/(jpeg|png|gif|webp|avif)$/.test(f.type) || !f.size || f.size > STORY_UPLOAD_BYTES)) {
     error.value = '仅支持 8 MiB 以内的 JPEG、PNG、GIF、WebP、AVIF'; return;
@@ -68,10 +71,22 @@ function drop(event: DragEvent, index: number) {
   else insert(event.dataTransfer?.files, index);
   dragged = undefined;
 }
+async function deleteDraft(id: string) {
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+  try {
+    await api(storyImagePath(props.round, id), { method: 'DELETE', signal });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+    // 删除回执可能丢失。只有同场主讲的最新草稿列表能确认是否可以丢弃本地预览。
+    const { round } = await api<StoryState>('/v1/story/live', { signal });
+    if (!round?.speaking || round.id !== props.round || round.draftImages?.includes(id)) throw e;
+  }
+}
 async function discard(id: string) {
   pending.value = '正在移除';
   try {
-    await api(storyImagePath(props.round, id), { method: 'DELETE', signal: controller.signal });
+    await deleteDraft(id);
+    discarded.value.add(id);
     error.value = '';
     return true;
   } catch (e) { error.value = (e as Error).message; return false; }
@@ -127,7 +142,7 @@ async function send() {
       <input ref="picker" hidden type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
         @change="insert(picker?.files ?? undefined); if (picker) picker.value = ''" />
       <button type="button" :disabled="locked || remaining <= 0" @click="picker?.click()">＋ 插入图片</button>
-      <span>本场已发 {{ used }} 张 · 本段 {{ pictures.length }} 张 · 还可加 {{ Math.max(0, remaining) }} 张</span>
+      <span>本场已发 {{ used }} 张 · 本段 {{ pictures.length }} 张 · 还可加 {{ remaining }} 张</span>
       <small>在光标处插入、粘贴或拖入图片。每张最多 8 MiB，动图只取首帧。发出后公开 7 天。</small>
     </div>
     <details v-if="otherDrafts.length">

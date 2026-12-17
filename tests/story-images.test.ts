@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ImageStore } from '../src/room/image-store.ts';
 import { StoryDb } from '../src/room/story-db.ts';
 import { ParlorClient } from '../src/room/client.ts';
@@ -33,8 +33,15 @@ it('三端共用的插图协议：草稿、格式、幂等、并发、跨场及�
     await expect(upload(Buffer.from('<svg/>'), 'bad')).rejects.toMatchObject({ status: 415 });
     await expect(upload(Buffer.alloc(8 * 1024 * 1024 + 1), 'huge')).rejects.toMatchObject({ status: 413 });
     const first = await upload(png, 'a');
-    expect(await upload(png, 'a')).toEqual(first);
-    await expect(upload(await img.jpeg().toBuffer(), 'a')).rejects.toMatchObject({ status: 409 });
+    const put = vi.spyOn(ImageStore.prototype, 'put').mockRejectedValue(new Error('重试不应写盘'));
+    try {
+      expect(await upload(png, 'a')).toEqual(first);
+      await expect(upload(await img.jpeg().toBuffer(), 'a')).rejects.toMatchObject({ status: 409 });
+      expect(put).not.toHaveBeenCalled();
+    } finally { put.mockRestore(); }
+    const [left, right] = await Promise.all([upload(png, 'pair'), upload(png, 'pair')]);
+    expect(left).toEqual(right);
+    await a.client.removeStoryImage(a.token, round, left.imageId);
     for (const format of ['jpeg', 'webp', 'gif', 'avif'] as const) {
       const item = await upload(await img.toFormat(format).toBuffer(), format);
       await a.client.removeStoryImage(a.token, round, item.imageId);

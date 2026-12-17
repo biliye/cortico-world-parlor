@@ -73,23 +73,31 @@ export class StoryDb {
     return rows.map(({ seq, text, blocks }) => ({ seq, text, ...(blocks ? { blocks: JSON.parse(blocks) } : {}) }));
   }
 
-  async checkSpeaker(id: string, actor: string) {
+  async checkSpeaker(id: string, actor: string, now = this.now()) {
     const round = await this.current();
-    if (!round || round.id !== id || round.ends_at <= this.now()) throw new StoryError(409, '本场已结束');
+    if (!round || round.id !== id || round.ends_at <= now) throw new StoryError(409, '本场已结束');
     if (round.speaker_id !== actor) throw new StoryError(403, '只有当前主讲可以上传插图');
     return round;
+  }
+
+  async existingImage(id: string, actor: string, key: string, digest: string, now = this.now()): Promise<StoryImage | undefined> {
+    const old = await this.db.prepare(`
+      SELECT i.id, i.digest, i.width, i.height FROM story_images i JOIN story_rounds r ON r.id = i.round_id
+      WHERE i.round_id = ? AND i.upload_key = ? AND r.speaker_id = ? AND r.ended_at IS NULL AND r.ends_at > ?
+    `).get<{ id: string; digest: string; width: number; height: number }>(id, key, actor, now);
+    if (!old) return;
+    if (old.digest !== digest) throw new StoryError(409, '上传编号已用于另一张图');
+    return { imageId: old.id, width: old.width, height: old.height };
   }
 
   async saveImage(id: string, actor: string, key: string, digest: string, image: StoryImage) {
     return withTransaction(this.db, async () => {
       await this.lock();
-      const round = await this.checkSpeaker(id, actor);
-      const old = await this.db.prepare('SELECT id, digest, width, height FROM story_images WHERE round_id = ? AND upload_key = ?')
-        .get<{ id: string; digest: string; width: number; height: number }>(id, key);
-      if (old) {
-        if (old.digest !== digest) throw new StoryError(409, '上传编号已用于另一张图');
-        return { imageId: old.id, width: old.width, height: old.height };
-      }
+      const now = this.now();
+      const round = await this.checkSpeaker(id, actor, now);
+      // 转码期间另一个请求可能已提交同一上传编号。
+      const old = await this.existingImage(id, actor, key, digest, now);
+      if (old) return old;
       const draft = await this.db.prepare('SELECT COUNT(*) AS n FROM story_images WHERE round_id = ? AND NOT published')
         .get<{ n: number }>(id);
       if (Number(draft!.n) + round.image_count >= STORY_IMAGE_LIMIT) throw new StoryError(409, '本场插图已满，请先移除未发的图');
