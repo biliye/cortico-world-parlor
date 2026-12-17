@@ -59,7 +59,7 @@ try {
       'migrate:pg': 'node ' + commands['parlor-migrate-pg'],
     },
     files: ['src', 'scripts', 'docs/storage-migration.md'],
-    dependencies: { pg: world.devDependencies.pg },
+    dependencies: { pg: world.devDependencies.pg, sharp: world.devDependencies.sharp },
   };
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   const javascriptLauncher = /\.[cm]?js$/i.test(pnpm);

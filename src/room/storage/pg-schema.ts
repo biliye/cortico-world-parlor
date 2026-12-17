@@ -17,7 +17,7 @@ import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
 
-export const PG_SCHEMA_VERSION = 31;
+export const PG_SCHEMA_VERSION = 32;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -714,5 +714,19 @@ CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
     END;
     $migration$;
     ALTER TABLE rooms ADD CONSTRAINT rooms_capacity_check CHECK (capacity BETWEEN 2 AND 1500);
+  ` },
+  { version: 32, name: 'story-images', sql: `
+    ALTER TABLE story_parts ADD COLUMN IF NOT EXISTS blocks TEXT;
+    ALTER TABLE story_rounds ADD COLUMN IF NOT EXISTS image_count INTEGER NOT NULL DEFAULT 0 CHECK (image_count BETWEEN 0 AND 10);
+    CREATE TABLE IF NOT EXISTS story_images (
+      id TEXT PRIMARY KEY,
+      round_id TEXT NOT NULL REFERENCES story_rounds(id) ON DELETE CASCADE,
+      upload_key TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      width INTEGER NOT NULL,
+      height INTEGER NOT NULL,
+      published BOOLEAN NOT NULL DEFAULT FALSE,
+      UNIQUE (round_id, upload_key)
+    );
   ` },
 ];

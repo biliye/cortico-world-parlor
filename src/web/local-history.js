@@ -1,4 +1,4 @@
-/** 经 Coo 控制台原有的面板读取本机档案，不连接客厅服务器。 */
+/** 经 Coo 控制台原有的面板读取本机档案，插图由面板按需读取。 */
 import { mountStoryArchive } from './story-script';
 const $ = id => document.getElementById(id);
 const zone = 8 * 3600_000;
@@ -116,4 +116,5 @@ mountStoryArchive($('stories'), {
   time,
   list: before => api('stories', before ? { before } : {}),
   detail: id => api('stories', { id }),
+  image: (id, imageId) => api('stories', { id, imageId }),
 });

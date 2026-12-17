@@ -128,6 +128,7 @@ let server: WorldServer;
 try {
   const activityPeriod = parseActivitySchedule(process.env.PARLOR_ACTIVITY_OPEN_AT, process.env.PARLOR_ACTIVITY_CLOSE_AT);
   server = await WorldServer.create({
+    imageDir: process.env.PARLOR_IMAGE_DIR?.trim() || undefined,
     storage,
     databaseUrl,
     ...(poolMax !== undefined ? { poolMax } : {}),

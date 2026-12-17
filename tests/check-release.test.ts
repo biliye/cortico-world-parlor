@@ -35,7 +35,7 @@ it.each([
     } else {
       const bin = Object.fromEntries(gatewayProbes.map(({ command }) => [command, 'scripts/' + command + '.js']));
       writeFileSync(join(root, 'package.json'), JSON.stringify({
-        name: 'cortico-parlor-gateway', type: 'module', version, bin, dependencies: { pg: '*' },
+        name: 'cortico-parlor-gateway', type: 'module', version, bin, dependencies: { pg: '*', sharp: '*' },
       }));
       for (const { command, status, message } of gatewayProbes) {
         writeFileSync(join(root, bin[command]), `#!/usr/bin/env node\nconsole.log(${JSON.stringify(message)}); process.exitCode = ${status};\n`);

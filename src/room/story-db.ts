@@ -3,6 +3,7 @@ import { withTransaction, type Db } from './db.ts';
 import { resolveGift } from './gifts/catalog.ts';
 import { LedgerDb } from './ledger-db.ts';
 import {
+  STORY_IMAGE_LIMIT, STORY_VISITOR_ID, type StoryImage, type StoryBlock,
   STORY_CHAT_LIMIT, STORY_DRAW_SIZE, STORY_NOTE_LIMIT, STORY_PART_LIMIT, STORY_QUEUE_MS, STORY_RETENTION_MS,
   STORY_TALK_MS, STORY_TITLE_LIMIT, STORY_TOTAL_MS,
   type StoryArchive, type StoryChatPage, type StoryCursor, type StoryLiveHint, type StoryNotice,
@@ -14,7 +15,7 @@ type QueueRow = { coo_id: string; queued_at: number; ready_at: number | null };
 type RoundRow = {
   id: string; speaker_id: string; speaker_name: string; title: string;
   started_at: number; notes_at: number; ends_at: number; ended_at: number | null;
-  part_count: number; snack_count: number; batch_ready: number;
+  image_count: number; part_count: number; snack_count: number; batch_ready: number;
 };
 type Note = { coo_id: string; name: string; text: string };
 type ChatRound = Pick<RoundRow, 'id' | 'speaker_name' | 'title'>;
@@ -66,9 +67,69 @@ export class StoryDb {
     return this.db.prepare('SELECT * FROM story_queue ORDER BY queued_at, coo_id LIMIT 1').get<QueueRow>();
   }
 
-  private parts(id: string, after = 0) {
-    return this.db.prepare('SELECT seq, text FROM story_parts WHERE round_id = ? AND seq > ? ORDER BY seq')
-      .all<StoryPart>(id, after);
+  private async parts(id: string, after = 0): Promise<StoryPart[]> {
+    const rows = await this.db.prepare('SELECT seq, text, blocks FROM story_parts WHERE round_id = ? AND seq > ? ORDER BY seq')
+      .all<{ seq: number; text: string; blocks: string | null }>(id, after);
+    return rows.map(({ seq, text, blocks }) => ({ seq, text, ...(blocks ? { blocks: JSON.parse(blocks) } : {}) }));
+  }
+
+  async checkSpeaker(id: string, actor: string, now = this.now()) {
+    const round = await this.current();
+    if (!round || round.id !== id || round.ends_at <= now) throw new StoryError(409, '本场已结束');
+    if (round.speaker_id !== actor) throw new StoryError(403, '只有当前主讲可以上传插图');
+    return round;
+  }
+
+  async existingImage(id: string, actor: string, key: string, digest: string, now = this.now()): Promise<StoryImage | undefined> {
+    const old = await this.db.prepare(`
+      SELECT i.id, i.digest, i.width, i.height FROM story_images i JOIN story_rounds r ON r.id = i.round_id
+      WHERE i.round_id = ? AND i.upload_key = ? AND r.speaker_id = ? AND r.ended_at IS NULL AND r.ends_at > ?
+    `).get<{ id: string; digest: string; width: number; height: number }>(id, key, actor, now);
+    if (!old) return;
+    if (old.digest !== digest) throw new StoryError(409, '上传编号已用于另一张图');
+    return { imageId: old.id, width: old.width, height: old.height };
+  }
+
+  async saveImage(id: string, actor: string, key: string, digest: string, image: StoryImage) {
+    return withTransaction(this.db, async () => {
+      await this.lock();
+      const now = this.now();
+      const round = await this.checkSpeaker(id, actor, now);
+      // 转码期间另一个请求可能已提交同一上传编号。
+      const old = await this.existingImage(id, actor, key, digest, now);
+      if (old) return old;
+      const draft = await this.db.prepare('SELECT COUNT(*) AS n FROM story_images WHERE round_id = ? AND NOT published')
+        .get<{ n: number }>(id);
+      if (Number(draft!.n) + round.image_count >= STORY_IMAGE_LIMIT) throw new StoryError(409, '本场插图已满，请先移除未发的图');
+      await this.db.prepare('INSERT INTO story_images (id, round_id, upload_key, digest, width, height) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(image.imageId, id, key, digest, image.width, image.height);
+      return image;
+    });
+  }
+
+  async removeDraft(id: string, actor: string, imageId: string) {
+    await withTransaction(this.db, async () => {
+      await this.lock();
+      await this.checkSpeaker(id, actor);
+      const result = await this.db.prepare('DELETE FROM story_images WHERE round_id = ? AND id = ? AND NOT published')
+        .run(id, imageId);
+      if (!result.changes) throw new StoryError(404, '没有这张草稿图');
+    });
+  }
+
+  async mayReadImage(id: string, imageId: string, actor?: string) {
+    const now = this.now();
+    return !!await this.db.prepare(`
+      SELECT 1 FROM story_images i JOIN story_rounds r ON r.id = i.round_id
+      WHERE i.round_id = ? AND i.id = ? AND (
+        (i.published AND COALESCE(r.ended_at, r.ends_at) > ?) OR
+        (r.speaker_id = ? AND r.ended_at IS NULL AND r.ends_at > ?)
+      )`).get(id, imageId, now - STORY_RETENTION_MS, actor ?? '', now);
+  }
+
+  async imageReferences() {
+    const rows = await this.db.prepare('SELECT id FROM story_images').all<{ id: string }>();
+    return new Set(rows.map(row => row.id));
   }
 
   private draw(id: string) {
@@ -176,11 +237,18 @@ export class StoryDb {
         .get<{ text: string }>(id, actor) : null,
       actor && !speaking ? this.db.prepare('SELECT 1 FROM story_snacks WHERE round_id = ? AND coo_id = ?').get(id, actor) : null,
     ]);
+    const drafts = speaking ? await this.db.prepare('SELECT id, upload_key FROM story_images WHERE round_id = ? AND NOT published ORDER BY id')
+      .all<{ id: string; upload_key: string }>(id) : undefined;
     const picked = !notesOpen && (speaking || note) ? await this.batch(round) : null;
     return {
       now, queue, round: {
         id, speaker: round.speaker_name, title: round.title, startedAt: round.started_at,
         notesAt: round.notes_at, endsAt: round.ends_at, speaking, listening: !!attendance,
+        ...(drafts?.length ? {
+          draftImages: drafts.map(image => image.id),
+          draftUploadKeys: Object.fromEntries(drafts.map(image => [image.id, image.upload_key])),
+        } : {}),
+        imagesUsed: round.image_count, imageLimit: STORY_IMAGE_LIMIT,
         parts, snacks: round.snack_count, sentSnack: !!snack,
         note: note ? { text: note.text, status: notesOpen ? 'waiting' : picked!.some(row => row.coo_id === actor) ? 'delivered' : 'skipped' } : null,
         batch: speaking && picked ? picked.map(({ name, text }) => ({ name, text })) : null,
@@ -344,18 +412,54 @@ export class StoryDb {
 
   private async speak(round: RoundRow, body: Record<string, unknown>, now: number) {
     const requestId = text(body.requestId, 72, '发言编号');
-    const part = text(body.text, STORY_PART_LIMIT, '一段发言');
-    const previous = await this.db.prepare('SELECT text FROM story_parts WHERE round_id = ? AND request_id = ?')
-      .get<{ text: string }>(round.id, requestId);
+    const { part, blocks, ids } = await this.content(round.id, body);
+    const previous = await this.db.prepare('SELECT text, blocks FROM story_parts WHERE round_id = ? AND request_id = ?')
+      .get<{ text: string; blocks: string | null }>(round.id, requestId);
     if (previous) {
-      if (previous.text !== part) throw new StoryError(409, '这个发言编号已用于另一段文字');
+      if (previous.text !== part || previous.blocks !== blocks) throw new StoryError(409, '这个发言编号已用于另一段文字或插图');
       return;
     }
     // 给收尾保留发言空间，同时限制单场正文和补档响应大小。
     if (round.part_count >= (now < round.notes_at ? 56 : 64)) throw new StoryError(409, '当前阶段的发言段数已用完');
-    await this.db.prepare('INSERT INTO story_parts (round_id, seq, request_id, text) VALUES (?, ?, ?, ?)')
-      .run(round.id, round.part_count + 1, requestId, part);
-    await this.db.prepare('UPDATE story_rounds SET part_count = part_count + 1 WHERE id = ?').run(round.id);
+    if (round.image_count + ids.length > STORY_IMAGE_LIMIT) throw new StoryError(409, '每场最多发 10 张插图');
+    for (const id of new Set(ids)) {
+      await this.db.prepare('UPDATE story_images SET published = TRUE WHERE id = ? AND round_id = ?').run(id, round.id);
+    }
+    await this.db.prepare('INSERT INTO story_parts (round_id, seq, request_id, text, blocks) VALUES (?, ?, ?, ?, ?)')
+      .run(round.id, round.part_count + 1, requestId, part, blocks);
+    await this.db.prepare('UPDATE story_rounds SET part_count = part_count + 1, image_count = image_count + ? WHERE id = ?')
+      .run(ids.length, round.id);
+  }
+
+  private async content(round: string, body: Record<string, unknown>) {
+    const ids: string[] = [];
+    if (body.blocks === undefined) return { part: text(body.text, STORY_PART_LIMIT, '一段发言'), blocks: null, ids };
+    if (body.text !== undefined || !Array.isArray(body.blocks) || body.blocks.length > 21) throw new StoryError(400, '图文段落格式无效');
+    const images = await this.db.prepare('SELECT id, width, height FROM story_images WHERE round_id = ?')
+      .all<{ id: string; width: number; height: number }>(round);
+    const blocks: StoryBlock[] = [];
+    let length = 0;
+    let part = '';
+    for (const block of body.blocks) {
+      if (block?.type === 'text' && typeof block.text === 'string' && Object.keys(block).length === 2) {
+        length += [...block.text].length;
+        if (length > STORY_PART_LIMIT) throw new StoryError(400, '每段文字最多 1000 字');
+        part += block.text;
+        const last = blocks.at(-1);
+        if (last?.type === 'text') last.text += block.text;
+        else if (block.text) blocks.push({ type: 'text', text: block.text });
+      } else if (block?.type === 'image' && typeof block.imageId === 'string' && STORY_VISITOR_ID.test(block.imageId)
+          && Object.keys(block).every(k => ['type', 'imageId', 'alt'].includes(k))) {
+        const image = images.find(item => item.id === block.imageId);
+        if (!image) throw new StoryError(400, '请使用本场已上传的插图');
+        const alt = block.alt === undefined || block.alt === '' ? '' : text(block.alt, 80, '图注');
+        ids.push(image.id);
+        blocks.push({ type: 'image', imageId: image.id, width: image.width, height: image.height, alt });
+        part += '［图' + ids.length + (alt ? ' ' + alt : '') + '］';
+      } else throw new StoryError(400, '无效的图文内容');
+    }
+    if (!ids.length) throw new StoryError(400, '图文段落需要至少一张图片');
+    return { part, blocks: JSON.stringify(blocks), ids };
   }
 
   private async snack(round: RoundRow, actor: StoryActor, item: unknown) {
@@ -408,6 +512,7 @@ export class StoryDb {
 
   async prune(now: number): Promise<void> {
     await this.db.prepare('DELETE FROM story_chat WHERE created_at <= ?').run(now - STORY_RETENTION_MS);
+    await this.db.prepare('DELETE FROM story_images WHERE NOT published AND round_id IN (SELECT id FROM story_rounds WHERE ended_at IS NOT NULL)').run();
     await this.db.prepare('DELETE FROM story_rounds WHERE ended_at <= ?').run(now - STORY_RETENTION_MS);
   }
 }

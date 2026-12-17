@@ -50,6 +50,8 @@ import { COO_SELF_TABLE_CAPABILITY, type RoomEvent, type RoomSnapshot, type Seat
 import { fillOrigin, isPublicAsset, sendWebAsset } from './web-assets.ts';
 import { TableDiscovery } from './table-discovery.ts';
 import { RecruitSnapshot } from './recruit-snapshot.ts';
+import { StoryImages } from './story-images.ts';
+import { STORY_IMAGE_CAPABILITY } from './story-protocol.ts';
 import { StoryDb, StoryError } from './story-db.ts';
 import { isStoryPath, serveStoryRoute, StoryPresence } from './story-routes.ts';
 import { WebPlayerDb, isWebSeatToken } from './web-player-db.ts';
@@ -62,6 +64,7 @@ import { serveLegacyOwnerRoute, serveParentRoute, type ParentRouteContext } from
 import { GatewayDm } from './gateway-dm.ts';
 
 export interface WorldServerOptions {
+  imageDir?: string;
   /** 独立运营钥匙；不是房主的 ownerKey，不配置则关闭运营写入口。 */
   operatorKey?: string;
   /** 服务端只支持 PostgreSQL。 */
@@ -282,6 +285,7 @@ async function roomDirectory(db: Db, cooId: string | null, includeMine = false) 
 
 export class WorldServer {
   private readonly story: StoryDb;
+  private readonly images?: StoryImages;
   private readonly activity: ActivityHallDb;
   private readonly divination: DivinationDb;
   private readonly storyPresence: StoryPresence;
@@ -379,6 +383,7 @@ export class WorldServer {
     this.activity = new ActivityHallDb(db, this.now);
     this.webPlayers = new WebPlayerDb(this.db, this.now);
     this.sseHub = new SseHub(this.db, this.webPlayers, this.now);
+    if (options.imageDir) this.images = new StoryImages(options.imageDir);
     this.story = new StoryDb(db, this.now, () => this.hallId);
     this.divination = new DivinationDb(db, this.now, id => this.sseHub.markDirty(id));
     this.storyPresence = new StoryPresence(options.now);
@@ -466,6 +471,7 @@ export class WorldServer {
 
   async listen(): Promise<{ url: string; host: string; port: number }> {
     // 先把所有有未结束牌局的客厅建出来：恢复要在开始接请求之前完成。
+    await this.images?.store.initialize();
     await this.recoverOpenTables();
     const makeServer = (): Server => createServer((req, res) => {
       void this.handle(req, res).catch((error: unknown) => {
@@ -1306,6 +1312,7 @@ export class WorldServer {
     if (isStoryPath(url.pathname)) {
       return serveStoryRoute(req, res, url, {
         story: this.story,
+        images: this.images,
         presence: this.storyPresence,
         cooOrSeat: () => this.cooOrSeat(req),
         parentCooId: async () => (await this.parentSession(req)).account.cooId,
@@ -1370,6 +1377,7 @@ export class WorldServer {
         uptimeSeconds: Math.floor((performance.now() - this.startedAt) / 1000),
         capabilities: ['seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1', ACTIVITY_HALL_CAPABILITY,
           COO_SELF_TABLE_CAPABILITY,
+          ...(this.images ? [STORY_IMAGE_CAPABILITY] : []),
           ...(this.divinationAvailable ? [DIVINATION_CAPABILITY] : [])],
         ...(this.identityAuthority ? { globalIdentity: { authority: this.authorityUrl(), audience: this.audienceUrl() } } : {}),
         guestJoin: this.allowGuestJoin,
@@ -2835,6 +2843,7 @@ export class WorldServer {
   /** 回放是 7 天；事件表只增不减会一直长，所以每小时清一次。 */
   private async pruneEvents(now: number): Promise<void> {
     await this.story.prune(now);
+    await this.images?.store.sweep(() => this.story.imageReferences()).catch(error => console.warn('parlor: 清理插图失败', error));
     const before = now - 7 * 24 * 60 * 60_000;
     const rooms = await this.db.prepare('SELECT id FROM rooms').all() as { id: string }[];
     for (const room of rooms) {

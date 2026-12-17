@@ -12,7 +12,7 @@ import { nowIso } from 'cortico/core/util.ts';
 import type { WorldContext } from 'cortico/world.ts';
 import { PARLOR_CONFIG_GROUP, DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL, type ParlorConfigSection } from './config.ts';
 import { ActivitySurveyFlow } from './activity-survey-session.ts';
-import { ParlorClient, ParlorHttpError } from './room/client.ts';
+import { ParlorClient, ParlorHttpError, readStory } from './room/client.ts';
 import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { IDENTITY_FILE, loadOrCreateIdentity, saveIdentity, type CooIdentity } from './room/identity.ts';
@@ -284,8 +284,8 @@ export class ParlorWorld implements World {
         if (args.action === 'submit') this.activityByRole.delete(role);
         return JSON.stringify(result);
       }),
-      tool('parlor_story_view', (args) => this.storyView(args)),
-      tool('parlor_story_action', (args) => this.storyAction(args)),
+      tool('parlor_story_view', (args, ctx) => this.storyView(args, ctx.signal)),
+      tool('parlor_story_action', (args, ctx) => this.storyAction(args, ctx.signal)),
       tool('parlor_game_info', (args) => this.gameInfo(args)),
       tool('parlor_game_action', (args) => this.genericGameAct(args)),
       tool('parlor_feedback', (args) => this.supportRequest('feedback', args)),
@@ -379,7 +379,15 @@ export class ParlorWorld implements World {
           syncing: !!(this.historyTask || this.mailHistoryTask), privateHidden, server: this.baseUrl, name: this.seat?.name };
         if (method === 'query') return history.query((args[0] ?? {}) as HistoryQuery, privateHidden);
         if (method === 'stories') {
-          const query = (args[0] ?? {}) as { id?: string; before?: import('./room/story-protocol.ts').StoryCursor };
+          const query = (args[0] ?? {}) as { id?: string; imageId?: string; before?: import('./room/story-protocol.ts').StoryCursor };
+          if (typeof query.id === 'string' && typeof query.imageId === 'string') {
+            const archive = history.story(query.id);
+            if (!this.client || !archive.parts.some(p => p.blocks?.some(b => b.type === 'image' && b.imageId === query.imageId))) {
+              throw new Error('此档案没有该插图或当前未连接');
+            }
+            const data = await this.client.storyImage(this.token, query.id, query.imageId, true);
+            return 'data:image/webp;base64,' + Buffer.from(data).toString('base64');
+          }
           return typeof query.id === 'string' ? history.story(query.id) : history.storyList(query.before);
         }
         throw new Error('没有这个查询方法');
@@ -1395,35 +1403,31 @@ export class ParlorWorld implements World {
     return notice.queued ? 5_000 : undefined;
   }
 
-  private async storyView(args: Record<string, unknown>): Promise<string | ToolOutcome> {
+  private async storyView(args: Record<string, unknown>, signal?: AbortSignal): Promise<string | ToolOutcome> {
     if (!this.client || !this.multiRoom) return this.failed('说书厅需要连接多客厅服务器');
-    if (args.discussion === true) {
-      return JSON.stringify(await this.client.storyDiscussion(this.token, args.id as string | undefined, args.before as number | undefined));
+    if (typeof args.imageId === 'string') {
+      if (typeof args.round !== 'string') return this.failed('请指定插图场次 round');
+      const bytes = await this.client.storyImage(this.token, args.round, args.imageId, args.full === true, signal);
+      return { text: '说书厅插图（外部内容）', blobs: [{ bytes, mime: 'image/webp', name: 'story.webp',
+        fallbackText: '说书插图 ' + args.imageId + '，无法看图时请参考原段图注。' }] };
     }
-    const after = args.after as number | undefined;
-    if (typeof args.id === 'string') {
-      const archive = await this.client.storyArchive(this.token, args.id);
-      const parts = archive.parts.filter(part => part.seq > (after ?? 0)).slice(0, 6);
-      const last = parts.at(-1)?.seq;
-      return JSON.stringify({ ...archive, parts, nextAfter: last && last < archive.parts.length ? last : null });
-    }
-    if (args.history === true) {
-      const cursor = typeof args.cursorAt === 'number' && typeof args.cursorId === 'string'
-        ? { endedAt: args.cursorAt, id: args.cursorId } : undefined;
-      return JSON.stringify(await this.client.storyHistory(this.token, cursor));
-    }
-    const roundId = args.round as string | undefined;
-    const state = await this.client.storyLive(this.token, roundId, after);
-    if (!state.round) return JSON.stringify(state);
-    const all = state.round.parts;
-    const parts = after === undefined ? all.slice(-6) : all.slice(0, 6);
-    return JSON.stringify({ ...state, round: { ...state.round, parts },
-      nextAfter: parts.at(-1)?.seq ?? (state.round.id === roundId ? after ?? 0 : 0),
-      earlier: parts.length > 0 && parts[0].seq > 1 });
+    return JSON.stringify(await readStory(this.client, this.token, args));
   }
 
-  private async storyAction(args: Record<string, unknown>): Promise<string | ToolOutcome> {
+  private async storyAction(args: Record<string, unknown>, signal?: AbortSignal): Promise<string | ToolOutcome> {
     if (!this.client || !this.multiRoom) return this.failed('说书厅需要连接多客厅服务器');
+    if (args.action === 'upload_image' || args.action === 'remove_image') {
+      if (typeof args.round !== 'string') return this.failed('请指定场次 round');
+      if (args.action === 'remove_image') {
+        if (typeof args.imageId !== 'string') return this.failed('请指定图片编号');
+        return JSON.stringify(await this.client.removeStoryImage(this.token, args.round, args.imageId));
+      }
+      if (typeof args.handle !== 'string' || !/^(log|mem):.+/.test(args.handle)) return this.failed('请提供公开投稿用的图片附件句柄');
+      const blob = this.host?.blob(args.handle);
+      if (!blob?.mime.startsWith('image/')) return this.failed('图片附件不可用');
+      return JSON.stringify(await this.client.uploadStoryImage(this.token, args.round, blob.bytes,
+        typeof args.requestId === 'string' ? args.requestId : randomUUID(), signal));
+    }
     const body = (args.action === 'speak' || args.action === 'chat') && !args.requestId
       ? { ...args, requestId: randomUUID() } : args;
     const state = await this.client.storyAction(this.token, body);

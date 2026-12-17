@@ -2,10 +2,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { GIFTS } from '../../src/room/gifts/catalog.ts';
 import {
-  STORY_CHAT_LIMIT, STORY_NOTE_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT, STORY_VISITOR_ID, type StoryArchive, type StoryCursor,
+  STORY_CHAT_LIMIT, STORY_NOTE_LIMIT, STORY_IMAGE_CAPABILITY, STORY_TITLE_LIMIT, STORY_VISITOR_ID, type StoryArchive, type StoryCursor,
   type StoryPage, type StoryState, type StorySummary,
 } from '../../src/room/story-protocol.ts';
-import { api } from '../api/client.ts';
+import StoryEditor from '../components/StoryEditor.vue';
+import StoryParts from '../components/StoryParts.vue';
+import { api, ApiError, fetchHealth } from '../api/client.ts';
 import StoryChat from '../components/StoryChat.vue';
 import { newRequestId } from '../stores/parlor.ts';
 import { seat } from '../stores/session.ts';
@@ -18,7 +20,7 @@ const following = ref(true);
 const unreadParts = ref(0);
 const reader = ref<HTMLElement>();
 const compose = ref<'note' | 'snack' | 'start' | 'finish'>();
-const draft = ref('');
+const imagesEnabled = ref(false);
 const note = ref('');
 const preview = ref<StoryState['preview']>();
 const chatDraft = ref('');
@@ -37,8 +39,6 @@ let alive = true;
 let polling = false;
 let revision = 0;
 let offset = 0;
-let speechRequest = '';
-let speechText = '';
 let chatRequest = '';
 let chatText = '';
 let pollTimer: ReturnType<typeof setTimeout>;
@@ -91,10 +91,8 @@ function apply(data: StoryState, delta = false): void {
   const next = data.round;
   if (old?.id !== next?.id) {
     if (old) lastRound.value = old.id;
-    draft.value = '';
     note.value = '';
     preview.value = undefined;
-    speechRequest = '';
     compose.value = undefined;
     following.value = true;
     unreadParts.value = 0;
@@ -143,7 +141,7 @@ async function loop(): Promise<void> {
   if (alive) pollTimer = setTimeout(loop, round.value ? 2_500 : 5_000);
 }
 
-async function act(action: string, fields: Record<string, string> = {}, showError = true): Promise<boolean> {
+async function act(action: string, fields: Record<string, unknown> = {}, showError = true): Promise<boolean> {
   if (busy.value) return false;
   const request = ++revision;
   busy.value = true;
@@ -156,6 +154,8 @@ async function act(action: string, fields: Record<string, string> = {}, showErro
     problem.value = '';
     return true;
   } catch (error) {
+    // 明确拒绝时让编辑器保留原因并检查草稿。网络中断仍按发段结果未知处理。
+    if (action === 'speak' && error instanceof ApiError && error.status >= 400 && error.status < 500) throw error;
     if (alive && request === revision && showError) problem.value = (error as Error).message;
     return false;
   } finally {
@@ -163,16 +163,9 @@ async function act(action: string, fields: Record<string, string> = {}, showErro
   }
 }
 
-async function speak(): Promise<void> {
-  const id = round.value?.id;
-  const text = draft.value.trim();
-  if (!id || !text) return;
-  if (!speechRequest || speechText !== text) speechRequest = newRequestId();
-  speechText = text;
-  if (await act('speak', { round: id, text, requestId: speechRequest })) {
-    draft.value = '';
-    speechRequest = '';
-  }
+async function speak(fields: Record<string, unknown>): Promise<boolean> {
+  if (!round.value?.speaking || fields.round !== round.value.id || !secondsLeft.value) return false;
+  return act('speak', fields);
 }
 
 async function sendChat(): Promise<void> {
@@ -246,16 +239,15 @@ watch(() => seat.value?.cooId, () => {
   ++revision;
   state.value = undefined;
   compose.value = undefined;
-  draft.value = '';
   note.value = '';
   preview.value = undefined;
   chatDraft.value = '';
   chatRequest = '';
-  speechRequest = '';
   void poll();
 }, { flush: 'sync' });
 
 onMounted(() => {
+  void fetchHealth().then(health => { imagesEnabled.value = !!health?.capabilities?.includes(STORY_IMAGE_CAPABILITY); });
   countdown.value = Date.now();
   clockTimer = setInterval(() => { countdown.value = Date.now(); }, 250);
   document.addEventListener('visibilitychange', poll);
@@ -283,7 +275,7 @@ onUnmounted(() => {
       </nav>
     </header>
     <p v-if="problem" class="story-error" role="alert">{{ problem }}</p>
-    <template v-if="mode === 'live'">
+    <div v-show="mode === 'live'">
       <article v-if="round" class="story-live">
         <header class="story-heading">
           <div>
@@ -300,7 +292,7 @@ onUnmounted(() => {
           </button>
         </div>
         <div ref="reader" class="story-transcript" tabindex="0" aria-label="本场正文" @scroll.passive="trackScroll">
-          <p v-for="part in round.parts" :key="part.seq">{{ part.text }}</p>
+          <StoryParts :round="round.id" :parts="round.parts" />
           <p v-if="!round.parts.length" class="story-muted">说书人正在准备开讲。</p>
         </div>
         <section v-if="round.speaking && visibleNotes" class="story-notes" aria-label="收到的纸条">
@@ -310,17 +302,14 @@ onUnmounted(() => {
             <p>{{ item.text }}</p><cite>{{ item.name }}</cite>
           </blockquote>
         </section>
-        <form v-if="round.speaking" class="story-form" @submit.prevent="speak">
-          <label for="story-speech">台上发言</label>
-          <textarea id="story-speech" v-model="draft" :maxlength="STORY_PART_LIMIT" rows="3" />
-          <div class="story-actions">
-            <button class="story-primary" :disabled="busy || !draft.trim() || !secondsLeft" type="submit">发到台上</button>
-            <button v-if="!closing" type="button" :disabled="busy || !secondsLeft" @click="act('peek_notes', { round: round.id })">
-              {{ preview ? '刷新纸条' : '看看纸条' }}
-            </button>
-            <button type="button" @click="compose = compose === 'finish' ? undefined : 'finish'">提前下台</button>
-          </div>
-        </form>
+        <StoryEditor v-if="round.speaking" :key="round.id" v-slot="{ pending }" :round="round.id" :publish="speak"
+          :draft-upload-keys="round.draftUploadKeys"
+          :disabled="busy || !secondsLeft" :used="round.imagesUsed ?? 0" :drafts="round.draftImages ?? []" :limit="imagesEnabled ? round.imageLimit ?? 0 : 0">
+          <button v-if="!closing" type="button" :disabled="pending || busy || !secondsLeft" @click="act('peek_notes', { round: round.id })">
+            {{ preview ? '刷新纸条' : '看看纸条' }}
+          </button>
+          <button type="button" :disabled="pending || busy" @click="compose = compose === 'finish' ? undefined : 'finish'">提前下台</button>
+        </StoryEditor>
         <div v-else-if="seat" class="story-actions">
           <button type="button" :disabled="closing || busy" @click="openNote">{{ round.note && !closing ? '修改纸条' : '递纸条' }}</button>
           <button type="button" :disabled="round.sentSnack || busy || !secondsLeft" @click="compose = 'snack'">{{ round.sentSnack ? '已送零食' : '送零食' }}</button>
@@ -369,7 +358,7 @@ onUnmounted(() => {
         <form v-if="canStart && compose === 'start'" class="story-form" @submit.prevent="act('start', { title: title.trim() })">
           <label for="story-title">题目（可选）</label>
           <input id="story-title" v-model="title" :maxlength="STORY_TITLE_LIMIT">
-          <p>每场 10 分钟。台上文字对现场公开，云端可回看 7 天，已同步到本机的副本会继续保留。</p>
+          <p>每场 10 分钟。台上图文对现场公开，云端可回看 7 天，已同步到本机的副本会继续保留。</p>
           <div class="story-actions">
             <button class="story-primary" type="submit" :disabled="busy">确认开讲</button>
             <button type="button" @click="compose = undefined">取消</button>
@@ -390,13 +379,13 @@ onUnmounted(() => {
         <span>{{ canStart ? '请在确认窗口内上台' : '排队中 · 第 ' + state.queue.position + ' 位' }}</span>
         <button type="button" :disabled="busy" @click="act('cancel')">退出排队</button>
       </div>
-    </template>
-    <template v-else>
+    </div>
+    <template v-if="mode === 'archive'">
       <article v-if="archive" class="story-archive">
         <button type="button" @click="showArchive()">返回往期</button>
         <h2>{{ archive.title }}</h2>
         <p class="story-muted">{{ archive.speaker }} · {{ formatTime.format(archive.startedAt) }} · {{ archive.snacks }} 份零食</p>
-        <div class="story-archived-text"><p v-for="part in archive.parts" :key="part.seq">{{ part.text }}</p></div>
+        <div class="story-archived-text"><StoryParts :round="archive.id" :parts="archive.parts" /></div>
         <StoryChat v-if="seat" :key="`${seat.cooId}:${archive.id}`" :archive-id="archive.id" />
       </article>
       <section v-else>
