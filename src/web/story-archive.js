@@ -1,5 +1,5 @@
 /** 家长页和两处本地档案共用的按场次回看列表。 */
-export function mountStoryArchive(root, { list, detail, time, active = () => true }) {
+export function mountStoryArchive(root, { list, detail, time, image, active = () => true }) {
   const el = (tag, text = '') => {
     const node = root.ownerDocument.createElement(tag);
     node.textContent = text;
@@ -44,7 +44,34 @@ export function mountStoryArchive(root, { list, detail, time, active = () => tru
           try {
             const full = await detail(round.id);
             if (!active() || !story.isConnected) return;
-            body.replaceChildren(...full.parts.map(part => el('p', part.text)));
+            const nodes = [];
+            for (const part of full.parts) {
+              if (!part.blocks) { nodes.push(el('p', part.text)); continue; }
+              for (const block of part.blocks) {
+                if (block.type === 'text') { nodes.push(el('p', block.text)); continue; }
+                const figure = el('figure');
+                const caption = block.alt || '说书插图';
+                const load = el('button', '查看插图');
+                load.type = 'button';
+                const picture = el('img');
+                picture.alt = caption;
+                picture.style.maxWidth = '100%';
+                const unavailable = () => { load.disabled = false; load.textContent = '插图已过期或暂不可用，点击重试'; };
+                picture.onerror = unavailable;
+                picture.onload = () => { if (active()) load.replaceWith(picture); };
+                load.onclick = async () => {
+                  load.disabled = true;
+                  try {
+                    const url = image ? await image(round.id, block.imageId)
+                      : '/v1/story/rounds/' + encodeURIComponent(round.id) + '/images/' + encodeURIComponent(block.imageId) + '?size=display';
+                    if (active() && story.isConnected) picture.src = url;
+                  } catch { unavailable(); }
+                };
+                figure.append(load, el('figcaption', caption));
+                nodes.push(figure);
+              }
+            }
+            body.replaceChildren(...nodes);
             read = true;
           } catch (error) {
             if (active()) body.replaceChildren(el('p', error.message), retry);

@@ -156,6 +156,7 @@
     "pg": "^8.23.1",
     "postcss": "^8.5.31",
     "qrcode-generator": "2.0.4",
+    "sharp": "0.34.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "^8.3.5",

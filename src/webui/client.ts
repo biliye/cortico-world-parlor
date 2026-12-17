@@ -57,6 +57,7 @@ async function mountHistory(ctx: WebUiPanelContext): Promise<void> {
     time,
     list: before => ctx.invoke('stories', [before ? { before } : {}]),
     detail: id => ctx.invoke('stories', [{ id }]),
+    image: (id, imageId) => ctx.invoke<string>('stories', [{ id, imageId }]),
     active: () => !ctx.signal.aborted,
   });
   const controls = [from, until, room, direction, presence, submit, download, more];

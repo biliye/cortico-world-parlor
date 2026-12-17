@@ -68,7 +68,7 @@ export const json = (res: ServerResponse, status: number, body: unknown, req?: I
   res.end(data);
 };
 
-const readBody = (req: IncomingMessage, limit = 64 * 1024): Promise<string> => new Promise((resolve, reject) => {
+export const readBytes = (req: IncomingMessage, limit: number): Promise<Buffer> => new Promise((resolve, reject) => {
   if (req.destroyed && !req.complete) {
     reject(new HttpError(400, '请求已中断'));
     return;
@@ -88,14 +88,15 @@ const readBody = (req: IncomingMessage, limit = 64 * 1024): Promise<string> => n
     chunks.push(chunk);
   };
   req.on('data', onData);
-  req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+  req.on('end', () => resolve(Buffer.concat(chunks)));
+  req.once('aborted', () => reject(new HttpError(400, '请求已中断')));
   req.on('error', (error: NodeJS.ErrnoException) => {
     reject(error.code === 'ECONNRESET' && !req.complete ? new HttpError(400, '请求已中断') : error);
   });
 });
 
 export const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
-  const text = await readBody(req);
+  const text = (await readBytes(req, 64 * 1024)).toString('utf8');
   if (!text) return {};
   try {
     const parsed = JSON.parse(text) as unknown;

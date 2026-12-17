@@ -120,6 +120,7 @@ function checkRelease(packageDir) {
 
   if (name === 'cortico-world-parlor') {
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
+      if (Object.hasOwn(manifest[field] ?? {}, 'sharp')) throw new Error('World 安装依赖含 sharp');
       if (Object.hasOwn(manifest[field] ?? {}, 'pg')) throw new Error('World 安装依赖含 pg');
     }
     if (Object.keys(manifest.scripts ?? {}).length !== 1 || manifest.scripts.serve !== localServerScript) {
@@ -144,6 +145,7 @@ function checkRelease(packageDir) {
     checkAssetVersions(root, version, ['play']);
     checkModules(root, 'src/room/client.ts', version);
   } else if (name === 'cortico-parlor-gateway') {
+    if (!manifest.dependencies?.sharp) throw new Error('网关包清单缺少 sharp');
     if (!manifest.dependencies?.pg || manifest.cortico) throw new Error('网关包清单缺少 pg 或包含 World 注册');
     checkAssetVersions(root, version, ['play', 'parent', 'support', 'identity', 'welcome']);
     // 下面这几个不是页面里 src/href 引到的（分享图在 meta、字体在 CSS、抓取端点根本不在页面里），

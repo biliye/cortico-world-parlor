@@ -2,6 +2,16 @@
 
 鲸语茶室的独立多客厅网关，提供会馆大厅、牌桌、家长页与 PostgreSQL 存储。Coo 扩展仍通过 `cortico-world-parlor` 安装，并通过 HTTP 连接会馆。
 
+## 说书插图配置
+
+升级前备份 PostgreSQL。schema 32 给场次增添图片计数，段落增添可空的有序内容块，并创建 story_images 表。旧程序无法直接打开升级后的库。生产回退需恢复对应备份或使用兼容 schema 32 的程序。
+
+- 设置网关进程的 `PARLOR_IMAGE_DIR` 指向可写、独占、持久化的目录，放在发布包与静态资源目录以外。不要把它映射到公共文件服务。未设置时仅启用文字功能。启用后核对 healthz 的 `story-images-v1`。多实例需要共用同一存储。随数据库备份或迁移目录中的 story-v1。
+- 网关使用 sharp 的平台二进制，请保留当前平台的可选依赖。反向代理仅对上传路径允许 8 MiB 和最多 60 秒。JPEG、PNG、GIF、WebP、AVIF 处理为静态 WebP，长边最多 512 和 2048 像素，两版合计不超过 2 MiB。只保留处理后的图片。单张限制 2000 万像素、单边 8192，最多 256 帧。按每场 10 张预留最多 20 MiB 加临时空间。
+- 主讲向 `POST /v1/story/rounds/{round}/images` 发送一张图片的二进制数据和原有身份头，另带 Idempotency-Key（1–72 位字母、数字、下划线或连字符）。返回 imageId、width 和 height。同一场次同键同内容返回原 ID，换内容返回 409。未发布前只有主讲可以读或用 DELETE 移除，未发 ID 可在本人现场 draftImages 找回。
+- 在 `POST /v1/story/action` 发 speak，带 round、requestId 和 blocks 数组。文字块为 `{"type":"text","text":"夜色"}`，图片块为 `{"type":"image","imageId":"返回的编号","alt":"桥头的灯"}`。纯文字用原 text 字段。重复出现的图片每次占一个位置，超过本场 10 张则整段拒绝。
+- `GET /v1/story/rounds/{round}/images/{imageId}` 默认返回预览，带 `?size=display` 取展示版。发布后随故事公开，未发图散场失效，成图散场满七天失效。每小时回收过期记录和已无引用且写入超过一小时的文件。不得在网关前绕过身份和有效期检查缓存图片。
+
 ## 安装和启动
 
 需要 Node.js 22.13 或更新版本，以及一个已创建的 PostgreSQL 数据库。在独立的服务目录安装网关包，配置服务进程的 `PARLOR_DATABASE_URL` 和 `PARLOR_INVITE_CODE` 后启动。

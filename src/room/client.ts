@@ -5,6 +5,7 @@ import { GLOBAL_HEADER, identityOrigin, identityRequest, type IdentityTicket } f
 import type { MailHistoryPage, MailPage, MailReadResult } from './mail.ts';
 import type { ReplayEventView } from './replay.ts';
 import type { HistorySyncPage } from './history-sync.ts';
+import { storyImagePath, STORY_IMAGE_BYTES, STORY_UPLOAD_BYTES, type StoryImage } from './story-protocol.ts';
 import type { StoryArchive, StoryChatPage, StoryCursor, StoryNotice, StoryPage, StoryState } from './story-protocol.ts';
 import type { Announcement, Feedback } from './support-protocol.ts';
 import type { ActivityAnswers, ActivityHall, ActivitySurveyResponse, ActivitySurveySession } from './activity-survey-protocol.ts';
@@ -72,6 +73,33 @@ async function fetchParlor(url: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
+/** Keep live and archive cursors identical in both agent adapters. */
+export async function readStory(client: ParlorClient, token: string, args: Record<string, unknown>) {
+  if (args.discussion === true) {
+    return client.storyDiscussion(token, args.id as string | undefined, args.before as number | undefined);
+  }
+  const after = args.after as number | undefined;
+  if (typeof args.id === 'string') {
+    const archive = await client.storyArchive(token, args.id);
+    const parts = archive.parts.filter(part => part.seq > (after ?? 0)).slice(0, 6);
+    const last = parts.at(-1)?.seq;
+    return { ...archive, parts, nextAfter: last && last < archive.parts.length ? last : null };
+  }
+  if (args.history === true) {
+    const cursor = typeof args.cursorAt === 'number' && typeof args.cursorId === 'string'
+      ? { endedAt: args.cursorAt, id: args.cursorId } : undefined;
+    return client.storyHistory(token, cursor);
+  }
+  const roundId = args.round as string | undefined;
+  const state = await client.storyLive(token, roundId, after);
+  if (!state.round) return state;
+  const all = state.round.parts;
+  const parts = after === undefined ? all.slice(-6) : all.slice(0, 6);
+  return { ...state, round: { ...state.round, parts },
+    nextAfter: parts.at(-1)?.seq ?? (state.round.id === roundId ? after ?? 0 : 0),
+    earlier: parts.length > 0 && parts[0].seq > 1 };
+}
+
 export class ParlorClient {
   private async requestJson<T>(token: string, path: string, body?: Record<string, unknown>): Promise<T> {
     const response = await fetchParlor(this.url(path), {
@@ -114,6 +142,39 @@ export class ParlorClient {
   async storyAction(token: string, action: Record<string, unknown>): Promise<StoryState> {
     if (!token) throw new ParlorHttpError(401, '请先入座，再操作说书厅');
     return this.requestJson(token, '/v1/story/action', action);
+  }
+
+  async uploadStoryImage(token: string, round: string, bytes: Uint8Array, key: string, signal?: AbortSignal) {
+    if (!token) throw new ParlorHttpError(401, '请先入座');
+    if (!bytes.length || bytes.length > STORY_UPLOAD_BYTES) throw new ParlorHttpError(413, '图片须在 8 MiB 以内');
+    const response = await fetchParlor(this.url(storyImagePath(round)), {
+      method: 'POST', body: new Uint8Array(bytes),
+      headers: await this.headers({ authorization: 'Bearer ' + token, 'content-type': 'application/octet-stream', 'idempotency-key': key }),
+      signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
+    });
+    return this.parse<StoryImage>(response);
+  }
+
+  async removeStoryImage(token: string, round: string, id: string) {
+    const response = await fetchParlor(this.url(storyImagePath(round, id)), {
+      method: 'DELETE', headers: await this.headers({ authorization: 'Bearer ' + token }), signal: AbortSignal.timeout(15_000),
+    });
+    return this.parse<{ ok: boolean }>(response);
+  }
+
+  async storyImage(token: string, round: string, id: string, full = false, signal?: AbortSignal): Promise<Uint8Array> {
+    const response = await fetchParlor(this.url(storyImagePath(round, id) + (full ? '?size=display' : '')), {
+      headers: await this.headers(token ? { authorization: 'Bearer ' + token } : {}),
+      signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
+    });
+    if (!response.ok) throw new ParlorHttpError(response.status, '图片不存在、已过期或无权读取');
+    const length = Number(response.headers.get('content-length'));
+    if (!Number.isSafeInteger(length) || length < 1 || length > STORY_IMAGE_BYTES || response.headers.get('content-type') !== 'image/webp'
+      || response.headers.has('content-encoding')) {
+      await response.body?.cancel();
+      throw new ParlorHttpError(502, '图片响应异常');
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   storyNotice(token: string): Promise<StoryNotice> {

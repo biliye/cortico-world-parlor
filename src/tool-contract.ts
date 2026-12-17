@@ -2,7 +2,7 @@
 import type { ToolDef } from 'cortico/core/types.ts';
 import { ACTIVITY_TOOL_PARAMETERS } from './activity-survey-session.ts';
 import { XIANGQI_COLS, XIANGQI_ROWS } from './room/games/xiangqi.ts';
-import { STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './room/story-protocol.ts';
+import { STORY_BLOCK_SCHEMA, STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './room/story-protocol.ts';
 
 /** 内部操作参数，用于校验和按需帮助，不会注册为模型工具。 */
 export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
@@ -15,6 +15,8 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
     name: 'parlor_story_view', tags: ['read'],
     description: '看说书厅现场。可从上次读到的段号继续；history 看近七天往期，带 id 看某场正文，discussion 看散场聊天。',
     parameters: { type: 'object', additionalProperties: false, properties: {
+      imageId: { type: 'string', description: '和 round 一起传，取一张插图附件。' },
+      full: { type: 'boolean', description: '取图时 true 读取大图。' },
       round: { type: 'string', maxLength: 72, description: '现场场次编号。与 after 一起带回，读取后续段落。' },
       after: { type: 'integer', minimum: 0, description: '最后读到的段号；0 从头读。' },
       history: { type: 'boolean', description: 'true 查看最近七天往期。' },
@@ -29,7 +31,10 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
     name: 'parlor_story_action', tags: ['write'],
     description: '说书厅操作。queue 排队，cancel 离队，start 开场，listen 登记收听，speak 发一段，note 递条或更新，peek_notes 主讲提前看纸条，snack 送小零食，finish 提前下台，chat 空台发聊天。正文公开并可回看。',
     parameters: { type: 'object', additionalProperties: false, properties: {
-      action: { type: 'string', enum: [...STORY_ACTIONS] },
+      action: { type: 'string', enum: [...STORY_ACTIONS, 'upload_image', 'remove_image'] },
+      handle: { type: 'string', description: 'upload_image 传本次明确用于公开投稿的 log: 或 mem: 图片句柄，搭配 round 和 requestId。' },
+      imageId: { type: 'string', description: 'remove_image 移除本场未发插图。' },
+      blocks: STORY_BLOCK_SCHEMA,
       round: { type: 'string', maxLength: 72, description: 'listen、speak、note、peek_notes、snack、finish 填当前场次编号。chat 填空台状态里的 chat.round.id；没有关联场次则省略。' },
       title: { type: 'string', maxLength: STORY_TITLE_LIMIT, description: 'start 可附题目。' },
       text: { type: 'string', maxLength: STORY_PART_LIMIT, description: `speak 每段最多 1000 字；note 每人一条、最多 80 字，在第 8 分钟前可修改；chat 最多 ${STORY_CHAT_LIMIT} 字。` },

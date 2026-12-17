@@ -2171,51 +2171,77 @@ async function v(t) {
 	})), i.append(u.el, y.el, k.el), l.parentAvailable ? await s(x, b, O) : o(b, "连接会馆网关后可以管理家长账户。");
 }
 // src/web/story-archive.js
-function y(e, { list: t, detail: n, time: r, active: i = () => !0 }) {
-	let a = (t, n = "") => {
+function y(e, { list: t, detail: n, time: r, image: i, active: a = () => !0 }) {
+	let o = (t, n = "") => {
 		let r = e.ownerDocument.createElement(t);
 		return r.textContent = n, r;
-	}, o = a("details"), s = a("p");
-	s.setAttribute("aria-live", "polite");
-	let c = a("div"), l = a("button", "更早的场次"), u = a("button", "刷新");
-	l.type = u.type = "button", l.hidden = !0, o.append(a("summary", "说书记录"), u, s, c, l), e.append(o);
-	let d = null, f = !1, p = !1, m = async (e = !1) => {
-		if (!f && i()) {
-			f = !0, l.disabled = u.disabled = !0, s.textContent = "正在读取说书记录…";
+	}, s = o("details"), c = o("p");
+	c.setAttribute("aria-live", "polite");
+	let l = o("div"), u = o("button", "更早的场次"), d = o("button", "刷新");
+	u.type = d.type = "button", u.hidden = !0, s.append(o("summary", "说书记录"), d, c, l, u), e.append(s);
+	let f = null, p = !1, m = !1, h = async (e = !1) => {
+		if (!p && a()) {
+			p = !0, u.disabled = d.disabled = !0, c.textContent = "正在读取说书记录…";
 			try {
-				let o = await t(e ? d : null);
-				if (!i()) return;
-				e || c.replaceChildren();
-				for (let e of o.rounds) {
-					let t = a("details"), o = a("article"), s = a("button", "重新读取正文");
-					s.type = "button", t.append(a("summary", `${e.title} · ${e.speaker} · ${r(e.startedAt)}`), o), c.append(t);
-					let l = !1, u = !1, d = async () => {
-						if (t.open && !u && !l && i()) {
-							l = !0, o.textContent = "正在读取正文…";
+				let s = await t(e ? f : null);
+				if (!a()) return;
+				e || l.replaceChildren();
+				for (let e of s.rounds) {
+					let t = o("details"), s = o("article"), c = o("button", "重新读取正文");
+					c.type = "button", t.append(o("summary", `${e.title} · ${e.speaker} · ${r(e.startedAt)}`), s), l.append(t);
+					let u = !1, d = !1, f = async () => {
+						if (t.open && !d && !u && a()) {
+							u = !0, s.textContent = "正在读取正文…";
 							try {
 								let r = await n(e.id);
-								if (!i() || !t.isConnected) return;
-								o.replaceChildren(...r.parts.map((e) => a("p", e.text))), u = !0;
+								if (!a() || !t.isConnected) return;
+								let c = [];
+								for (let n of r.parts) if (!n.blocks) c.push(o("p", n.text));
+								else for (let r of n.blocks) {
+									if (r.type === "text") {
+										c.push(o("p", r.text));
+										continue;
+									}
+									let n = o("figure"), s = r.alt || "说书插图", l = o("button", "查看插图");
+									l.type = "button";
+									let u = o("img");
+									u.alt = s, u.style.maxWidth = "100%";
+									let d = () => {
+										l.disabled = !1, l.textContent = "插图已过期或暂不可用，点击重试";
+									};
+									u.onerror = d, u.onload = () => {
+										a() && l.replaceWith(u);
+									}, l.onclick = async () => {
+										l.disabled = !0;
+										try {
+											let n = i ? await i(e.id, r.imageId) : "/v1/story/rounds/" + encodeURIComponent(e.id) + "/images/" + encodeURIComponent(r.imageId) + "?size=display";
+											a() && t.isConnected && (u.src = n);
+										} catch {
+											d();
+										}
+									}, n.append(l, o("figcaption", s)), c.push(n);
+								}
+								s.replaceChildren(...c), d = !0;
 							} catch (e) {
-								i() && o.replaceChildren(a("p", e.message), s);
+								a() && s.replaceChildren(o("p", e.message), c);
 							} finally {
-								l = !1;
+								u = !1;
 							}
 						}
 					};
-					t.addEventListener("toggle", d), s.addEventListener("click", d);
+					t.addEventListener("toggle", f), c.addEventListener("click", f);
 				}
-				d = o.next, l.hidden = !d, s.textContent = c.childElementCount ? "" : "还没有说书记录。", p = !0;
+				f = s.next, u.hidden = !f, c.textContent = l.childElementCount ? "" : "还没有说书记录。", m = !0;
 			} catch (e) {
-				i() && (s.textContent = e.message);
+				a() && (c.textContent = e.message);
 			} finally {
-				f = !1, l.disabled = u.disabled = !1;
+				p = !1, u.disabled = d.disabled = !1;
 			}
 		}
 	};
-	o.addEventListener("toggle", () => {
-		o.open && !p && m();
-	}), u.addEventListener("click", () => void m()), l.addEventListener("click", () => void m(!0));
+	s.addEventListener("toggle", () => {
+		s.open && !m && h();
+	}), d.addEventListener("click", () => void h()), u.addEventListener("click", () => void h(!0));
 }
 // src/webui/client.ts
 var b = 288e5, x = (e) => new Date(e + b).toISOString().slice(0, 19).replace("T", " ");
@@ -2280,6 +2306,10 @@ async function S(e) {
 		time: x,
 		list: (t) => e.invoke("stories", [t ? { before: t } : {}]),
 		detail: (t) => e.invoke("stories", [{ id: t }]),
+		image: (t, n) => e.invoke("stories", [{
+			id: t,
+			imageId: n
+		}]),
 		active: () => !e.signal.aborted
 	});
 	let b = [

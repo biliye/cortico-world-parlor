@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { ParlorClient, ParlorHttpError } from '../../../src/room/client.ts';
+import { ParlorClient, ParlorHttpError, readStory } from '../../../src/room/client.ts';
 import type { ActivitySurveyFlow } from '../../../src/activity-survey-session.ts';
 import { DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL } from '../../../src/config.ts';
 import { identityOrigin } from '../../../src/room/identity-protocol.ts';
@@ -164,6 +164,32 @@ export class ParlorSession {
       signal?.throwIfAborted();
       return flow.run(client, params);
     });
+  }
+
+  storyView(params: Record<string, unknown>, signal: AbortSignal) {
+    return this.run((client, seat) => readStory(client, seat.token, params), signal);
+  }
+
+  storyImage(round: string, id: string, full: boolean, signal: AbortSignal) {
+    return this.run((client, seat) => client.storyImage(seat.token, round, id, full, signal), signal);
+  }
+
+  uploadImage(round: string, bytes: Uint8Array, key: string, signal: AbortSignal) {
+    return this.run((client, seat) => client.uploadStoryImage(seat.token, round, bytes, key, signal), signal);
+  }
+
+  removeImage(round: string, id: string, signal: AbortSignal) {
+    return this.run((client, seat) => client.removeStoryImage(seat.token, round, id), signal);
+  }
+
+  storyAction(params: Record<string, unknown>, signal: AbortSignal) {
+    return this.run(async (client, seat) => {
+      const action = { ...params };
+      if (action.action === 'speak' || action.action === 'chat') action.requestId ??= randomUUID();
+      const state = await client.storyAction(seat.token, action);
+      const round = state.round;
+      return { ...state, round: round ? { ...round, parts: round.parts.slice(-3) } : null };
+    }, signal);
   }
 
   rooms(signal?: AbortSignal) {

@@ -4,6 +4,8 @@ import { bearer, headerValue, HttpError, json, readJson } from './http.ts';
 import type { StoryDb } from './story-db.ts';
 import { STORY_ACTIONS, STORY_PRESENCE_MS, STORY_VISITOR_ID } from './story-protocol.ts';
 
+import type { StoryImages } from './story-images.ts';
+
 const PUBLIC_ARCHIVE = '/v1/story/archive';
 const PERSONAL_ARCHIVE = '/v1/me/story/archive';
 const PARENT_ARCHIVE = '/v1/parent/story';
@@ -44,6 +46,7 @@ export class StoryPresence {
 
 interface StoryRouteContext {
   story: StoryDb;
+  images?: StoryImages;
   presence: StoryPresence;
   cooOrSeat(): Promise<string>;
   parentCooId(): Promise<string>;
@@ -60,9 +63,15 @@ export async function serveStoryRoute(
   res.setHeader('cache-control', 'no-store');
   const { pathname: path, searchParams } = url;
   const { story, presence } = context;
+  if (path.startsWith('/v1/story/rounds/')) {
+    if (!context.images) throw new HttpError(404, '此会馆未开启图片服务');
+    return context.images.serve(req, res, url, story, context.cooOrSeat,
+      !!(bearer(req) || headerValue(req, 'x-parlor-coo') || headerValue(req, GLOBAL_HEADER)));
+  }
   if (path === '/v1/story/action' && req.method === 'POST') {
     const id = await context.cooOrSeat();
     const body = await readJson(req);
+    if (body.blocks !== undefined && (!context.images || body.action !== 'speak')) throw new HttpError(400, '本操作不支持插图');
     if (!STORY_ACTIONS.some(action => action === body.action)) throw new HttpError(400, '未知说书操作');
     const name = await context.actorName(id);
     const result = await story.action({ id, name }, body);

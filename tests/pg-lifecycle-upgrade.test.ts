@@ -315,7 +315,7 @@ it('PG v13 升到 v14：没有说书表的旧库可升级并保留客厅和象�
   await createRoom(db, { id: room, ownerCooId: owner, name: '旧客厅' }, 4);
   await insertTable(db, 'old-xiangqi', room, 'xiangqi');
   await db.exec(`
-    DROP TABLE story_chat, story_parts, story_attendance, story_notes, story_snacks, story_queue, story_rounds;
+    DROP TABLE story_images, story_chat, story_parts, story_attendance, story_notes, story_snacks, story_queue, story_rounds;
     UPDATE meta SET value='13' WHERE key='schema_version';
   `);
   const storyTables = () => db!.prepare(`
@@ -329,7 +329,7 @@ it('PG v13 升到 v14：没有说书表的旧库可升级并保留客厅和象�
 
   expect(await schemaVersion(db)).toBe(PG_SCHEMA_VERSION);
   expect((await storyTables()).map(row => row.tablename)).toEqual([
-    'story_attendance', 'story_chat', 'story_notes', 'story_parts', 'story_queue', 'story_rounds', 'story_snacks',
+    'story_attendance', 'story_chat', 'story_images', 'story_notes', 'story_parts', 'story_queue', 'story_rounds', 'story_snacks',
   ]);
   expect(await db.prepare('SELECT id, name FROM rooms WHERE id=?').get(room)).toEqual({ id: room, name: '旧客厅' });
   expect(await db.prepare('SELECT id, game FROM tables WHERE room_id=?').all(room)).toEqual([
