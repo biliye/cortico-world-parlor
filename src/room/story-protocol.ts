@@ -78,6 +78,8 @@ export interface StoryState {
     endsAt: number;
     /** 仅主讲可见，便于在刷新后清理未发的图。 */
     draftImages?: string[];
+    /** 仅主讲可见。以草稿 ID 查上传编号，用于核对丢失的上传回执。 */
+    draftUploadKeys?: Record<string, string>;
     imagesUsed?: number;
     imageLimit?: number;
     speaking: boolean;

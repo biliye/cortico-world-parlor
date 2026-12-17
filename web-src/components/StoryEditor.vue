@@ -6,9 +6,10 @@ import { newRequestId } from '../stores/parlor.ts';
 
 const props = defineProps<{
   round: string; drafts: string[]; used: number; limit: number; disabled: boolean;
+  draftUploadKeys?: Record<string, string>;
   publish: (data: Record<string, unknown>) => Promise<boolean>;
 }>();
-type Picture = { key: string; file: File; preview: string; alt: string; imageId?: string };
+type Picture = { key: string; file: File; preview: string; alt: string; imageId?: string; missing?: boolean };
 const lines = ref(['']);
 const pictures = ref<Picture[]>([]);
 const editor = ref<HTMLElement>();
@@ -18,8 +19,13 @@ const error = ref('');
 const length = computed(() => [...lines.value.join('')].length);
 // 场次切换会重建编辑器。忽略删除前发出的轮询仍带回的旧 ID。
 const discarded = ref(new Set<string>());
+// 只用上传编号核对名额和移除目标。发送仍按原键重试，让网关比对文件摘要。
+function draftId(pic: Picture) {
+  return pic.imageId ?? props.drafts.find(id => !discarded.value.has(id) && props.draftUploadKeys?.[id] === pic.key);
+}
 const otherDrafts = computed(() => props.drafts.filter(id =>
-  !discarded.value.has(id) && !pictures.value.some(pic => pic.imageId === id)));
+  !discarded.value.has(id) && !pictures.value.some(pic => draftId(pic) === id)));
+const needsUpload = computed(() => pictures.value.some(pic => pic.missing));
 const remaining = computed(() => Math.max(0, props.limit - props.used - pictures.value.length - otherDrafts.value.length));
 const locked = computed(() => props.disabled || !!pending.value);
 let active = 0;
@@ -96,11 +102,30 @@ async function remove(index: number) {
   if (locked.value) return;
   const pic = pictures.value[index];
   error.value = '';
-  if (pic.imageId && !await discard(pic.imageId)) return;
+  const id = draftId(pic);
+  if (id && !await discard(id)) return;
   URL.revokeObjectURL(pic.preview);
   pictures.value.splice(index, 1);
   lines.value.splice(index, 2, lines.value[index] + lines.value[index + 1]);
   active = index;
+}
+
+async function checkMissingImages() {
+  // 仅在发段被明确拒绝后读完整现场。增量轮询可能漏掉已发布的图，不能据此重传。
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+  const live = await api<StoryState>('/v1/story/live', { signal }).catch(() => null);
+  const round = live?.round;
+  if (!round?.speaking || round.id !== props.round || !round.parts) return;
+  const known = new Set(round.draftImages);
+  for (const part of round.parts) {
+    for (const block of part.blocks ?? []) if (block.type === 'image') known.add(block.imageId);
+  }
+  for (const pic of pictures.value) {
+    if (!pic.imageId || known.has(pic.imageId)) continue;
+    discarded.value.add(pic.imageId);
+    pic.imageId = undefined;
+    pic.missing = true;
+  }
 }
 
 async function send() {
@@ -119,6 +144,7 @@ async function send() {
           body: pic.file, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), redirect: 'error',
         });
         pic.imageId = saved.imageId;
+        pic.missing = false;
       }
       blocks.push({ type: 'image', imageId: pic.imageId, alt: pic.alt.trim() });
     }
@@ -128,7 +154,14 @@ async function send() {
     if (next !== fingerprint) requestId = newRequestId();
     fingerprint = next;
     pending.value = '发送中';
-    if (await props.publish({ round: props.round, requestId, ...payload })) reset();
+    const sent = await props.publish({ round: props.round, requestId, ...payload }).catch(async e => {
+      if (e instanceof ApiError && e.status === 400 && pictures.value.length) {
+        await checkMissingImages();
+        if (needsUpload.value) throw new Error('插图已被移除，请确认重新上传或移除标记的图片。');
+      }
+      throw e;
+    });
+    if (sent) reset();
     else error.value = '本段未确认发送。请核对现场，再重试同一段。';
   } catch (e) { error.value = (e as Error).message; }
   finally { pending.value = ''; }
@@ -157,6 +190,7 @@ async function send() {
         <img :src="pictures[i].preview" :alt="'插图 ' + (i + 1)" draggable="true"
           @dragstart="dragged = i" @dragend="dragged = undefined" />
         <div class="tools">
+          <strong v-if="pictures[i].missing">草稿已失效</strong>
           <input v-model="pictures[i].alt" maxlength="80" placeholder="添加图注（可选）" :aria-label="'图注 ' + (i + 1)" :disabled="locked" />
           <button type="button" :disabled="locked || !i" @click="move(i, i - 1)">上移</button>
           <button type="button" :disabled="locked || i === pictures.length - 1" @click="move(i, i + 1)">下移</button>
@@ -167,7 +201,7 @@ async function send() {
     <p v-if="error || length > STORY_PART_LIMIT" role="alert">{{ error || '本段文字超过 1000 字' }}</p>
     <div class="story-actions">
       <button class="story-primary" :disabled="locked || (!pictures.length && !lines[0].trim()) || length > STORY_PART_LIMIT"
-        type="submit">{{ pending || '发到台上' }}</button>
+        type="submit">{{ pending || (needsUpload ? '重新上传并发到台上' : '发到台上') }}</button>
       <slot :pending="!!pending" />
     </div>
   </form>

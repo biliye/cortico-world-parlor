@@ -49,8 +49,13 @@ it('三端共用的插图协议：草稿、格式、幂等、并发、跨场及�
     }
     const url = server.url + storyImagePath(round, first.imageId);
     expect((await fetch(url)).status).toBe(404);
-    expect((await a.client.storyLive(a.token)).round?.draftImages).toEqual([first.imageId]);
-    expect((await b.client.storyLive(b.token)).round?.draftImages).toBeUndefined();
+    const speaker = (await a.client.storyLive(a.token)).round!;
+    expect(speaker.draftImages).toEqual([first.imageId]);
+    expect(speaker.draftUploadKeys).toEqual({ [first.imageId]: 'a' });
+    for (const state of [await b.client.storyLive(b.token), await new ParlorClient(server.url).storyLive('')]) {
+      expect(state.round?.draftImages).toBeUndefined();
+      expect(state.round?.draftUploadKeys).toBeUndefined();
+    }
     const preview = await a.client.storyImage(a.token, round, first.imageId);
     expect(await sharp(preview).metadata()).toMatchObject({ format: 'webp', width: 32, height: 16 });
     await expect(b.client.storyImage(b.token, round, first.imageId)).rejects.toMatchObject({ status: 404 });
@@ -62,6 +67,7 @@ it('三端共用的插图协议：草稿、格式、幂等、并发、跨场及�
     await a.act(speech);
     const replay = await a.act(speech);
     expect(replay.round?.imagesUsed).toBe(1);
+    expect(replay.round?.draftUploadKeys).toBeUndefined();
     expect(replay.round?.parts[0].text).toBe('天上［图1 月亮］水中');
     await expect(a.act({ ...speech, blocks: [image] })).rejects.toMatchObject({ status: 409 });
     await expect(a.client.removeStoryImage(a.token, round, first.imageId)).rejects.toMatchObject({ status: 404 });

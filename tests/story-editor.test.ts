@@ -20,6 +20,79 @@ function editor(drafts: string[] = [], used = 0) {
 
 const file = () => new File(['sample'], 'story.png', { type: 'image/png' });
 
+it('上传回包丢失后按上传编号核对草稿，自己只计一次，移除时释放对应名额', async () => {
+  const { state, api, publish, stop } = editor();
+  try {
+    state.insert([file()]);
+    api.mockRejectedValueOnce(new Error('上传回包丢失'));
+    await state.send();
+    const id = randomUUID();
+    const key = api.mock.calls[0][1].headers['idempotency-key'];
+    state.props.drafts = [id];
+    state.props.draftUploadKeys = { [id]: key };
+    expect(state.remaining.value).toBe(9);
+    expect(state.otherDrafts.value).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
+    const other = randomUUID();
+    state.props.drafts.push(other);
+    expect(state.otherDrafts.value).toEqual([other]);
+    api.mockResolvedValueOnce({ ok: true });
+    await state.remove(0);
+    expect(api).toHaveBeenLastCalledWith(expect.stringContaining('/images/' + id), expect.objectContaining({ method: 'DELETE' }));
+    expect(state.remaining.value).toBe(9);
+  } finally { stop(); }
+});
+
+it('另一端删图后只重传缺失图片，保留图注、顺序和文字。结果未知时按原编号重试', async () => {
+  const { state, round, api, publish, stop } = editor();
+  try {
+    const [lost, kept, restored] = [randomUUID(), randomUUID(), randomUUID()];
+    state.insert([file(), file()]);
+    state.lines.value = ['前', '中', '后'];
+    state.pictures.value[0].alt = '灯';
+    api.mockResolvedValueOnce({ imageId: lost }).mockResolvedValueOnce({ imageId: kept });
+    await state.send();
+    expect(state.error.value).toContain('未确认');
+    publish.mockRejectedValueOnce(Object.assign(new ApiError('无效插图'), { status: 400 }));
+    api.mockResolvedValueOnce({ round: { id: round, speaking: true, parts: [], draftImages: [kept] } });
+    await state.send();
+    expect(publish.mock.calls[1][0]).toEqual(publish.mock.calls[0][0]);
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(state.needsUpload.value).toBe(true);
+    expect(state.error.value).toContain('重新上传');
+    expect(state.pictures.value[1].imageId).toBe(kept);
+    api.mockResolvedValueOnce({ imageId: restored });
+    publish.mockResolvedValueOnce(true);
+    await state.send();
+    expect(api).toHaveBeenCalledTimes(4);
+    expect(api.mock.calls[3][1].body).toBe(api.mock.calls[0][1].body);
+    expect(publish.mock.calls[2][0].blocks).toEqual([
+      { type: 'text', text: '前' }, { type: 'image', imageId: restored, alt: '灯' },
+      { type: 'text', text: '中' }, { type: 'image', imageId: kept, alt: '' }, { type: 'text', text: '后' },
+    ]);
+    expect(publish.mock.calls[2][0].requestId).not.toBe(publish.mock.calls[0][0].requestId);
+  } finally { stop(); }
+});
+
+it('发段被拒时，已公开图片、换场或无法核实的图片不会被标为失效', async () => {
+  const { state, round, api, publish, stop } = editor();
+  try {
+    const imageId = randomUUID();
+    state.insert([file()]);
+    api.mockResolvedValueOnce({ imageId })
+      .mockResolvedValueOnce({ round: { id: round, speaking: true, parts: [{ blocks: [{ type: 'image', imageId }] }] } })
+      .mockResolvedValueOnce({ round: { id: randomUUID(), speaking: true, parts: [] } })
+      .mockRejectedValueOnce(new Error('网络中断'));
+    publish.mockRejectedValue(Object.assign(new ApiError('段落格式无效'), { status: 400 }));
+    for (let i = 0; i < 3; i++) {
+      await state.send();
+      expect(state.error.value).toBe('段落格式无效');
+      expect(state.pictures.value[0].imageId).toBe(imageId);
+      expect(state.needsUpload.value).toBe(false);
+    }
+  } finally { stop(); }
+});
+
 it('删除已生效但回包丢失，重试确认同场草稿已消失，保留文字直接发段', async () => {
   const { round, state, api, publish, stop } = editor();
   try {

@@ -7,7 +7,7 @@ import {
 } from '../../src/room/story-protocol.ts';
 import StoryEditor from '../components/StoryEditor.vue';
 import StoryParts from '../components/StoryParts.vue';
-import { api, fetchHealth } from '../api/client.ts';
+import { api, ApiError, fetchHealth } from '../api/client.ts';
 import StoryChat from '../components/StoryChat.vue';
 import { newRequestId } from '../stores/parlor.ts';
 import { seat } from '../stores/session.ts';
@@ -154,6 +154,8 @@ async function act(action: string, fields: Record<string, unknown> = {}, showErr
     problem.value = '';
     return true;
   } catch (error) {
+    // 明确拒绝时让编辑器保留原因并检查草稿。网络中断仍按发段结果未知处理。
+    if (action === 'speak' && error instanceof ApiError && error.status >= 400 && error.status < 500) throw error;
     if (alive && request === revision && showError) problem.value = (error as Error).message;
     return false;
   } finally {
@@ -301,6 +303,7 @@ onUnmounted(() => {
           </blockquote>
         </section>
         <StoryEditor v-if="round.speaking" :key="round.id" v-slot="{ pending }" :round="round.id" :publish="speak"
+          :draft-upload-keys="round.draftUploadKeys"
           :disabled="busy || !secondsLeft" :used="round.imagesUsed ?? 0" :drafts="round.draftImages ?? []" :limit="imagesEnabled ? round.imageLimit ?? 0 : 0">
           <button v-if="!closing" type="button" :disabled="pending || busy || !secondsLeft" @click="act('peek_notes', { round: round.id })">
             {{ preview ? '刷新纸条' : '看看纸条' }}

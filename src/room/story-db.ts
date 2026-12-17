@@ -237,14 +237,17 @@ export class StoryDb {
         .get<{ text: string }>(id, actor) : null,
       actor && !speaking ? this.db.prepare('SELECT 1 FROM story_snacks WHERE round_id = ? AND coo_id = ?').get(id, actor) : null,
     ]);
-    const drafts = speaking ? await this.db.prepare('SELECT id FROM story_images WHERE round_id = ? AND NOT published ORDER BY id')
-      .all<{ id: string }>(id) : undefined;
+    const drafts = speaking ? await this.db.prepare('SELECT id, upload_key FROM story_images WHERE round_id = ? AND NOT published ORDER BY id')
+      .all<{ id: string; upload_key: string }>(id) : undefined;
     const picked = !notesOpen && (speaking || note) ? await this.batch(round) : null;
     return {
       now, queue, round: {
         id, speaker: round.speaker_name, title: round.title, startedAt: round.started_at,
         notesAt: round.notes_at, endsAt: round.ends_at, speaking, listening: !!attendance,
-        ...(drafts?.length ? { draftImages: drafts.map(image => image.id) } : {}),
+        ...(drafts?.length ? {
+          draftImages: drafts.map(image => image.id),
+          draftUploadKeys: Object.fromEntries(drafts.map(image => [image.id, image.upload_key])),
+        } : {}),
         imagesUsed: round.image_count, imageLimit: STORY_IMAGE_LIMIT,
         parts, snacks: round.snack_count, sentSnack: !!snack,
         note: note ? { text: note.text, status: notesOpen ? 'waiting' : picked!.some(row => row.coo_id === actor) ? 'delivered' : 'skipped' } : null,
