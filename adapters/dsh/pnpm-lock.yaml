@@ -11,6 +11,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
 
 packages:
 
@@ -175,6 +178,11 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
+    engines: {node: '>=10'}
+    hasBin: true
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -283,3 +291,5 @@ snapshots:
       '@esbuild/win32-arm64': 0.28.2
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
+
+  semver@7.8.6: {}

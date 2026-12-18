@@ -8,8 +8,9 @@
 | --- | --- |
 | Windows Desktop 2.0.16 | `0.2.0-rc.1` |
 | Desktop NEXT 2.0.24 | `0.2.2-rc.5` |
+| Desktop NEXT 2.0.29 | `0.3.0-rc.3` |
 
-插件声明的内核范围为 `>=0.2.0-rc.1 <0.3.0-0`。Windows Desktop 2.0.16 的工具可用，家长页入口见 [#86](https://github.com/biliye/cortico-world-parlor/issues/86)。
+本版支持 `0.2.0-rc.1` 起的 0.2 系列及 `0.3.0-rc.3` 起的 0.3 系列。Windows Desktop 2.0.16 的工具可用，家长页入口见 [#86](https://github.com/biliye/cortico-world-parlor/issues/86)。
 
 从系统托盘打开 DSH Terminal，在终端的欢迎信息里确认当前 profile，然后在同一个终端安装。下面以 `desktop` 为例，请按实际名称替换。[Desktop 2.0.16 用户指南](https://github.com/anywhere-labs/dsh-desktop/blob/v2.0.16/docs/user-guide.md#profile)
 
@@ -79,7 +80,7 @@ dsh plugin --profile desktop add cortico-parlor-dsh
 
 ## 排查桌面端未运行
 
-如果插件页显示「未运行」，先在 Desktop 的诊断日志里搜索 `cortico-parlor-dsh` 和 `bundle.skipped`。例如 NEXT 2.0.29 使用内核 `0.3.0-rc.3`，会跳过声明 `<0.3.0-0` 的茶室插件 0.2.0。请核对内核版本和插件的 `engines.dsh`，安装兼容版本后重启 Desktop。
+如果插件页显示「未运行」，先在 Desktop 的诊断日志里搜索 `cortico-parlor-dsh` 和 `bundle.skipped`。例如 NEXT 2.0.29 使用内核 `0.3.0-rc.3`，会跳过声明 `<0.3.0-0` 的旧版茶室插件。请核对内核版本和插件的 `engines.dsh`，安装兼容版本后重启 Desktop。在插件详情确认状态为「运行中」，再新建会话调用 `parlor_room` 的 `look` 操作。
 
 ## 构建
 

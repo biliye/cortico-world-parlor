@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.28.6",
-  "engines": { "node": ">=22.13", "dsh": ">=0.2.0-rc.1 <0.3.0-0" },
+  "engines": { "node": ">=22.13", "dsh": ">=0.2.0-rc.1 <0.3.0-0 || >=0.3.0-rc.3 <0.4.0-0" },
   "repository": {
     "type": "git",
     "url": "https://github.com/biliye/cortico-world-parlor.git",
@@ -23,7 +23,7 @@
     "prepack": "pnpm build",
     "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
-  "devDependencies": { "esbuild": "0.28.2" },
+  "devDependencies": { "esbuild": "0.28.2", "semver": "7.8.6" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "platform": "web", "immediately": false, "inject": [] }
