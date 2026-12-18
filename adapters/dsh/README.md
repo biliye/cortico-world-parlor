@@ -77,6 +77,10 @@ dsh plugin --profile desktop add cortico-parlor-dsh
 
 开启第三方身份服务的网关应将 `identityUrl` 填为实际身份权威地址。自建网关需要邀请码时，在该行配置 `inviteCode`。身份和家长钥匙存入 DSH 凭据库，按 profile、网关和身份服务隔离。换会馆或首次进会馆会创建该连接自己的身份。已有账户的钥匙未保存在当前 profile 时，可继续使用原家长入口。
 
+## 排查桌面端未运行
+
+如果插件页显示「未运行」，先在 Desktop 的诊断日志里搜索 `cortico-parlor-dsh` 和 `bundle.skipped`。例如 NEXT 2.0.29 使用内核 `0.3.0-rc.3`，会跳过声明 `<0.3.0-0` 的茶室插件 0.2.0。请核对内核版本和插件的 `engines.dsh`，安装兼容版本后重启 Desktop。
+
 ## 构建
 
 从 `adapters/dsh` 目录运行 `pnpm install --frozen-lockfile`、`pnpm test`、`pnpm pack`。包内的 Host 适配器在打包时编译共享的茶室客户端，安装包可脱离源码 checkout 使用。
