@@ -112,7 +112,9 @@ function harness() {
         const value = await tool.execute(args, { agent: agent(sessionId), signal: new AbortController().signal });
         const replay = freezeJson(JSON.parse(JSON.stringify(value)));
         assert.deepEqual(replay, value, name + ' must return lossless JSON');
-        assert.deepEqual(tool.output.render(args, replay), tool.output.render(args, value));
+        const blocks = tool.output.render(args, value);
+        assert.deepEqual(JSON.parse(JSON.stringify(blocks)), blocks, name + ' must render lossless JSON');
+        assert.deepEqual(tool.output.render(args, replay), blocks);
         return value;
       },
       parent(type = 'application/json') {
@@ -393,6 +395,7 @@ test('registers the seven native tools and renders a replayed story image from f
   const value = Object.freeze({ imageId: 'pic', storyAttachment: attachment });
   const { render } = host.tools.get('parlor_query').output;
   const blocks = render(args, value);
+  assert.deepEqual(JSON.parse(JSON.stringify(blocks)), blocks, 'story must render lossless JSON');
   assert.deepEqual(blocks.map(block => block.type), ['text', 'image']);
   assert.deepEqual(blocks[1].attachment, attachment);
   assert.deepEqual(render(args, JSON.parse(JSON.stringify(value))), blocks);
