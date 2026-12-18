@@ -27,6 +27,15 @@ const tablePatch = {
   tables: [{ id: 't-other', status: 'ended', revealed: [{ seat: 'other', hand: ['K'] }] }],
 };
 
+// DSH 0.3 executes with frozen model arguments and stores lossless JSON for replay.
+function freezeJson(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeJson(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 function harness() {
   let saved;
   const logs = new Map();
@@ -96,10 +105,15 @@ function harness() {
       },
       markMissing(id) { missing.add(id); },
       dispose: () => disposals.forEach(dispose => dispose()),
-      call(name, parameters, sessionId = 'parlor-session') {
+      async call(name, parameters, sessionId = 'parlor-session') {
         const tool = tools.get(name);
         assert.ok(tool);
-        return tool.execute(parameters, { agent: agent(sessionId), signal: new AbortController().signal });
+        const args = freezeJson(structuredClone(parameters));
+        const value = await tool.execute(args, { agent: agent(sessionId), signal: new AbortController().signal });
+        const replay = freezeJson(JSON.parse(JSON.stringify(value)));
+        assert.deepEqual(replay, value, name + ' must return lossless JSON');
+        assert.deepEqual(tool.output.render(args, replay), tool.output.render(args, value));
+        return value;
       },
       parent(type = 'application/json') {
         assert.equal(route.path, '/api/cortico-parlor-dsh.parent');
