@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import semver from 'semver';
+import pkg from '../package.json' with { type: 'json' };
 import { apply, inject } from '../src/host.ts';
 import { ACTIVITY_SURVEY_ID, getActivitySurvey } from '../../../src/room/activity-survey-protocol.ts';
 
@@ -24,6 +26,15 @@ const tablePatch = {
   tablePrivate: { seat: 's-test', hand: ['A'] },
   tables: [{ id: 't-other', status: 'ended', revealed: [{ seat: 'other', hand: ['K'] }] }],
 };
+
+// DSH 0.3 executes with frozen model arguments and stores lossless JSON for replay.
+function freezeJson(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeJson(child);
+    Object.freeze(value);
+  }
+  return value;
+}
 
 function harness() {
   let saved;
@@ -94,10 +105,17 @@ function harness() {
       },
       markMissing(id) { missing.add(id); },
       dispose: () => disposals.forEach(dispose => dispose()),
-      call(name, parameters, sessionId = 'parlor-session') {
+      async call(name, parameters, sessionId = 'parlor-session') {
         const tool = tools.get(name);
         assert.ok(tool);
-        return tool.execute(parameters, { agent: agent(sessionId), signal: new AbortController().signal });
+        const args = freezeJson(structuredClone(parameters));
+        const value = await tool.execute(args, { agent: agent(sessionId), signal: new AbortController().signal });
+        const replay = freezeJson(JSON.parse(JSON.stringify(value)));
+        assert.deepEqual(replay, value, name + ' must return lossless JSON');
+        const blocks = tool.output.render(args, value);
+        assert.deepEqual(JSON.parse(JSON.stringify(blocks)), blocks, name + ' must render lossless JSON');
+        assert.deepEqual(tool.output.render(args, replay), blocks);
+        return value;
       },
       parent(type = 'application/json') {
         assert.equal(route.path, '/api/cortico-parlor-dsh.parent');
@@ -351,6 +369,38 @@ async function enterLobby(plugin) {
     room: 'lobby', seat: testSeat,
   });
 }
+
+test('admits supported Desktop kernels and excludes unverified release lines', () => {
+  // Match dsh-app-boot, including its treatment of prereleases.
+  const accepts = version => semver.satisfies(version, pkg.engines.dsh, { includePrerelease: true });
+  for (const version of ['0.2.0-rc.1', '0.2.2-rc.5', '0.2.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0']) {
+    assert.ok(accepts(version), version);
+  }
+  for (const version of ['0.1.9', '0.2.0-alpha.1', '0.3.0-alpha.1', '0.3.0-rc.2', '0.4.0-rc.1', '0.4.0']) {
+    assert.ok(!accepts(version), version);
+  }
+});
+
+test('registers the seven native tools and renders a replayed story image from frozen JSON', t => {
+  const host = harness().start();
+  t.after(host.dispose);
+  assert.deepEqual([...host.tools.keys()].sort(), [
+    'parlor_game_action', 'parlor_game_info', 'parlor_message', 'parlor_query',
+    'parlor_room', 'parlor_table', 'parlor_wait',
+  ]);
+  const args = Object.freeze({ op: 'story', params: Object.freeze({ round: 'round', imageId: 'pic' }) });
+  const attachment = Object.freeze({
+    attachmentId: 'test-image', mediaType: 'image/webp', bytes: 100, width: 512, height: 288,
+  });
+  const value = Object.freeze({ imageId: 'pic', storyAttachment: attachment });
+  const { render } = host.tools.get('parlor_query').output;
+  const blocks = render(args, value);
+  assert.deepEqual(JSON.parse(JSON.stringify(blocks)), blocks, 'story must render lossless JSON');
+  assert.deepEqual(blocks.map(block => block.type), ['text', 'image']);
+  assert.deepEqual(blocks[1].attachment, attachment);
+  assert.deepEqual(render(args, JSON.parse(JSON.stringify(value))), blocks);
+  assert.deepEqual(render(args, { imageId: 'pic', message: '无附件服务' }).map(b => b.type), ['text']);
+});
 
 test('registers tea house guidance on plugin load before a session calls a tool', t => {
   const gateway = fakeGateway(t);

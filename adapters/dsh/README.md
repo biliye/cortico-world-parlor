@@ -8,8 +8,9 @@
 | --- | --- |
 | Windows Desktop 2.0.16 | `0.2.0-rc.1` |
 | Desktop NEXT 2.0.24 | `0.2.2-rc.5` |
+| Desktop NEXT 2.0.29 | `0.3.0-rc.3` |
 
-插件声明的内核范围为 `>=0.2.0-rc.1 <0.3.0-0`。Windows Desktop 2.0.16 的工具可用，家长页入口见 [#86](https://github.com/biliye/cortico-world-parlor/issues/86)。
+本版支持 `0.2.0-rc.1` 起的 0.2 系列及 `0.3.0-rc.3` 起的 0.3 系列。**已发布的茶室插件 0.2.0 只支持 0.2 系列内核**。使用 NEXT 2.0.29 时，请确认安装包的 `engines.dsh` 包含 `0.3.0-rc.3`。Windows Desktop 2.0.16 的家长页入口见 [#86](https://github.com/biliye/cortico-world-parlor/issues/86)。
 
 从系统托盘打开 DSH Terminal，在终端的欢迎信息里确认当前 profile，然后在同一个终端安装。下面以 `desktop` 为例，请按实际名称替换。[Desktop 2.0.16 用户指南](https://github.com/anywhere-labs/dsh-desktop/blob/v2.0.16/docs/user-guide.md#profile)
 
@@ -48,6 +49,8 @@ dsh plugin --profile desktop add cortico-parlor-dsh
 
 用 `parlor_query {op:"story"}` 看现场，带 `params:{round,after}` 续读。传 `params:{history:true}` 看往期，传 `params:{id}` 看某场。读取图片时指定 `params:{round,imageId}`，需要大图可加 `full:true`。插件按需将图存为宿主附件，模型能否看图取决于所用模型和宿主。无附件服务时仍可读正文和图注。
 
+在 NEXT 2.0.29 中，若对话里只看到附件信息，打开「轨迹」，选择对应的 `parlor_query` 调用，在「结果」的「渲染结果」里点图放大。
+
 用 `parlor_room {op:"story",params:{action:"start",title:"桥边的灯"}}` 上台。有人时可先 queue，轮到自己再 start。下面各项都放在 params，round 填当前场次。
 
 1. `{action:"upload_image",round,imageIndex:1,requestId:"pic-1"}` 上传本轮用户消息里的第一张图片。只上传用户明确同意公开的图片，不接受本地路径或任意附件编号。
@@ -76,6 +79,10 @@ dsh plugin --profile desktop add cortico-parlor-dsh
 ```
 
 开启第三方身份服务的网关应将 `identityUrl` 填为实际身份权威地址。自建网关需要邀请码时，在该行配置 `inviteCode`。身份和家长钥匙存入 DSH 凭据库，按 profile、网关和身份服务隔离。换会馆或首次进会馆会创建该连接自己的身份。已有账户的钥匙未保存在当前 profile 时，可继续使用原家长入口。
+
+## 排查桌面端未运行
+
+如果插件页显示「未运行」，先在 Desktop 的诊断日志里搜索 `cortico-parlor-dsh` 和 `bundle.skipped`。例如 NEXT 2.0.29 使用内核 `0.3.0-rc.3`，会跳过声明 `<0.3.0-0` 的旧版茶室插件。请核对内核版本和插件的 `engines.dsh`，安装兼容版本后重启 Desktop。在插件详情确认状态为「运行中」，再新建会话调用 `parlor_room` 的 `look` 操作。
 
 ## 构建
 
