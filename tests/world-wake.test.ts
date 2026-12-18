@@ -464,3 +464,45 @@ describe('World 桌聊合并与决策提醒', () => {
     await world.stop();
   });
 });
+
+it('送达回执只覆盖实际入批的事件，丢弃、其他身份、被省略的消息不进对话', async () => {
+  await start('digest');
+  const append = vi.spyOn(LocalHistory.prototype, 'append');
+  for (let n = 0; n < 52; n++) emit('消息' + n);
+  await vi.advanceTimersByTimeAsync(60_000);
+  const history = append.mock.contexts[0] as LocalHistory;
+  const batch = messages()[0];
+  expect(batch.meta?.omitted).toBe(2);
+  const chat = () => history.query({ conversation: true }).messages;
+  expect(chat()).toHaveLength(0);
+  world.onEventsSettled!([batch], 'discarded');
+  world.onEventsSettled!([{ ...batch, meta: { ...batch.meta, archive: 'other' } }], 'delivered');
+  expect(chat()).toHaveLength(0);
+  world.onEventsSettled!([batch], 'delivered');
+  expect(chat()).toHaveLength(50);
+  expect(chat().map(m => m.text)).not.toContain('消息0');
+  expect(chat()[0].delivery).toBe('digest');
+  emit('跨厅的私信', { type:'parlor.whisper', scope:{ kind:'seat', seatId:'mine' },
+    data:{ name:'阿岚', mail:{ seq:99, ts:Date.now(), room:'other' } } });
+  world.onEventsSettled!([messages().at(-1)!], 'delivered');
+  expect(chat().find(m=>m.id==='mail:99')).toMatchObject({ delivery:'direct', room:'other' });
+});
+
+it('补收说书插图后停止 World 仍从本机读取，不允许用别的图号发起下载', async () => {
+  vi.spyOn(ParlorClient.prototype, 'messageHistory').mockResolvedValue({ items: [], seats: [] });
+  vi.spyOn(ParlorClient.prototype, 'historySync').mockResolvedValue({ events: [], more: false });
+  vi.spyOn(ParlorClient.prototype, 'inbox').mockResolvedValue({});
+  const round = { id:'round', title:'夜航', speaker:'阿岚', startedAt:1, endedAt:2, snacks:0 };
+  vi.spyOn(ParlorClient.prototype, 'storyHistory').mockResolvedValue({ rounds:[round], next:null });
+  vi.spyOn(ParlorClient.prototype, 'storyArchive').mockResolvedValue({ ...round,
+    parts:[{ seq:1, text:'月光', blocks:[{ type:'image', imageId:'moon' }] }] });
+  const download = vi.spyOn(ParlorClient.prototype, 'storyImage').mockResolvedValue(new Uint8Array([1,2,3]));
+  await start('full', true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(download).toHaveBeenCalledTimes(1);
+  await world.stop();
+  const read = (imageId:string) => world.webUi!().invoke!('history', 'stories', [{ id:'round', imageId }]);
+  expect(await read('moon')).toBe('data:image/webp;base64,AQID');
+  await expect(read('wrong')).rejects.toThrow('没有该插图');
+  expect(download).toHaveBeenCalledTimes(1);
+});

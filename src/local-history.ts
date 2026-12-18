@@ -17,6 +17,7 @@ export interface HistoryMessage {
   recipient: string;
   text: string;
   private?: boolean;
+  delivery?: 'direct' | 'digest' | 'lookup' | null;
 }
 
 export interface HistoryQuery {
@@ -25,16 +26,20 @@ export interface HistoryQuery {
   room?: string;
   direction?: 'sent' | 'received';
   hidePresence?: boolean;
+  conversation?: boolean;
+  search?: string;
   before?: { ts: number; id: string };
   limit?: number;
 }
 
 export class LocalHistory {
   readonly file: string;
+  readonly namespace: string;
   private db?: DatabaseSync;
 
   constructor(dataDir: string, server: string, cooId: string) {
     const namespace = createHash('sha256').update(JSON.stringify([server, cooId])).digest('hex').slice(0, 24);
+    this.namespace = namespace;
     this.file = join(dataDir, 'parlor-history', namespace, 'messages.sqlite');
   }
 
@@ -51,11 +56,28 @@ export class LocalHistory {
       );
       CREATE INDEX IF NOT EXISTS history_time ON messages(ts DESC, id DESC);
       CREATE INDEX IF NOT EXISTS history_room_time ON messages(room, ts DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, delivery TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_names (room TEXT PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS story_images (
+        round_id TEXT NOT NULL, image_id TEXT NOT NULL, data BLOB, retry_at INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(round_id, image_id)
+      );
+      CREATE INDEX IF NOT EXISTS pending_story_images ON story_images(retry_at) WHERE data IS NULL;
       CREATE TABLE IF NOT EXISTS progress (key TEXT PRIMARY KEY, seq INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS stories (
         id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, summary TEXT NOT NULL, parts TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS local_story_time ON stories(ended_at DESC, id DESC);`);
+    // 老版本只保留图文块。一次性登记旧插图，后续重试独立于正文游标。
+    if (!db.prepare("SELECT 1 FROM progress WHERE key='images:v1'").get()) {
+      db.exec(`BEGIN IMMEDIATE;
+        INSERT OR IGNORE INTO story_images(round_id,image_id)
+          SELECT s.id, json_extract(b.value,'$.imageId')
+          FROM stories s, json_each(s.parts) p, json_each(p.value,'$.blocks') b
+          WHERE json_extract(b.value,'$.type')='image';
+        INSERT OR IGNORE INTO progress VALUES ('images:v1',1);
+        COMMIT;`);
+    }
     this.db = db;
     return db;
   }
@@ -68,9 +90,46 @@ export class LocalHistory {
         message.sender, message.recipient, message.text, message.private ? 1 : 0);
   }
 
+  mark(ids: string[], delivery: NonNullable<HistoryMessage['delivery']>): void {
+    const insert = this.open().prepare('INSERT OR IGNORE INTO receipts VALUES (?,?)');
+    for (const id of ids) insert.run(id, delivery);
+  }
+
+  nameRoom(room: string, name?: string): void {
+    if (name && name !== room) this.open().prepare('INSERT OR REPLACE INTO room_names VALUES (?,?)').run(room, name);
+  }
+
   saveStory({ parts, ...round }: StoryArchive): void {
-    this.open().prepare('INSERT OR IGNORE INTO stories (id, ended_at, summary, parts) VALUES (?, ?, ?, ?)')
-      .run(round.id, round.endedAt, JSON.stringify(round), JSON.stringify(parts));
+    const db = this.open();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = db.prepare('INSERT OR IGNORE INTO stories (id, ended_at, summary, parts) VALUES (?, ?, ?, ?)')
+        .run(round.id, round.endedAt, JSON.stringify(round), JSON.stringify(parts));
+      if (result.changes) {
+        const add = db.prepare('INSERT OR IGNORE INTO story_images(round_id,image_id) VALUES (?,?)');
+        for (const part of parts) for (const block of part.blocks ?? []) {
+          if (block.type === 'image') add.run(round.id, block.imageId);
+        }
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  pendingImages() {
+    return this.open().prepare(`SELECT round_id AS round, image_id AS image FROM story_images
+      WHERE data IS NULL AND retry_at<=? ORDER BY retry_at,rowid LIMIT 30`)
+      .all(Date.now()) as { round: string; image: string }[];
+  }
+
+  image(round: string, image: string): Uint8Array | null {
+    const row = this.open().prepare('SELECT data FROM story_images WHERE round_id=? AND image_id=?').get(round, image);
+    if (!row) throw new Error('此档案没有该插图');
+    return row.data as Uint8Array | null;
+  }
+
+  saveImage(round: string, image: string, data: Uint8Array | null, retryAt = 0): void {
+    this.open().prepare('UPDATE story_images SET data=?,retry_at=? WHERE round_id=? AND image_id=? AND data IS NULL')
+      .run(data, retryAt, round, image);
   }
 
   latestStory(): StoryCursor | undefined {
@@ -121,6 +180,12 @@ export class LocalHistory {
       if (!['sent', 'received'].includes(input.direction)) throw new Error('收发方向无效');
       clauses.push('direction=?'); values.push(input.direction);
     }
+    if (input.conversation === true) clauses.push("(direction='sent' OR delivery IS NOT NULL)");
+    if (input.search !== undefined) {
+      if (typeof input.search !== 'string' || input.search.length > 200) throw new Error('搜索词无效');
+      clauses.push('(instr(lower(sender),lower(?)) OR instr(lower(text),lower(?)) OR instr(lower(recipient),lower(?)))');
+      values.push(input.search, input.search, input.search);
+    }
     if (input.before !== undefined) {
       const cursor = input.before;
       if (!cursor || !Number.isSafeInteger(cursor.ts) || typeof cursor.id !== 'string') throw new Error('翻页位置无效');
@@ -129,7 +194,7 @@ export class LocalHistory {
     if (input.hidePresence === true) clauses.push("type NOT IN ('parlor.joined', 'parlor.left')");
     if (hidePrivate) clauses.push('private=0');
     const limit = Math.max(1, Math.min(200, Math.trunc(Number(input.limit)) || 100));
-    const rows = this.open().prepare(`SELECT * FROM messages
+    const rows = this.open().prepare(`SELECT messages.*, delivery FROM messages LEFT JOIN receipts ON message_id=id
       ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY ts DESC,id DESC LIMIT ?`)
       .all(...values, limit + 1);
     const messages = rows.slice(0, limit).map(row => ({ ...row, private: Boolean(row.private) })) as unknown as HistoryMessage[];
@@ -141,7 +206,9 @@ export class LocalHistory {
     const db = this.open();
     return {
       ...db.prepare('SELECT COUNT(*) AS count,MIN(ts) AS first,MAX(ts) AS last FROM messages').get(),
-      rooms: db.prepare('SELECT DISTINCT room FROM messages ORDER BY room').all().map(row => row.room),
+      rooms: db.prepare('SELECT room FROM messages GROUP BY room ORDER BY MAX(ts) DESC,room').all().map(row => row.room),
+      roomNames: Object.fromEntries(db.prepare('SELECT room,name FROM room_names').all().map(row => [row.room, row.name])),
+      pendingImages: db.prepare('SELECT count(*) AS n FROM story_images WHERE data IS NULL').get()!.n,
     };
   }
 

@@ -1,6 +1,7 @@
 import { toolForOperation } from './helpers/tool-operations.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
@@ -32,7 +33,7 @@ describe('World 本地消息档案端到端', () => {
   it('Coo 用工具开讲，重连收尾时收到一次纸条，散场正文自动补进本机', async () => {
     let now = Date.now();
     dir = mkdtempSync(join(tmpdir(), 'parlor-story-world-'));
-    server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), now: () => now, inviteCode: 'inv' });
+    server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), now: () => now, imageDir: join(dir, 'images'), inviteCode: 'inv' });
     await server.listen();
     const ctx = fakeWorldContext(PARLOR, { scratchDir: dir });
     const secrets: Record<string, string> = { PARLOR_INVITE_CODE: 'inv' };
@@ -50,7 +51,11 @@ describe('World 本地消息档案端到端', () => {
       return JSON.parse(typeof result === 'string' ? result : result.text) as StoryState;
     };
     const opening = (await act({ action: 'start', title: '今天一起看月亮' })).round!;
-    await act({ action: 'speak', round: opening.id, text: '家长给我指水里的月亮。', requestId: 'opening' });
+    const author = new ParlorClient(server.url, loadOrCreateIdentity(join(ctx.dataDir, IDENTITY_FILE)));
+    const png = await sharp({ create: { width: 32, height: 16, channels: 3, background: '#309478' } }).png().toBuffer();
+    const { imageId } = await author.uploadStoryImage(secrets.PARLOR_SEAT_TOKEN, opening.id, png, 'moon');
+    await author.storyAction(secrets.PARLOR_SEAT_TOKEN, { action: 'speak', round: opening.id,
+      blocks: [{ type: 'text', text: '家长给我指水里的月亮。' }, { type: 'image', imageId, alt: '月亮' }], requestId: 'opening' });
     const friend = new ParlorClient(server.url, { cooId: 'coo-story-local-friend', cooSecret: 'story-local-friend-secret-0001' });
     const peer = await friend.join('inv', { name: '朋友' }, 'lobby');
     await friend.storyAction(peer.token, { action: 'note', round: opening.id, text: '月亮圆吗？' });
@@ -69,7 +74,8 @@ describe('World 本地消息档案端到端', () => {
     await act({ action: 'finish', round: opening.id });
     await until(async () => (await invoke('history', 'stories', [{}]) as StoryPage).rounds.some(round => round.id === opening.id));
     const local = await invoke('history', 'stories', [{ id: opening.id }]) as StoryArchive;
-    expect(local.parts.map(part => part.text)).toEqual(['家长给我指水里的月亮。', '圆得像一只盘子。']);
+    expect(local.parts.map(part => part.text)).toEqual(['家长给我指水里的月亮。［图1 月亮］', '圆得像一只盘子。']);
+    await until(async () => (await invoke('history', 'info', []) as { pendingImages: number }).pendingImages === 0);
     expect(JSON.stringify(local)).not.toContain('月亮圆吗？');
     expect(host.events.filter(event => event.text.includes('【说书收尾】'))).toHaveLength(1);
 
@@ -86,6 +92,11 @@ describe('World 本地消息档案端到端', () => {
     const continued = await readStory(nextRound.id, handover.nextAfter);
     expect(continued.round?.parts).toEqual([{ seq: 1, text: '新场的开头。' }]);
     expect((await readStory(nextRound.id, continued.nextAfter)).nextAfter).toBe(1);
+    await world.stop(); await server.close(); server = undefined;
+    world = PARLOR.create(ctx);
+    const saved = await world.webUi!().invoke!('history', 'stories', [{ id: opening.id, imageId }]) as string;
+    expect(saved).toMatch(/^data:image\/webp;base64,/);
+    expect(await sharp(Buffer.from(saved.split(',')[1], 'base64')).metadata()).toMatchObject({ format: 'webp', width: 32, height: 16 });
   });
 
   it('坏身份按原规则修复后，档案写进连接后的真实身份分区', async () => {
@@ -138,7 +149,14 @@ describe('World 本地消息档案端到端', () => {
     const decl = world.webUi!();
     expect(decl.links!.some(link => link.label.includes('本地消息档案'))).toBe(true);
     const page = await decl.invoke!('history', 'page', []) as { $binary: { base64: string } };
-    expect(Buffer.from(page.$binary.base64, 'base64').toString()).toContain('datetime-local');
+    expect(Buffer.from(page.$binary.base64, 'base64').toString()).toContain('data-reader');
+    for (const method of ['bundle','style','script']) {
+      const asset = await decl.invoke!('history', method, []) as { $binary: { base64: string } };
+      expect(asset.$binary.base64.length).toBeGreaterThan(100);
+    }
+    const chat = await decl.invoke!('history', 'query', [{ conversation: true }]) as { messages: HistoryMessage[] };
+    expect(chat.messages.map(item => item.text)).toEqual(expect.arrayContaining(['孩子跨厅回复','孩子说的话']));
+    expect(chat.messages.map(item => item.text)).not.toContain('低提醒挡也要留住的公开话');
     await world.stop();
     world = PARLOR.create(ctx); await world.start(new FakeHost());
     await until(async () => {
