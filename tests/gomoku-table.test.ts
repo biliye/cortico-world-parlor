@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GOMOKU_SIZE, GomokuTable } from '../src/room/games/gomoku-table.ts';
+import { gameActionBody } from '../src/room/game-api.ts';
+import { gameById } from '../src/room/games/registry.ts';
 
 const black = { id: 'black', name: '黑方' };
 const white = { id: 'white', name: '白方' };
@@ -49,7 +51,7 @@ describe('五子棋牌桌', () => {
     expect(end.seatResults).toEqual([{ seatId: black.id, rank: 1 }, { seatId: white.id, rank: 1 }]);
   });
 
-  it('行动通知用数字标尺和小写末手，只用坐标写建议', () => {
+  it('行动通知保留棋盘和建议，示例可通过通用动作校验并直接落子', () => {
     const table = started();
     expect(table.privateText(black.id)).toContain(' 0 ...............');
     table.act(black.id, { row: 0, col: 10 }, 1001);
@@ -60,7 +62,15 @@ describe('五子棋牌桌', () => {
     expect(blackText).toContain('\n 0 ..........X....');
     expect(blackText).toContain('\n14 ..............o');
     expect(blackText).toMatch(/建议（行,列）：\(\d+,\d+\) /);
-    expect(blackText).not.toContain('parlor_game_action');
+    expect(table.privateText(white.id)).not.toContain('parlor_game_action');
+    const { action, params } = JSON.parse(blackText.split('parlor_game_action ')[1]!);
+    const { row, col } = table.view(black.id)!.hints[0]!;
+    expect(params).toEqual({ row, col });
+    expect(Number.isInteger(params.row) && Number.isInteger(params.col)).toBe(true);
+    const game = gameById('gomoku')!;
+    expect(() => gameActionBody(game, action, { row, col: String(col) })).toThrow(/col/);
+    table.act(black.id, gameActionBody(game, action, params), 1002);
+    expect(table.public().board[row * GOMOKU_SIZE + col]).toBe(1);
   });
 
   it('提示一步连五或封堵，只给当前玩家，按空交点和轮序校验', () => {

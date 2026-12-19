@@ -344,10 +344,13 @@ export class GomokuTable implements TableEngine {
     const view = this.view(seatId);
     if (!view) return null;
     if (!view.canAct) return this.publicText();
+    const empty = view.board.indexOf(0);
+    const { row, col } = view.hints[0] ?? { row: Math.floor(empty / SIZE), col: empty % SIZE };
     return [
       `${this.publicText()} 你执${this.color === 1 ? '黑' : '白'}，行列 0–14。`,
       formatGomokuBoard(view.board, view.last),
       formatGomokuAdvice(view.hints, view.warning),
+      empty >= 0 && `行列用 JSON 整数。可直接执行 parlor_game_action ${JSON.stringify({ action: 'place', params: { row, col } })}`,
     ].filter(Boolean).join('\n');
   }
 
