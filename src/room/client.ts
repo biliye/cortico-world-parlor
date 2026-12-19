@@ -64,9 +64,39 @@ export class ParlorHttpError extends Error {
   }
 }
 
+function connectionError(url: string, error: unknown, signal?: AbortSignal | null): Error {
+  const reason = signal?.reason;
+  const timedOut = reason?.name === 'TimeoutError' || (error instanceof Error && error.name === 'TimeoutError');
+  if (signal?.aborted && reason?.name !== 'TimeoutError') throw reason;
+  if (!timedOut && error instanceof Error && error.name === 'AbortError') return error;
+
+  // 底层异常可能包含完整 URL、代理凭据或请求头。对外只展示结构化错误码和脱敏路径。
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = (cause as { code?: unknown } | null)?.code;
+  const message = cause instanceof Error ? cause.message : '';
+  const detail = typeof code === 'string' && /^(?:E|UND_ERR_)[A-Z0-9_]{2,60}$/.test(code) ? code
+    : /timed? ?out/i.test(message) ? '连接超时'
+    : /socket hang up|connection reset/i.test(message) ? '连接被重置'
+    : /certificate/i.test(message) ? '证书校验失败'
+    : /handshake|TLS/i.test(message) ? 'TLS 握手失败' : '';
+  const timeout = timedOut || /TIMEOUT|TIMEDOUT|超时/.test(detail);
+  const target = URL.parse(url);
+  const address = target ? target.origin + target.pathname : '茶室网关';
+  const hint = detail === 'ENOTFOUND' || detail === 'EAI_AGAIN'
+    ? '请检查服务器域名、DNS 和代理设置。'
+    : '检查代理和安全软件的 HTTPS 扫描。排查路径 MTU（Windows 可用 ping -f -l 1472 <主机>），必要时临时测试 MTU 1400。'
+      + (target?.protocol === 'https:' ? '仅为定位握手问题，可在单次进程试用 NODE_OPTIONS=--tls-max-v1.2，测试后恢复。' : '');
+  return new Error(`茶室请求${timeout ? '超时' : '失败'} ${address}${detail ? '（' + detail + '）' : ''}。${hint}`, { cause: error });
+}
+
 async function fetchParlor(url: string, init: RequestInit): Promise<Response> {
   // 身份头和入场请求体只发送给配置的茶室网关，不能随重定向转发。
-  const response = await fetch(url, { ...init, redirect: 'manual' });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, redirect: 'manual' });
+  } catch (error) {
+    throw connectionError(url, error, init.signal);
+  }
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400 && response.status !== 304)) {
     void response.body?.cancel().catch(() => {});
     throw new ParlorHttpError(response.status, '茶室网关返回了重定向，请在 World 设置中填写最终的服务器地址');

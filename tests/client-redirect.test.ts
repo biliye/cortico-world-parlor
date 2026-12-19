@@ -6,6 +6,48 @@ import { ParlorClient } from '../src/room/client.ts';
 import { COO_SECRET_HEADER } from '../src/room/identity.ts';
 import { GLOBAL_HEADER } from '../src/room/identity-protocol.ts';
 
+it.each(['UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET', 'EPROTO'])('启用茶室显示脱敏探测地址与排查指引 %s', async code => {
+  const cause = Object.assign(new Error('internal?secret=hidden'), { code });
+  const failure = new TypeError('fetch failed', { cause });
+  const stub = vi.spyOn(globalThis, 'fetch').mockRejectedValue(failure);
+  try {
+    const client = new ParlorClient('https://parlor.test');
+    const error = await client.initializeIdentity('', '', '').catch(e => e);
+    expect(error.cause).toBe(failure);
+    for (const part of ['https://parlor.test/healthz', code, '代理', 'MTU 1400', 'NODE_OPTIONS=--tls-max-v1.2']) {
+      expect(error.message).toContain(part);
+    }
+    expect(error.message).not.toMatch(/secret|hidden/);
+    expect(stub).toHaveBeenCalledTimes(1);
+  } finally { stub.mockRestore(); }
+});
+
+it('失败信息不回显账号、查询参数或令牌，区分 DNS、超时和外部取消', async () => {
+  const client = new ParlorClient('https://user:password@parlor.test');
+  const stub = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }));
+  try {
+    const error = await client.rooms(true, 'private-token').catch(e => e);
+    expect(error.message).toContain('https://parlor.test/v1/rooms');
+    expect(error.message).toContain('ENOTFOUND');
+    expect(error.message).not.toMatch(/user|password|all=|private-token|\?/);
+    stub.mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('socket hang up?secret=hidden') }));
+    const reset = await client.rooms().catch(e => e);
+    expect(reset.message).toContain('连接被重置');
+    expect(reset.message).not.toContain('hidden');
+    stub.mockImplementation(async (_, init) => {
+      const signal = init!.signal!;
+      if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      throw signal.reason;
+    });
+    const timeout = AbortSignal.timeout(1);
+    await expect(client.pollArchive(timeout)).rejects.toThrow(/超时.*MTU/);
+    const controller = new AbortController();
+    const cancelled = client.pollArchive(controller.signal);
+    controller.abort();
+    await expect(cancelled).rejects.toBe(controller.signal.reason);
+  } finally { stub.mockRestore(); }
+});
+
 async function listen(server: Server): Promise<string> {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
