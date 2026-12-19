@@ -43,6 +43,45 @@ const setup = async (global: boolean, now?: () => number) => {
 };
 
 describe('房主管理识别有效席位令牌', () => {
+  it('家长只管理孩子自建厅，转私密清场撤招募，有桌拒关，无桌可归档恢复', async () => {
+    const { room: other, child } = await setup(false);
+    const session = await fetch(server!.url + '/v1/parent/session', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: child.ownerKey }),
+    });
+    const parent = { cookie: session.headers.get('set-cookie')!.split(';')[0]! };
+    const list = async () => (await request('/v1/parent/rooms', undefined, parent)).body.rooms;
+    expect((await request('/v1/parent/rooms')).status).toBe(401);
+    expect(await list()).toEqual([]);
+    const created = await request('/v1/rooms', { name: '小院', visibility: 'public' }, childHeaders);
+    const id = created.body.room.id;
+    const path = '/v1/rooms/' + id;
+    for (const forbidden of [other, 'hall', 'lobby']) {
+      expect((await request('/v1/rooms/' + forbidden + '/delete', {}, parent)).status).toBe(403);
+    }
+    expect((await request(path + '/delete', {}, { ...parent, origin: 'https://other.invalid' })).status).toBe(403);
+    const client = new ParlorClient(server!.url);
+    const home = await client.switchTo(child.token, 'hall', id);
+    const guest = new ParlorClient(server!.url, { cooId: 'coo-guest-00001', cooSecret: 'visitor-secret-01234567890123' });
+    await guest.join('inv', { name: '访客' }, id);
+    expect(await guest.ownedRooms()).toEqual([]);
+    await client.action(home.token, { type: 'table_open', game: 'ddz', matchOpen: true, requestId: 'open' }, id);
+    const discovery = () => server!.dbHandle.prepare(
+      'SELECT match_open FROM table_discovery d JOIN tables t ON t.id=d.table_id WHERE t.room_id=?',
+    ).get(id);
+    expect(await discovery()).toMatchObject({ match_open: 1 });
+    expect(await list()).toEqual([expect.objectContaining({ id, visibility: 'public', archivedAt: null, seats: 2, tableCount: 1 })]);
+    expect((await request(path + '/delete', {}, parent)).status).toBe(409);
+    expect((await request(path + '/visibility', { visibility: 'private' }, parent)).status).toBe(200);
+    expect(await discovery()).toMatchObject({ match_open: 0 });
+    expect(await list()).toEqual([expect.objectContaining({ id, visibility: 'private', seats: 1 })]);
+    expect((await request('/v1/rooms')).body.rooms).not.toContainEqual(expect.objectContaining({ id }));
+    await client.action(home.token, { type: 'table_leave', requestId: 'leave' }, id);
+    expect((await request(path + '/delete', {}, parent)).status).toBe(200);
+    expect(await list()).toEqual([expect.objectContaining({ id, archivedAt: expect.any(Number), seats: 0, tableCount: 0 })]);
+    expect((await request(path + '/restore', {}, parent)).status).toBe(200);
+    expect(await list()).toEqual([expect.objectContaining({ id, visibility: 'private', archivedAt: null })]);
+  });
+
   it.each([false, true])('global=%s：家长创建的客厅可只凭席位令牌管理，不需要旧凭证或家长 cookie', async (global) => {
     const { room, player } = await setup(global);
     const access = await request(`/v1/rooms/${room}/access`, undefined, bearer(player.token));

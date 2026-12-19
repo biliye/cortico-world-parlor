@@ -183,6 +183,15 @@ function fakeGateway(t, { hallCrowd = [] } = {}) {
         return Response.json(url.pathname.includes('hall')
           ? { room: 'hall', seat: testSeat, token: firstToken, ownerKey }
           : { room: 'lobby', seat: testSeat, token: roomToken });
+      case '/v1/me/rooms':
+        assert.equal(headers.get('x-parlor-identity'), 'test-identity-ticket');
+        return Response.json({ rooms: [{ id: 'mine' }] });
+      case '/v1/rooms/mine/visibility':
+        assert.deepEqual(body, { visibility: 'private', keep: ['coo-keep'] });
+        return Response.json({ room: { id: 'mine', visibility: 'private' } });
+      case '/v1/rooms/mine/delete':
+      case '/v1/rooms/mine/restore':
+        return Response.json({ room: { id: 'mine', archived: url.pathname.endsWith('/delete') } });
       case '/v1/rooms':
         assert.equal(token, 'Bearer ' + firstToken);
         if (init.method === 'POST') {
@@ -484,6 +493,17 @@ test('keeps the precise HTTP status and server reason across room, table, and ga
   const { type, ...move } = gameBody;
   await assert.rejects(plugin.call('parlor_game_action', move),
     /^Error: 茶室 HTTP 400：未知动作 place；先查询游戏动作说明$/);
+});
+
+test('owner management requires a room ID and can restore a closed room without a seat', async t => {
+  fakeGateway(t);
+  const plugin = harness().start();
+  const manage = (op, params) => plugin.call('parlor_room', { op, params });
+  await assert.rejects(manage('close', {}), /room/);
+  assert.deepEqual((await manage('owned', {})).rooms, [{ id: 'mine' }]);
+  assert.equal((await manage('visibility', { room: 'mine', visibility: 'private', keep: ['coo-keep'] })).visibility, 'private');
+  assert.equal((await manage('close', { room: 'mine' })).archived, true);
+  assert.equal((await manage('restore', { room: 'mine' })).archived, false);
 });
 
 test('keeps all visible rooms in a compact directory and only returns the touched table receipt', async t => {

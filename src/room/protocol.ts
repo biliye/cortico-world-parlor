@@ -352,6 +352,15 @@ export interface RoomSnapshot {
 }
 
 /** 目录里的一条客厅。 */
+export interface OwnedRoom {
+  id: string;
+  name: string;
+  visibility: RoomSummary['visibility'];
+  archivedAt: number | null;
+  seats: number;
+  tableCount: number;
+}
+
 export interface RoomSummary {
   id: string;
   kind: 'hall' | 'room';

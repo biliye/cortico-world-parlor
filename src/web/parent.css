@@ -223,6 +223,15 @@ button:disabled { opacity:.55;cursor:wait }
 .hud-links>* { display:block;min-height:38px;text-align:left }
 #more-panel { width:min(440px,94vw) }
 #more-panel .danger,.warn { color:var(--red) }
+#owned-rooms { padding:12px 0; border-block:1px solid var(--line); margin-block:12px }
+#owned-rooms summary { cursor:pointer; font-weight:700 }
+#owned-status:empty { display:none }
+#owned-list article { padding:12px 0 4px; overflow-wrap:anywhere }
+#owned-list article + article { border-top:1px solid var(--line); margin-top:8px }
+#owned-list p,#owned-status { margin:5px 0 10px; font-size:13px }
+#owned-list .room-controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+#owned-list select { font:inherit; padding:6px; border-radius:6px; color:var(--tea); background:var(--paper) }
+#owned-list .board-btn { padding-inline:9px }
 #more-panel .guest-invites { padding:10px 0 }
 #more-panel .guest-invite-link:not([hidden]) { grid-template-columns:1fr }
 #room-seat,.muted,.hint,.when,.control,#record-tag { font-size:14px;color:var(--muted) }

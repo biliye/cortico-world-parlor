@@ -120,6 +120,29 @@ const deferredResponse = () => {
   return { response, resolve };
 };
 
+it('自建厅展开加载，切换账号时清空并丢弃上一账号的迟到响应', async () => {
+  const first = { id: 'first', displayName: '甲' };
+  const second = { id: 'second', displayName: '乙' };
+  const data = { accountId: first.id, rooms: [{ id: 'r-one', name: '小院', visibility: 'private', archivedAt: null, seats: 2, tableCount: 1 }] };
+  const page = mount([data]);
+  page.showView(first);
+  const panel = page.nodes.get('owned-rooms')!;
+  const list = page.nodes.get('owned-list')!;
+  panel.open = true;
+  await panel.listeners.get('toggle')!();
+  expect(page.fetch.mock.calls[0]?.[0]).toBe('/v1/parent/rooms');
+  expect(list.children[0]?.children[1]?.textContent).toContain('私密 · 2 人在场 · 1 张未结束的桌');
+  const pending = deferredResponse();
+  page.fetch.mockReturnValueOnce(pending.response);
+  const loading = panel.listeners.get('toggle')!();
+  page.showView(second);
+  pending.resolve(Response.json(data));
+  await loading;
+  expect(panel.open).toBe(false);
+  expect(list.children).toEqual([]);
+  expect(page.nodes.get('owned-status')?.textContent).toBe('');
+});
+
 it('家长页从统一身份服务返回游玩页后自动领席位', async () => {
   const { playAsParent, beginGlobalEntry } = mount([{ globalEntry: 'https://identity.test', room: 'lobby' }]);
   await playAsParent({ disabled: false });

@@ -451,6 +451,30 @@ describe('大厅进出不主动推给 Coo', () => {
 });
 
 describe('World 多客厅', () => {
+  it('房主工具显式指定自建厅才能变更可见性、关闭和恢复，关当前厅后回大厅', async () => {
+    const { friend, friendToken } = await startWorld();
+    const created = await call('parlor_room_create', { name: '我的小院', visibility: 'public' });
+    const room = /（(r-[A-Za-z0-9_-]+)）/.exec(created)![1];
+    const manage = (op: string, params: Record<string, unknown>) => call('parlor_room', { op, params });
+    const other = await friend.createRoom({ name: '朋友小院', visibility: 'public' }, friendToken);
+    expect(await manage('close', { room: other.room.id })).toContain('房主');
+    expect(await manage('visibility', { room: 'hall', visibility: 'private' })).toMatch(/房主|大厅/);
+    expect(await manage('visibility', { room, visibility: 'private', keep: ['coo-ffffffff'] })).toContain('private');
+    const owned = await call('parlor_rooms', { owned: true });
+    expect(owned).toContain('我的小院');
+    expect(owned).not.toContain('朋友小院');
+    expect(await call('parlor_room_visit', { room })).toContain('我的小院');
+    expect(await manage('close', {})).toMatch(/room|客厅 ID/);
+    await call('parlor_table_open', { game: 'dice' });
+    expect(await manage('close', { room })).toContain('未结束的牌桌');
+    await call('parlor_table_leave');
+    expect(await manage('close', { room })).toContain('已关闭');
+    await until(async () => await currentRoom() === 'hall', 8000);
+    expect(await call('parlor_rooms', { owned: true })).toContain('已关闭');
+    expect(await manage('restore', { room })).toContain('已恢复');
+    expect(await manage('visibility', { room, visibility: 'unlisted' })).toContain('unlisted');
+  });
+
   it('本人历史对局回执使用中文游戏名和胜负平，不向 Coo 输出内部枚举', async () => {
     await startWorld();
     const row = await server!.dbHandle.prepare("SELECT coo_id FROM room_seats WHERE name='小满' AND released_at IS NULL").get() as {coo_id:string};
