@@ -1,7 +1,7 @@
 /** 客厅 World 的消息队列、招募去重、事件渲染、快照与回执格式化工具。 */
 import { serverClock, serverClockShort } from './room/clock.ts';
 import { gameLabelOf } from './room/game-labels.ts';
-import { formatGomokuAdvice, formatGomokuBoard } from './room/games/gomoku-table.ts';
+import { formatGomokuAdvice, formatGomokuBoard, gomokuTurnAction } from './room/games/gomoku-table.ts';
 import { GO_SIZE } from './room/games/go-rules.ts';
 import {
   formatXiangqiAdvice, formatXiangqiBoard, isMove as isXiangqiMove,
@@ -126,7 +126,9 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
       ? formatXiangqiAdvice(moves as XiangqiHint[], warning as string | undefined)
       : formatGomokuAdvice(moves as Parameters<typeof formatGomokuAdvice>[0], warning as Parameters<typeof formatGomokuAdvice>[1]);
     const headline = typeof view.text === 'string' ? view.text.split('\n', 1)[0] : '';
-    const turnAction = xiangqiTurnAction(view);
+    const turnAction = view.game === 'gomoku' && view.canAct === true
+      ? gomokuTurnAction(board, moves as Parameters<typeof gomokuTurnAction>[1])
+      : xiangqiTurnAction(view);
     const legalDestinations = from && view.game === 'xiangqi' && view.canAct === true && Array.isArray(legalMoves)
       ? { from, to: (legalMoves as XiangqiMove[]).filter(move => move.from.row === from.row && move.from.col === from.col).map(move => move.to) }
       : undefined;
