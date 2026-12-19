@@ -158,6 +158,51 @@ describe('客厅事件流', () => {
     expect(await events.replay('lobby', { cooId: A, before: 4, limit: 2 })).toMatchObject({ events: [{ seq: 2 }, { seq: 3 }], older: false });
   });
 
+  it.each(['密集重叠', '稀疏分离'] as const)('%s到访正反翻到底，与逐条判断权限的结果一致', async distribution => {
+    const visits = Array.from({ length: 40 }, (_, i) => {
+      const start = distribution === '密集重叠' ? i * 2 : i * 10;
+      return [start, start + (distribution === '密集重叠' ? 15 : 5)];
+    });
+    visits.push([100, 105], [105, 110], [114, 114]); // 相邻、空区间
+    await db.prepare("DELETE FROM room_seats WHERE coo_id=?").run(A);
+    await withTransaction(db, async () => {
+      for (const [i, [lo, hi]] of visits.entries()) {
+        await db.prepare(`INSERT INTO room_seats
+          (room_id,id,coo_id,kind,name,tier,token_hash,joined_at,visible_from_seq,visible_to_seq,released_at)
+          VALUES ('lobby',?,?,'pet','访客','digest',?,1,?,?,2)`).run('visit-' + i, A, 'visit-' + i, lo, hi);
+      }
+    });
+    await db.exec(`INSERT INTO events(room_id,seq,ts,type,from_kind,from_id,scope_kind,scope_seat_id,text)
+      SELECT 'lobby',n,n,CASE WHEN n%7=0 THEN 'parlor.whisper' ELSE 'parlor.say' END,
+             'system','system',CASE WHEN n%7=0 THEN 'seat' ELSE 'room' END,'s2','消息'
+      FROM generate_series(1,420) n WHERE n%13<>0`);
+    // 刻意给部分未到访时的公开消息也写收件人，不能绕过公开到访边界。
+    await db.prepare(`INSERT INTO event_audience(room_id,seq,coo_id,seat_id)
+      SELECT room_id,seq,?,'s1' FROM events WHERE seq%2=0`).run(A);
+    const expected = Array.from({ length: 420 }, (_, i) => i + 1).filter(n =>
+      n % 13 !== 0 && (n % 7 === 0 ? n % 2 === 0 : visits.some(([lo, hi]) => n > lo && n <= hi)));
+    for (const limit of [3, 17, 200]) {
+      let after = 0;
+      for (let i = 0; i < expected.length; i += limit) {
+        const page = await events.archive('lobby', { cooId: A, after, limit });
+        expect(page.events.map(e => e.seq)).toEqual(expected.slice(i, i + limit));
+        expect(page.more).toBe(i + limit < expected.length);
+        after = page.events.at(-1)!.seq;
+      }
+      let before = 421;
+      for (let i = expected.length; i > 0; i -= limit) {
+        const page = await events.replay('lobby', { cooId: A, before, limit });
+        expect(page.events.map(e => e.seq)).toEqual(expected.slice(Math.max(0, i - limit), i));
+        expect(page.older).toBe(i > limit);
+        before = page.events[0].seq;
+      }
+    }
+    expect(await events.archive('lobby', { cooId: A, after: 420 })).toEqual({ events: [], more: false });
+    expect(await events.replay('lobby', { cooId: A, before: 1 })).toEqual({ events: [], older: false });
+    const recent = await events.archive('lobby', { cooId: A, after: 390 });
+    expect(recent.events.map(e => e.seq)).toEqual(expected.filter(n => n > 390));
+  });
+
   it('mentions/data/from 快照能读回', async () => {
     const event = await events.append('lobby', {
       type: 'parlor.ledger', ts: 1000, from: 'system',

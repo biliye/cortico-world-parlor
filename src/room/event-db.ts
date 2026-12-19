@@ -343,27 +343,42 @@ export class EventDb {
     const limit = clampLimit(query.limit, 50);
     const before = query.before && query.before > 0 ? query.before : 2147483647;
     const order = forward ? 'ASC' : 'DESC';
-    // Start from the viewer's visits and audience entries. Each visit can use
-    // the room/seq index directly. UNION deduplicates overlapping old visits
-    // before the page limit, and only the winning rows fetch event payloads.
+    // 到访区间 (from,to] 裁成查询范围内的 [lo,hi)，range_agg 合并重叠和相邻区间。
+    // 每步只从一个区间取剩余的公开名额；私密事件走独立的收件人索引。
     const rows = await this.db.prepare(
-      `WITH viewer AS (
+      `WITH RECURSIVE viewer AS (
          SELECT ?::text AS room_id, ?::text AS coo_id,
                 ?::bigint AS after_seq, ?::bigint AS before_seq
-       ), page AS (
-         SELECT visible.seq
+       ), visits AS (
+         SELECT range_agg(int8range(
+           GREATEST(v.after_seq, s.visible_from_seq) + 1,
+           LEAST(v.before_seq, s.visible_to_seq::bigint + 1)
+         )) AS spans
          FROM viewer v
          JOIN room_seats s ON s.room_id = v.room_id AND s.coo_id = v.coo_id
+         WHERE s.visible_from_seq < v.before_seq - 1
+           AND (s.visible_to_seq IS NULL OR s.visible_to_seq > v.after_seq)
+       ), ordered AS MATERIALIZED (
+         SELECT array_agg(span ORDER BY span ${order}) AS spans
+         FROM visits CROSS JOIN LATERAL unnest(visits.spans) AS span
+       ), batches(i, remaining, hits) AS (
+         SELECT 1, ?::int, ARRAY[]::int[]
+         UNION ALL
+         SELECT b.i + 1, b.remaining - cardinality(chunk.seqs), chunk.seqs
+         FROM batches b CROSS JOIN ordered o CROSS JOIN viewer v
          CROSS JOIN LATERAL (
-           SELECT e.seq FROM events e
-           WHERE e.room_id = v.room_id
-             AND e.seq > GREATEST(v.after_seq, s.visible_from_seq)
-             AND e.seq < v.before_seq
-             AND e.seq <= COALESCE(s.visible_to_seq, 2147483647)
-             AND e.scope_kind IN ('room','hall')
-           ORDER BY e.seq ${order} LIMIT ?
-         ) visible
-         UNION
+           SELECT ARRAY(
+             SELECT e.seq FROM events e
+             WHERE e.room_id = v.room_id
+               AND e.seq >= lower(o.spans[b.i]) AND e.seq < upper(o.spans[b.i])
+               AND e.scope_kind IN ('room','hall')
+             ORDER BY e.seq ${order} LIMIT b.remaining
+           ) AS seqs OFFSET 0
+         ) chunk
+         WHERE b.remaining > 0 AND b.i <= cardinality(o.spans)
+       ), page AS (
+         SELECT unnest(hits) AS seq FROM batches
+         UNION ALL
          (SELECT a.seq
           FROM viewer v
           JOIN event_audience a ON a.room_id = v.room_id AND a.coo_id = v.coo_id
