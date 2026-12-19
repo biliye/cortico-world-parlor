@@ -241,6 +241,25 @@ export class ParlorSession {
     }, signal);
   }
 
+  /** 房主管理只用身份，不要求先进入待恢复的厅。 */
+  ownerRooms(signal?: AbortSignal, action?: { room: string } & (
+    { op: 'close' | 'restore' } | { op: 'visibility'; visibility: 'public' | 'unlisted' | 'private'; keep?: string[] }
+  )) {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      const client = await this.connectClient(await this.state());
+      signal?.throwIfAborted();
+      if (!action) return { rooms: await client.ownedRooms() };
+      const { room } = action;
+      if (action.op === 'visibility') return client.setRoomVisibility(room, action.visibility, action.keep);
+      if (action.op === 'restore') return client.restoreRoom(room);
+      const closed = await client.deleteRoom(room);
+      if (this.seat?.room === room) this.setSeat();
+      await this.store.update(saved => saved?.seat?.room === room ? { ...saved, seat: undefined } : undefined);
+      return closed;
+    });
+  }
+
   createRoom(input: Parameters<ParlorClient['createRoom']>[0], signal?: AbortSignal) {
     return this.run(async (client, seat) => ({
       ...await client.createRoom(input, seat.token), currentRoom: seat.room, entered: false,

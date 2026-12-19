@@ -1,6 +1,7 @@
 /** 网关家长门户路由（/v1/parent/* 与旧单厅迁移链接 /v1/owner）。 */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ownedRooms } from './room-access-db.ts';
 import { serverClock } from './clock.ts';
 import type { CooAccountDb, ParentAccount, ParentSession } from './coo-account-db.ts';
 import type { Db } from './db.ts';
@@ -303,6 +304,13 @@ export async function serveParentRoute(
       expiresAt: session.expiresAt,
       seat: await parentSeatView(ctx, session.account.cooId),
     });
+    return true;
+  }
+
+  if (method === 'GET' && url.pathname === '/v1/parent/rooms') {
+    const { account } = await ctx.parentSession(req);
+    res.setHeader('cache-control', 'private, no-store');
+    json(res, 200, { accountId: account.id, rooms: await ownedRooms(ctx.db, account.cooId, ctx.defaultRoomId) });
     return true;
   }
 

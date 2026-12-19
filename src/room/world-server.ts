@@ -45,7 +45,7 @@ import { lockCooRows } from './storage/locks.ts';
 import {
   acceptInvitationTx, canManageRoom, createRoomInvitationTx, declineInvitationTx,
   expireInvitations, findInvitation, grantRoomAccessTx, hasRoomAccess, isRoomOwner,
-  listRoomAccess, pendingInvitationsForCoo, pendingInvitationsForRoom, revokeInvitationsFor,
+  listRoomAccess, ownedRooms, pendingInvitationsForCoo, pendingInvitationsForRoom, revokeInvitationsFor,
   revokeRoomAccessTx, roomEntryRefusal,
 } from './room-access-db.ts';
 import { COO_SELF_TABLE_CAPABILITY, type RoomEvent, type RoomSnapshot, type Seat, type SeatKind, type WakeTier } from './protocol.ts';
@@ -731,7 +731,13 @@ export class WorldServer {
     const cookie = cookieOf(req, 'parlor_parent');
     if (cookie) {
       const session = await this.coo.verifySession(cookie);
-      if (session && await isRoomOwner(this.db, roomId, session.account.cooId)) return session.account.cooId;
+      if (session && await isRoomOwner(this.db, roomId, session.account.cooId)) {
+        if (req.method === 'POST') this.requireWebPost(req);
+        return session.account.cooId;
+      }
+      if (session && !bearer(req) && !headerValue(req, 'x-parlor-coo') && !headerValue(req, GLOBAL_HEADER)) {
+        throw new HttpError(403, '只有房主的家长能管理这个客厅');
+      }
     }
     const cooId = await this.cooOrSeat(req);
     if (cooId && await isRoomOwner(this.db, roomId, cooId)) return cooId;
@@ -1825,6 +1831,13 @@ export class WorldServer {
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/v1/me/rooms') {
+      res.setHeader('cache-control', 'private, no-store');
+      const owner = await this.cooOrSeat(req);
+      json(res, 200, { rooms: await ownedRooms(this.db, owner, this.defaultRoomId) });
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/v1/rooms') {
       const all = url.searchParams.get('all') === '1';
       const cooId = all ? await this.cooOrSeat(req) : null;
@@ -1875,10 +1888,11 @@ export class WorldServer {
       if (!room) throw new HttpError(404, '客厅不存在');
       const manager = await this.roomManager(req, roomId);
       const now = this.now();
+      if (method === 'POST' && ['delete', 'restore', 'visibility'].includes(what)
+          && (room.kind !== 'room' || room.id === this.defaultRoomId || room.ownerCooId === 'system-owner')) {
+        throw new HttpError(403, '大厅和系统默认客厅不能删除、恢复或更改可见性');
+      }
       if (what === 'delete' && method === 'POST') {
-        if (room.kind !== 'room' || room.id === this.defaultRoomId || room.ownerCooId === 'system-owner') {
-          throw new HttpError(403, '大厅和系统默认客厅不能删除');
-        }
         const host = await this.host(roomId);
         await withTransaction(this.db, async () => {
           const live = await this.db.prepare(
@@ -1977,7 +1991,7 @@ export class WorldServer {
           throw new HttpError(400, 'visibility 只能是 public / unlisted / private');
         }
         const keep = Array.isArray(body.keep)
-          ? body.keep.filter((id): id is string => typeof id === 'string')
+          ? body.keep.filter((id): id is string => typeof id === 'string').map(id => id.trim()).filter(Boolean)
           : [];
         const host = await this.host(roomId);
         let kicked: string[] = [];
@@ -2008,6 +2022,7 @@ export class WorldServer {
             }
           }
         });
+        if (kicked.length) this.pokeClock();
         json(res, 200, {
           ok: true,
           room: await roomSummary(this.db, (await getRoom(this.db, roomId))!),

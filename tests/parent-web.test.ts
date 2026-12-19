@@ -29,6 +29,7 @@ class TestNode {
 const mount = (responses: unknown[] = [], address = '/parent') => {
   const nodes = new Map<string, TestNode>();
   const fetch = vi.fn();
+  const confirm = vi.fn((_message: string) => true);
   for (const body of responses) fetch.mockResolvedValueOnce(Response.json(body));
   const beginGlobalEntry = vi.fn();
   const mountStoryArchive = vi.fn();
@@ -54,7 +55,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
     render = captureRender;
     ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin, openWithKey })
   `, {
-    document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
+    document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm,
     mountStoryArchive, URL: urls, Blob, atob,
     location,
     history: { replaceState: vi.fn((_state, _title, path: string) => { location.href = new URL(path, location).href; }) },
@@ -64,7 +65,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
     showView(account: { displayName: string }): void;
     saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
     boot(): Promise<void>; confirmMobileLogin(): Promise<void>; openWithKey(key: string): Promise<void> };
-  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location, mountStoryArchive, urls };
+  return { ...renderer, nodes, document, fetch, confirm, render, setTimeout, beginGlobalEntry, location, mountStoryArchive, urls };
 };
 
 it('从会馆进入家长页时先换会话，再读家长视图', async () => {
@@ -119,6 +120,69 @@ const deferredResponse = () => {
   const response = new Promise<Response>(done => { resolve = done; });
   return { response, resolve };
 };
+
+it('重新打开更多时刷新展开的自建厅并清掉旧错误，折叠时不发请求', async () => {
+  const account = { id: 'first', displayName: '甲' };
+  const page = mount();
+  page.showView(account);
+  const panel = page.nodes.get('owned-rooms')!;
+  const onClick = page.document.addEventListener.mock.calls.find(([type]) => type === 'click')![1];
+  const more = () => onClick({ target: { closest: () => ({ dataset: { reader: 'more-panel' }, hasAttribute: () => false }) } });
+  await more();
+  expect(page.fetch).not.toHaveBeenCalled();
+  panel.open = true;
+  page.fetch.mockResolvedValueOnce(Response.json({ error: '旧错误' }, { status: 409 }));
+  await panel.listeners.get('toggle')!();
+  expect(page.nodes.get('owned-status')?.textContent).toContain('旧错误');
+  page.nodes.get('more-panel')!.close();
+  page.fetch.mockResolvedValueOnce(Response.json({ accountId: account.id, rooms: [
+    { id: 'r-one', name: '小院', visibility: 'public', archivedAt: null, seats: 1, tableCount: 0 },
+  ] }));
+  await more();
+  expect(page.fetch).toHaveBeenCalledTimes(2);
+  expect(page.nodes.get('owned-status')?.textContent).toBe('');
+  expect(page.nodes.get('owned-list')?.children[0]?.children[1]?.textContent).toContain('1 人在场 · 0 张未结束的桌');
+});
+
+it('私密厅改为不列目录前解释入厅条件，取消不提交', async () => {
+  const account = { id: 'first', displayName: '甲' };
+  const page = mount([{ accountId: account.id, rooms: [
+    { id: 'r-one', name: '小院', visibility: 'private', archivedAt: null, seats: 1, tableCount: 0 },
+  ] }]);
+  page.showView(account);
+  const panel = page.nodes.get('owned-rooms')!;
+  panel.open = true;
+  await panel.listeners.get('toggle')!();
+  const controls = page.nodes.get('owned-list')!.children[0]!.children[2]!;
+  controls.children[0]!.value = 'unlisted';
+  page.confirm.mockReturnValueOnce(false);
+  await controls.children[1]!.listeners.get('click')!();
+  expect(page.confirm).toHaveBeenCalledWith(expect.stringContaining('知道厅号的访客无需邀请即可进入'));
+  expect(page.fetch).toHaveBeenCalledTimes(1);
+});
+
+it('自建厅展开加载，切换账号时清空并丢弃上一账号的迟到响应', async () => {
+  const first = { id: 'first', displayName: '甲' };
+  const second = { id: 'second', displayName: '乙' };
+  const data = { accountId: first.id, rooms: [{ id: 'r-one', name: '小院', visibility: 'private', archivedAt: null, seats: 2, tableCount: 1 }] };
+  const page = mount([data]);
+  page.showView(first);
+  const panel = page.nodes.get('owned-rooms')!;
+  const list = page.nodes.get('owned-list')!;
+  panel.open = true;
+  await panel.listeners.get('toggle')!();
+  expect(page.fetch.mock.calls[0]?.[0]).toBe('/v1/parent/rooms');
+  expect(list.children[0]?.children[1]?.textContent).toContain('私密 · 2 人在场 · 1 张未结束的桌');
+  const pending = deferredResponse();
+  page.fetch.mockReturnValueOnce(pending.response);
+  const loading = panel.listeners.get('toggle')!();
+  page.showView(second);
+  pending.resolve(Response.json(data));
+  await loading;
+  expect(panel.open).toBe(false);
+  expect(list.children).toEqual([]);
+  expect(page.nodes.get('owned-status')?.textContent).toBe('');
+});
 
 it('家长页从统一身份服务返回游玩页后自动领席位', async () => {
   const { playAsParent, beginGlobalEntry } = mount([{ globalEntry: 'https://identity.test', room: 'lobby' }]);

@@ -10,8 +10,21 @@
  * 才写 `room_access`。邀请 7 天过期；转发的 invitationId 不会把权限给别的账号。
  */
 import { randomUUID } from 'node:crypto';
+import type { OwnedRoom } from './protocol.ts';
 import type { Db } from './db.ts';
 import { getRoom, type RoomRow } from './room-seat-db.ts';
+
+/** 仅限所有者本人。成员身份不授予管理权，关闭后仍可查到并恢复。 */
+export async function ownedRooms(db: Db, cooId: string, defaultRoomId: string): Promise<OwnedRoom[]> {
+  return db.prepare(`SELECT r.id, r.name, r.visibility, r.archived_at AS "archivedAt",
+      (SELECT COUNT(*) FROM room_seats s WHERE s.room_id = r.id
+        AND s.released_at IS NULL AND s.kind <> 'observer') AS seats,
+      (SELECT COUNT(*) FROM tables t WHERE t.room_id = r.id
+        AND t.status IN ('open','bidding','playing')) AS "tableCount"
+    FROM rooms r WHERE r.owner_coo_id = ? AND r.kind = 'room'
+      AND r.owner_coo_id <> 'system-owner' AND r.id <> ?
+    ORDER BY r.archived_at NULLS FIRST, r.created_at DESC, r.id`).all<OwnedRoom>(cooId, defaultRoomId);
+}
 
 /** 私信归收件人；发信地点仍遵循客厅的访问权限。 */
 export async function visibleDmRoom(db: Db, room: string, viewer: string): Promise<string> {

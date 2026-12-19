@@ -325,8 +325,11 @@ export class ParlorWorld implements World {
       tool('parlor_table_view', (args) => this.tableView(args)),
       tool('parlor_table_say', (args) => this.tableSay(args)),
       tool('parlor_monopoly', (args) => this.monopolyAct(args)),
-      tool('parlor_rooms', (args) => args.recruitments === true ? this.tableRecruitments() : this.rooms()),
+      tool('parlor_rooms', (args) => args.owned === true ? this.listOwnedRooms() : args.recruitments === true ? this.tableRecruitments() : this.rooms()),
       tool('parlor_room_create', (args) => this.createRoom(args)),
+      tool('parlor_room_visibility', args => this.manageRoom('visibility', args)),
+      tool('parlor_room_close', args => this.manageRoom('close', args)),
+      tool('parlor_room_restore', args => this.manageRoom('restore', args)),
       tool('parlor_room_visit', (args) => this.visitRoom(args)),
       tool('parlor_room_leave', () => this.leaveRoom()),
       tool('parlor_invite', (args) => this.invite(args)),
@@ -2186,6 +2189,37 @@ export class ParlorWorld implements World {
     this.clearPendingMessages();
     this.writeCursor();
     try { this.ctx.storeSecret(SEAT_SECRET, ''); } catch { /* 游标已记录主动退厅 */ }
+  }
+
+  private async listOwnedRooms(): Promise<string | ToolOutcome> {
+    if (!this.client) return this.failed('还没连上客厅');
+    const blocked = this.needMultiRoom();
+    if (blocked) return blocked;
+    const rooms = await this.client.ownedRooms(this.token || undefined);
+    return rooms.map(r => `「${r.name}」${r.id} · ${r.visibility} · ${r.archivedAt === null
+      ? `${r.seats} 人，${r.tableCount} 张活桌` : '已关闭，可恢复'}`).join('\n') || '没有自建客厅。';
+  }
+
+  private async manageRoom(op: 'visibility' | 'close' | 'restore', args: Record<string, unknown>): Promise<string | ToolOutcome> {
+    const client = this.client;
+    if (!client) return this.failed('还没连上客厅');
+    const blocked = this.needMultiRoom();
+    if (blocked) return blocked;
+    const id = args.room;
+    if (!isRoomId(id)) return this.failed('请明确填写自建客厅 ID（room）');
+    if (this.switchingRoom || this.enteringTable) return this.failed('正在切换客厅或入桌，请稍后重试');
+    const token = this.token || undefined;
+    if (op === 'visibility') {
+      const room = await client.setRoomVisibility(id, args.visibility as RoomSummary['visibility'], args.keep as string[] | undefined, token);
+      return `「${room.name}」可见性已更新为 ${room.visibility}。`;
+    }
+    if (op === 'restore') {
+      const room = await client.restoreRoom(id, token);
+      return `已恢复「${room.name}」（${room.id}），可见性为 ${room.visibility}。`;
+    }
+    // 当前厅被关闭时与家长代关共用流断开后的正常回大厅流程。
+    const room = await client.deleteRoom(id, token);
+    return `已关闭「${room.name}」（${room.id}），可用 restore 恢复。`;
   }
 
   private async createRoom(args: Record<string, unknown>): Promise<string | ToolOutcome> {

@@ -13,7 +13,7 @@ import type { ActivityAnswers, ActivityHall, ActivitySurveyResponse, ActivitySur
 import type { TableEntryInput, TableEntryResponse } from './table-discovery-protocol.ts';
 import type { GameQuery } from './game-api.ts';
 import { rewoundStreamSince, STREAM_SINCE_HEADER } from './stream-protocol.ts';
-import { COO_SELF_TABLE_CAPABILITY } from './protocol.ts';
+import { COO_SELF_TABLE_CAPABILITY, isRoomId, type OwnedRoom } from './protocol.ts';
 import type {
   ActionRequest, ActionResponse, HallView, InboxView, InviteResponse, JoinRequest, JoinResponse, MeView,
   NewsItemView, NewsSummaryView, RoomEvent, RoomSnapshot, RoomSummary, SelfTableState, SwitchResponse,
@@ -783,6 +783,36 @@ export class ParlorClient {
       signal: AbortSignal.timeout(15_000),
     });
     return this.parse<{ rooms: RoomSummary[] }>(response);
+  }
+
+  async ownedRooms(token?: string): Promise<OwnedRoom[]> {
+    const response = await fetchParlor(this.url('/v1/me/rooms'), {
+      headers: await this.headers(token ? { authorization: `Bearer ${token}` } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return (await this.parse<{ rooms: OwnedRoom[] }>(response)).rooms;
+  }
+
+  private async manageRoom(room: string, operation: 'visibility' | 'delete' | 'restore', body: object, token?: string) {
+    if (!isRoomId(room)) throw new Error('请明确填写客厅 ID');
+    const response = await fetchParlor(this.path(operation, room), {
+      method: 'POST',
+      headers: await this.headers({ 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+    });
+    return (await this.parse<{ room: RoomSummary }>(response)).room;
+  }
+
+  setRoomVisibility(room: string, visibility: RoomSummary['visibility'], keep?: string[], token?: string) {
+    return this.manageRoom(room, 'visibility', { visibility, keep }, token);
+  }
+
+  deleteRoom(room: string, token?: string) {
+    return this.manageRoom(room, 'delete', {}, token);
+  }
+
+  restoreRoom(room: string, token?: string) {
+    return this.manageRoom(room, 'restore', {}, token);
   }
 
   async createRoom(input: {

@@ -178,10 +178,10 @@ function registerTools(ctx: DshContext, session: ParlorSession, watch: ParlorWat
     });
   };
 
-  const roomOps = ['list', 'look', 'visit', 'create', 'invite', 'invitations', 'accept', 'decline', 'activity', 'story'] as const;
+  const roomOps = ['list', 'look', 'visit', 'create', 'owned', 'visibility', 'close', 'restore', 'invite', 'invitations', 'accept', 'decline', 'activity', 'story'] as const;
   const visibilities = ['public', 'unlisted', 'private'] as const;
   const activityDrafts = new WeakMap<DshAgent['session'], ActivitySurveyFlow>();
-  register('parlor_room', 'story 操作说书厅。找厅、看当前客厅及在场名单、建厅、进厅和处理邀请。activity 查看活动厅、填写问卷或反馈。create 后先 visit 新厅再开桌。公开厅可直接 visit，私密厅先用 invitations 查看待处理邀请，用 accept 或 decline 处理。接受后会尝试进厅。大厅不能开桌。',
+  register('parlor_room', 'story 操作说书厅。找厅、看当前客厅及在场名单、建厅、进厅和处理邀请。owned 查看自建厅。房主 visibility 改可见性、close 关闭清场、restore 恢复，必须填 params.room。转私密会请出 keep 以外的访客。activity 查看活动厅、填写问卷或反馈。create 后先 visit 新厅再开桌。公开厅可直接 visit，私密厅先用 invitations 查看待处理邀请，用 accept 或 decline 处理。接受后会尝试进厅。大厅不能开桌。',
     object({
       op: choices(...roomOps),
       room: text('旧版 visit 的客厅 ID 写法，也可用 params.room。'),
@@ -200,6 +200,7 @@ function registerTools(ctx: DshContext, session: ParlorSession, watch: ParlorWat
         name: text('create 必填，客厅名。'),
         topic: text('create 的可选主题。'),
         visibility: choices(...visibilities),
+        keep: { type: 'array', items: { type: 'string' }, description: '转私密时保留的 Coo 身份 ID。' },
         onlineOnly: { type: 'boolean', description: 'look 是否只看在线席位和自己。大厅默认 true。' },
         limit: { type: 'integer', minimum: 1, maximum: 50, description: 'look 每页席位数，默认 30。' },
         offset: { type: 'integer', minimum: 0, description: 'look 的下一页使用上次的 nextOffset。' },
@@ -212,6 +213,17 @@ function registerTools(ctx: DshContext, session: ParlorSession, watch: ParlorWat
           onlineOnly: flag(params, 'onlineOnly'), limit: integer(params, 'limit', 1, 50) ?? 30,
           offset: integer(params, 'offset', 0) ?? 0,
         }, signal);
+        case 'owned': return session.ownerRooms(signal);
+        case 'visibility': {
+          const keep = params.keep;
+          if (keep !== undefined && (!Array.isArray(keep) || !keep.every(id => typeof id === 'string' && id.trim()))) {
+            throw new Error('keep 必须是 Coo 身份 ID 列表。');
+          }
+          return session.ownerRooms(signal, { room: field(params, 'room', true), op: 'visibility',
+            visibility: operation(params, visibilities, 'visibility'), keep: keep?.map(id => id.trim()) });
+        }
+        case 'close': case 'restore':
+          return session.ownerRooms(signal, { room: field(params, 'room', true), op: args.op === 'close' ? 'close' : 'restore' });
         case 'visit': return session.visit(field(params, 'room', true), signal);
         case 'create': {
           const visibility = field(params, 'visibility');

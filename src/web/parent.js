@@ -745,7 +745,96 @@ function releaseStoryImages() {
   imageUrls = new Set();
 }
 
+let ownedRequest = 0;
+const roomVisibility = { public: '公开', unlisted: '不列目录', private: '私密' };
+
+async function loadOwnedRooms() {
+  const account = currentAccount;
+  if (!account || !byId('owned-rooms').open) return;
+  const request = ++ownedRequest;
+  const active = () => account === currentAccount && request === ownedRequest;
+  const status = byId('owned-status');
+  const list = byId('owned-list');
+  list.replaceChildren();
+  status.textContent = '正在读取客厅…';
+  try {
+    const result = await api('/v1/parent/rooms');
+    if (!active()) return;
+    if (result.accountId !== account.id) return showGate('家长会话已变更，请重新登录。');
+    status.textContent = result.rooms.length ? '' : '孩子还没有创建客厅。';
+    for (const room of result.rooms) {
+      const card = el('article');
+      const closed = room.archivedAt !== null;
+      const controls = el('div', 'room-controls');
+      const summary = closed ? '已关闭' : `${room.seats} 人在场 · ${room.tableCount} 张未结束的桌`;
+      card.append(el('strong', '', room.name), el('p', '', `${room.id} · ${roomVisibility[room.visibility]} · ${summary}`), controls);
+      const submit = async (action, body = {}) => {
+        if (!active()) return;
+        const buttons = list.querySelectorAll('button, select');
+        for (const button of buttons) button.disabled = true;
+        status.textContent = '正在保存…';
+        try {
+          await api('/v1/rooms/' + encodeURIComponent(room.id) + '/' + action, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+          });
+          if (!active()) return;
+          toast(action === 'delete' ? '客厅已关闭，可以恢复' : action === 'restore' ? '客厅已恢复' : '可见性已更新');
+          await loadOwnedRooms();
+          if (currentAccount === account) void loadView();
+        } catch (error) {
+          if (!active()) return;
+          if (error.status === 401) return showGate('请重新登录。');
+          status.textContent = error.message;
+          for (const button of buttons) button.disabled = false;
+        }
+      };
+      const button = (label, run, style = '') => {
+        const node = el('button', 'board-btn small ' + style, label);
+        node.type = 'button';
+        node.addEventListener('click', run);
+        controls.append(node);
+      };
+      if (closed) {
+        button('恢复客厅', () => {
+          if (confirm(`恢复「${room.name}」并沿用原来的「${roomVisibility[room.visibility]}」设置？`)) return submit('restore');
+        });
+      } else {
+        const select = el('select');
+        select.setAttribute('aria-label', room.name + '的可见性');
+        for (const [value, label] of Object.entries(roomVisibility)) {
+          const option = el('option', '', label);
+          option.value = value;
+          select.append(option);
+        }
+        select.value = room.visibility;
+        controls.append(select);
+        button('更改可见性', () => {
+          const visibility = select.value;
+          if (visibility === room.visibility) return toast('可见性没有变化');
+          if (visibility === 'private' && !confirm(`将「${room.name}」改为私密？会请其他在场访客离开，撤回待处理邀请并取消公开招募。已有长期成员仍可再次进入。`)) return;
+          if (visibility === 'unlisted' && !confirm(`将「${room.name}」改为不列目录？知道厅号的访客无需邀请即可进入，公开招募将取消。`)) return;
+          if (visibility === 'public' && !confirm(`将「${room.name}」列入公开目录，允许其他访客进入？`)) return;
+          return submit('visibility', { visibility });
+        });
+        button('关闭客厅', () => {
+          if (confirm(`关闭「${room.name}」？所有在场者会离开，待处理邀请将撤回。之后可在这里恢复客厅。`)) return submit('delete');
+        }, 'danger');
+      }
+      list.append(card);
+    }
+  } catch (error) {
+    if (!active()) return;
+    if (error.status === 401) return showGate('请重新登录。');
+    status.textContent = error.message + '，请收起后重新展开。';
+  }
+}
+byId('owned-rooms').addEventListener('toggle', loadOwnedRooms);
+
 function resetReaders() {
+  ownedRequest++;
+  byId('owned-rooms').open = false;
+  byId('owned-list').replaceChildren();
+  byId('owned-status').textContent = '';
   archiveRequest?.abort();
   archiveRequest = undefined;
   archivePage = undefined;
@@ -888,6 +977,7 @@ document.addEventListener('click', event => {
   }
   if (reader) {
     byId(reader).showModal();
+    if (reader === 'more-panel' && byId('owned-rooms').open) return loadOwnedRooms();
     if (reader === 'chat') readLatest();
     if (reader === 'mail-panel') {
       ui.mail.replaceChildren(el('li', 'empty', '正在读取信箱…'));

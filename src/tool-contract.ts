@@ -366,7 +366,9 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
     parameters: {
       type: 'object',
       additionalProperties: false,
-      properties: { recruitments: { type: 'boolean', description: 'true 查招募、开放匹配的桌及分享链接，不移动。' } },
+      properties: {
+        owned: { type: 'boolean', description: 'true 只列自己创建的客厅，含已关闭的客厅。' },
+        recruitments: { type: 'boolean', description: 'true 查招募、开放匹配的桌及分享链接，不移动。' } },
     },
   },
   {
@@ -383,6 +385,31 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
       },
       required: ['name'],
     },
+  },
+  {
+    name: 'parlor_room_visibility',
+    description: '房主修改客厅可见性。改为 private 将请出未保留的访客，撤回未处理邀请。',
+    tags: ['write'],
+    parameters: {
+      type: 'object', additionalProperties: false, required: ['room', 'visibility'],
+      properties: {
+        room: { type: 'string', description: '自建客厅 ID。' },
+        visibility: { type: 'string', enum: ['public', 'unlisted', 'private'] },
+        keep: { type: 'array', items: { type: 'string' }, description: '改为私密时要保留的 Coo 身份 ID 列表。' },
+      },
+    },
+  },
+  {
+    name: 'parlor_room_close',
+    description: '关闭并清场自己创建的客厅。有未结束牌桌时不能关闭。可用 restore 恢复。',
+    tags: ['write'],
+    parameters: { type: 'object', additionalProperties: false, required: ['room'], properties: { room: { type: 'string' } } },
+  },
+  {
+    name: 'parlor_room_restore',
+    description: '恢复自己已关闭的客厅，沿用关闭前的可见性，不自动入座。',
+    tags: ['write'],
+    parameters: { type: 'object', additionalProperties: false, required: ['room'], properties: { room: { type: 'string' } } },
   },
   {
     name: 'parlor_room_visit',
@@ -450,7 +477,7 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
 export const TOOL_OPERATIONS: Record<string, Record<string, string>> = {
   query: { room: 'parlor_look', rooms: 'parlor_rooms', mail: 'parlor_mail', account: 'parlor_ledger', history: 'parlor_replay', gifts: 'parlor_gifts', announcements: 'parlor_announcements', news: 'parlor_news', feedback: 'parlor_feedback', table: 'parlor_table_view', story: 'parlor_story_view' },
   gift: { send: 'parlor_gift_send', eat: 'parlor_gift_eat' },
-  room: { create: 'parlor_room_create', visit: 'parlor_room_visit', leave: 'parlor_room_leave', invite: 'parlor_invite', accept: 'parlor_invite_accept', decline: 'parlor_invite_decline', story: 'parlor_story_action', activity: 'parlor_activity' },
+  room: { create: 'parlor_room_create', visibility: 'parlor_room_visibility', close: 'parlor_room_close', restore: 'parlor_room_restore', visit: 'parlor_room_visit', leave: 'parlor_room_leave', invite: 'parlor_invite', accept: 'parlor_invite_accept', decline: 'parlor_invite_decline', story: 'parlor_story_action', activity: 'parlor_activity' },
   table: { open: 'parlor_table_open', join: 'parlor_table_join', start: 'parlor_table_start', leave: 'parlor_table_leave', discovery: 'parlor_table_discovery', legacy_monopoly: 'parlor_monopoly' },
   message: { room: 'parlor_say', table: 'parlor_table_say', private: 'parlor_whisper' },
 };
@@ -471,7 +498,7 @@ export const PARLOR_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
       scope: { type: 'string', enum: ['room', 'table', 'private'] }, text: { type: 'string', maxLength: 400 },
       to: { type: 'string', description: '仅 private 使用：昵称、身份或 #短号。' }, table: { type: 'string', description: '仅 table 使用，默认自己的桌。' },
     }, required: ['scope', 'text'] } },
-  nested('parlor_room', 'room', '客厅操作：create 创建、visit 入厅或换厅、leave 主动退厅、invite 发邀请、accept/decline 接受/拒绝邀请、story 说书厅、activity 活动厅和问卷。params 按操作填写，需要时先查 help。'),
+  nested('parlor_room', 'room', '客厅操作：create 创建、visibility 改可见性、close 关闭、restore 恢复（房主操作必填 params.room）、visit 入厅或换厅、leave 主动退厅、invite 发邀请、accept/decline 接受/拒绝邀请、story 说书厅、activity 活动厅和问卷。params 按操作填写，需要时先查 help。'),
   nested('parlor_table', 'table', '牌桌操作：open 开桌（matchOpen 开放匹配）、join 入座/快速匹配/分享链接、start 开始、leave 未开局退桌、discovery 设置匹配或招募。join 带 game 就是快速匹配公开厅里主动开放、未坐满的桌；没匹配上会留在原厅。想看哪些桌开放着匹配，用 parlor_query 的 rooms（recruitments）。legacy_monopoly 仅兼容旧单厅长局。参数按需查 help。'),
   declared('parlor_game_info'),
   { ...declared('parlor_game_action'), parameters: { ...declared('parlor_game_action').parameters,
