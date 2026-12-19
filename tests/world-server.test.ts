@@ -71,6 +71,76 @@ const get = async (base: string, path: string, token: string, signal?: AbortSign
 };
 
 describe('WorldServer 聊天网关', () => {
+  it('关停等已断开客户端的 stream 查询收尾后再关连接池', async () => {
+    const app = await start();
+    const joined = await post(app.url, '/v1/join', { name: '阿岚' }, cooHeaders(A));
+    const controller = new AbortController();
+    const order: string[] = [];
+    const db = app.dbHandle;
+    const close = db.close.bind(db);
+    const pool = vi.spyOn(db, 'close').mockImplementation(async () => { order.push('pool'); await close(); });
+    const original = RoomHost.prototype.streamStart;
+    let resume!: () => void;
+    const paused = new Promise<void>(resolve => { resume = resolve; });
+    const stream = vi.spyOn(RoomHost.prototype, 'streamStart').mockImplementationOnce(async function (this: RoomHost, ...args) {
+      await paused;
+      const result = await original.apply(this, args);
+      order.push('query');
+      return result;
+    });
+    const disconnected = new Promise<void>(resolve => {
+      app['server']!.once('request', (_req, res) => res.once('close', resolve));
+    });
+    const client = fetch(app.url + '/v1/rooms/lobby/stream?since=0', {
+      headers: { authorization: 'Bearer ' + joined.body.token }, signal: controller.signal,
+    }).catch(() => undefined);
+    try {
+      await vi.waitFor(() => expect(stream).toHaveBeenCalledOnce());
+      controller.abort();
+      await disconnected;
+      const stopping = app.close();
+      // 旧实现此时已经关闭连接池。留出一个短窗口，让旧版先完成关停。
+      await Promise.race([stopping, new Promise(resolve => setTimeout(resolve, 100))]);
+      resume();
+      await stopping;
+      expect(order).toEqual(['query', 'pool']);
+    } finally {
+      controller.abort();
+      resume();
+      await client;
+      stream.mockRestore();
+      pool.mockRestore();
+    }
+  });
+
+  it('关停停止监听，允许已经开始的入厅请求提交并收到回执，并发 close 等待同一次退出', async () => {
+    const app = await start();
+    const listener = app['server']!;
+    const started = new Promise<void>(resolve => {
+      listener.once('request', req => req.once('data', () => resolve()));
+    });
+    const client = request(app.url + '/v1/join', { method: 'POST', headers: cooHeaders(A) });
+    const response = new Promise<IncomingMessage | undefined>(resolve => {
+      client.on('error', () => resolve(undefined));
+      client.once('response', res => {
+        res.resume();
+        res.once('end', () => resolve(res));
+      });
+    });
+    try {
+      client.write('{"name":');
+      await started;
+      const stopping = app.close();
+      expect(listener.listening).toBe(false);
+      expect(app.close()).toBe(stopping);
+      client.end('"阿岚"}');
+      await stopping;
+      expect(await response).toMatchObject({ statusCode: 200, headers: { connection: 'close' } });
+    } finally {
+      client.destroy();
+    }
+  });
+
   it('搜人按认证身份累计分钟额度，其他身份仍可查询', async () => {
     let now = Date.now();
     const app = await start({ now: () => now });
@@ -176,6 +246,25 @@ describe('WorldServer 聊天网关', () => {
     expect(rejected.headers.get('connection')).toBe('close');
     expect(await rejected.json()).toEqual({ error: '请求体太大' });
   });
+
+  it('关停遇到一直不发完的请求体时，超时断开连接并退出', async () => {
+    const app = await start();
+    const started = new Promise<void>(resolve => {
+      app['server']!.once('request', req => req.once('data', () => resolve()));
+    });
+    const client = request(app.url + '/v1/join', { method: 'POST', headers: cooHeaders(A) });
+    client.on('error', () => {});
+    const closed = new Promise<void>(resolve => client.once('close', resolve));
+    try {
+      client.write('{');
+      await started;
+      await app.close();
+      await closed;
+      expect(client.destroyed).toBe(true);
+    } finally {
+      client.destroy();
+    }
+  }, 10_000);
 
   it('客户端取消正在上传的请求时不记为网关故障', async () => {
     const app = await start();

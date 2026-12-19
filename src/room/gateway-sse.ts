@@ -165,6 +165,12 @@ export class SseHub {
     const now = this.now();
     await touchSeatSeen(this.db, roomId, seat.id, now);
     if (req.destroyed || res.destroyed) return;
+    // 鉴权、补读期间可能已执行 closeAll，不再登记新的长连接。
+    if (this.closing) {
+      res.writeHead(503, { connection: 'close' });
+      res.end();
+      return;
+    }
     const client: SseClient = {
       locationCapable,
       compactTableEvents,
