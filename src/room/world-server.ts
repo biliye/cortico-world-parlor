@@ -371,6 +371,8 @@ export class WorldServer {
   /** 客厅时钟改成异步后，上一轮没跑完就跳过这一轮。 */
   private clocking = false;
   private closing = false;
+  private shutdown?: Promise<void>;
+  private readonly pending = new Map<Promise<unknown>, ServerResponse | undefined>();
   /** 时钟是「睡到下一次要推进的时刻」的自调度定时器，不是每秒 setInterval。 */
   private clockTimer?: NodeJS.Timeout;
   private clockAt = 0;
@@ -472,12 +474,25 @@ export class WorldServer {
     return this.db;
   }
 
+  /** 断开套接字不会取消异步处理，按任务完成时间归还数据库使用权。 */
+  private track(task: Promise<unknown>, response?: ServerResponse): void {
+    this.pending.set(task, response);
+    const done = () => this.pending.delete(task);
+    void task.then(done, done);
+  }
+
   async listen(): Promise<{ url: string; host: string; port: number }> {
     // 先把所有有未结束牌局的客厅建出来：恢复要在开始接请求之前完成。
     await this.images?.store.initialize();
     await this.recoverOpenTables();
     const makeServer = (): Server => createServer((req, res) => {
-      void this.handle(req, res).catch((error: unknown) => {
+      // 已建立的 keep-alive 连接在停止监听后仍可能送来下一条请求。
+      if (this.closing) {
+        res.setHeader('connection', 'close');
+        json(res, 503, { error: '会馆正在关闭，请稍后重试' });
+        return;
+      }
+      const request = this.handle(req, res).catch((error: unknown) => {
         if (res.headersSent) {
           try { res.end(); } catch { /* 已断开 */ }
           return;
@@ -490,6 +505,7 @@ export class WorldServer {
         const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
         json(res, status, { error: message, ...(code === 'already_seated' || code === 'rate_limited' ? { code } : {}) });
       });
+      this.track(request, res);
     });
     const bind = (): Promise<number> => new Promise<number>((resolve, reject) => {
       const server = this.server!;
@@ -523,28 +539,38 @@ export class WorldServer {
     this.scheduleClock(this.now());
     // 健康心跳：只反映「进程和数据库都能写」。有未结束牌局时每 5 秒一次。
     this.heartbeatTimer = setInterval(() => {
-      void this.heartbeat().catch((error) => { console.error('parlor: 健康心跳写入失败', error); });
+      this.track(this.heartbeat().catch(error => console.error('parlor: 健康心跳写入失败', error)));
     }, 5_000);
     this.heartbeatTimer.unref?.();
     await this.heartbeat(true);
     // 离线席位清理（真人 + Coo）：每 5 分钟一次；刚启动 10 秒先扫一遍（这时还没有 SSE）。
-    this.janitorTimer = setInterval(() => {
-      void this.runLifecycle().catch(error => console.error('parlor: 生命周期维护失败', error));
-      void this.releaseOfflineSeats().catch((error) => { console.error('parlor: 离线席位清理失败', error); });
-    }, 5 * 60_000);
+    const maintain = () => {
+      this.track(this.runLifecycle().catch(error => console.error('parlor: 生命周期维护失败', error)));
+      this.track(this.releaseOfflineSeats().catch(error => console.error('parlor: 离线席位清理失败', error)));
+    };
+    this.janitorTimer = setInterval(maintain, 5 * 60_000);
     this.janitorTimer.unref?.();
-    this.janitorFirstTimer = setTimeout(() => {
-      void this.runLifecycle().catch(error => console.error('parlor: 生命周期维护失败', error));
-      void this.releaseOfflineSeats().catch((error) => { console.error('parlor: 离线席位清理失败', error); });
-    }, 10_000);
+    this.janitorFirstTimer = setTimeout(maintain, 10_000);
     this.janitorFirstTimer.unref?.();
     return { url: this.baseUrl, host: this.hostName, port: address.port };
   }
 
-  async close(): Promise<void> {
-    if (this.closing) return;
+  close(): Promise<void> {
+    return this.shutdown ??= this.drainAndClose();
+  }
+
+  private async drainAndClose(): Promise<void> {
     this.closing = true;
+    const server = this.server;
+    const stopped = server && new Promise<void>(resolve => {
+      // 正常请求有两秒送完回执。只强制断开超时的连接，不提前结束仍在使用的连接池。
+      const force = setTimeout(() => server.closeAllConnections(), 2_000);
+      server.close(() => { clearTimeout(force); resolve(); });
+    });
     this.sseHub.beginClose();
+    for (const response of this.pending.values()) {
+      if (response && !response.headersSent) response.shouldKeepAlive = false;
+    }
     if (this.pumpTimer) clearInterval(this.pumpTimer);
     this.pumpTimer = undefined;
     if (this.clockTimer) clearTimeout(this.clockTimer);
@@ -552,28 +578,22 @@ export class WorldServer {
     this.clockAt = 0;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = undefined;
-    // 等正在跑的推送/时钟收尾：它们的 await 还挂在库上，直接关池会报
-    // 「Cannot use a pool after calling end on the pool」。
-    for (let wait = 0; wait < 100 && (this.sseHub.isPumping || this.clocking); wait += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    // 正常退出：把准确停止时刻记下来，下次启动算停机时长才有意义。
-    try { await this.heartbeat(true); } catch { /* 库可能已经坏了 */ }
     if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.janitorTimer = undefined;
     if (this.janitorFirstTimer) clearTimeout(this.janitorFirstTimer);
     this.janitorFirstTimer = undefined;
+    this.archiveRelay.close();
+    this.sseHub.closeAll();
+    await stopped;
+    this.server = undefined;
+    // 已断开的请求仍会继续查库，也可能派生超出响应期限的快照预读。
+    while (this.pending.size) await Promise.allSettled(this.pending.keys());
+    while (this.sseHub.isPumping || this.clocking) await new Promise(resolve => setTimeout(resolve, 20));
+    // 正常退出：把准确停止时刻记下来，下次启动算停机时长才有意义。
+    try { await this.heartbeat(true); } catch { /* 库可能已经坏了 */ }
     this.hosts.clear();
     this.hostTouchedAt.clear();
     this.hostPending.clear();
-    this.archiveRelay.close();
-    this.sseHub.closeAll();
-    const server = this.server;
-    if (server) {
-      server.closeAllConnections?.();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      this.server = undefined;
-    }
     await this.db.close();
   }
 
@@ -1217,6 +1237,7 @@ export class WorldServer {
       this.webEntryPreviews--;
       this.releaseRoomSnapshot();
     });
+    this.track(reading);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 600, undefined); });
@@ -1412,6 +1433,7 @@ export class WorldServer {
       // Never accept a seat token as the archive device's identity.
       const child = await this.identify(req);
       if (!child || (await this.coo.byCooId(child))?.status !== 'active') throw new HttpError(403, '请用已绑定的 Coo 身份连接');
+      if (this.closing) { json(res, 503, { error: '会馆正在关闭' }); return; }
       if (method === 'GET') this.archiveRelay.poll(child, res);
       else {
         await this.archiveRelay.reply(child, req);
@@ -1426,6 +1448,7 @@ export class WorldServer {
       const session = await this.parentSession(req);
       const child = session.account.cooId;
       if (body.accountId !== session.account.id) throw new HttpError(403, '家长身份已切换');
+      if (this.closing) { json(res, 503, { error: '会馆正在关闭' }); return; }
       const result = await this.archiveRelay.request(child, body.query, res);
       if (res.destroyed) return;
       const current = await this.parentSession(req);

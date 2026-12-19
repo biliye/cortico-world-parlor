@@ -58,6 +58,17 @@ describe('网关 SSE 游标与写入背压', () => {
     vi.restoreAllMocks();
   });
 
+  it('建连途中关停，不在清场后重新登记长连接', async () => {
+    const { hub, open, res } = stream([]);
+    const opening = open();
+    hub.beginClose();
+    hub.closeAll();
+    await opening;
+    expect(res.statusCode).toBe(503);
+    expect(res.writableEnded).toBe(true);
+    expect(hub.hasRoom(seat.roomId)).toBe(false);
+  });
+
   it('超前游标在响应头确认，初次补发与后续推送之间不会漏读或重发', async () => {
     const { hub, open, writeHead, history, frames, streamStart } = stream([event(3), event(4)]);
     streamStart.mockResolvedValueOnce({ since: 2, events: [event(3)] });
