@@ -144,6 +144,12 @@ function resetAccountForms() {
   ui.credConfirm.value = '';
   ui.credError.textContent = '';
   ui.credSave.disabled = false;
+  ui.historyKind.value = 'games';
+  ui.historyGame.disabled = false;
+  ui.historyGame.value = '';
+  ui.historyFrom.value = '';
+  ui.historyUntil.value = '';
+  ui.historyRoom.value = '';
 }
 
 function showGate(message = '') {
@@ -724,7 +730,7 @@ const byId = id => document.getElementById(id);
 const chatEvents = view => (view.events || []).filter(event =>
   event.type === 'parlor.say' || event.type === 'parlor.table.say');
 const historyLabels = { activity: '历史动态', chat: '历史聊天', mail: '历史私聊' };
-const imageUrls = new Set();
+let imageUrls = new Set();
 let archiveRequest;
 let archivePage;
 let feedKey = '';
@@ -733,6 +739,12 @@ let lastMail;
 let lastShownSeq;
 let selectedRoom;
 
+// 每份说书列表持有自己的插图地址。换掉集合也让旧列表尚未返回的插图失效。
+function releaseStoryImages() {
+  for (const url of imageUrls) URL.revokeObjectURL(url);
+  imageUrls = new Set();
+}
+
 function resetReaders() {
   archiveRequest?.abort();
   archiveRequest = undefined;
@@ -740,8 +752,7 @@ function resetReaders() {
   selectedRoom = undefined;
   messageScope = feedKey = lastSignature = '';
   lastMail = lastShownSeq = undefined;
-  for (const url of imageUrls) URL.revokeObjectURL(url);
-  imageUrls.clear();
+  releaseStoryImages();
   for (const id of ['archive','chat','mail-panel','more-panel']) {
     if (byId(id).open) byId(id).close();
   }
@@ -790,14 +801,19 @@ function mountSavedStories() {
   const active = () => root.isConnected && !ui.view.hidden;
   mountStoryArchive(root, {
     time: stamp, active,
-    list: before => relay({ kind: 'stories', before }),
+    list: async before => {
+      const page = await relay({ kind: 'stories', before });
+      if (!before && active()) releaseStoryImages();
+      return page;
+    },
     detail: id => relay({ kind: 'story', id }),
     image: async (id, imageId) => {
+      const urls = imageUrls;
       const result = await relay({ kind: 'image', id, imageId });
-      if (!active()) throw new Error('会话已切换');
+      if (!active() || urls !== imageUrls) throw new Error('说书列表已切换');
       const bytes = Uint8Array.from(atob(result.webp), ch => ch.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
-      imageUrls.add(url);
+      urls.add(url);
       return url;
     },
   });

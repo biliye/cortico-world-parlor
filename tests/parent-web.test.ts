@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { sourceFunction } from './helpers/game-component.ts';
 
 class TestNode {
+  isConnected = true;
   children: TestNode[] = [];
   listeners = new Map<string, (event?: unknown) => unknown>();
   className = '';
@@ -30,6 +31,8 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
   const fetch = vi.fn();
   for (const body of responses) fetch.mockResolvedValueOnce(Response.json(body));
   const beginGlobalEntry = vi.fn();
+  const mountStoryArchive = vi.fn();
+  const urls = { createObjectURL: vi.fn(() => 'blob:illustration'), revokeObjectURL: vi.fn() };
   const location = new URL(address, 'https://parlor.test');
   const setTimeout = vi.fn();
   const render = vi.fn();
@@ -52,7 +55,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
     ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin, openWithKey })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
-    mountStoryArchive: vi.fn(),
+    mountStoryArchive, URL: urls, Blob, atob,
     location,
     history: { replaceState: vi.fn((_state, _title, path: string) => { location.href = new URL(path, location).href; }) },
   }) as { renderMail(view: unknown): void; renderLog(view: unknown): void; loadView(): Promise<boolean>;
@@ -61,7 +64,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
     showView(account: { displayName: string }): void;
     saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
     boot(): Promise<void>; confirmMobileLogin(): Promise<void>; openWithKey(key: string): Promise<void> };
-  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location };
+  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location, mountStoryArchive, urls };
 };
 
 it('从会馆进入家长页时先换会话，再读家长视图', async () => {
@@ -506,6 +509,51 @@ describe('家长账户弹窗', () => {
 
     expect(nodes.get('fact-name')!.textContent).toBe('新家长');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('换号后首次查历史对局不带上一位的筛选，玩法恢复可选', async () => {
+    const { nodes, showView, loadHistory, fetch } = mountAccount([{ games: [], items: [], next: null }]);
+    nodes.get('history-kind')!.value = 'gifts';
+    nodes.get('history-room')!.value = 'old-room';
+    nodes.get('history-from')!.value = '2026-11-01';
+    nodes.get('history-until')!.value = '2026-11-02';
+    nodes.get('history-game')!.value = 'ddz';
+    nodes.get('history-game')!.disabled = true;
+    showView({ displayName: '新家长' });
+    await loadHistory();
+    expect(fetch.mock.calls[0][0]).toBe('/v1/parent/history?kind=games&limit=20');
+    expect(nodes.get('history-game')!.disabled).toBe(false);
+  });
+
+  it('本机说书追加和刷新失败保留插图，成功替换列表或换号时释放', async () => {
+    const page = { rounds: [], next: null };
+    const image = { webp: 'YQ==' };
+    const { mountStoryArchive, urls, fetch, showView } = mountAccount([image, page]);
+    const saved = mountStoryArchive.mock.calls.at(-1)![1];
+    const url = await saved.image('story', 'fox');
+    await saved.list({ id: 'story', endedAt: 123 });
+    fetch.mockResolvedValueOnce(Response.json({}, { status: 504 }));
+    await expect(saved.list(null)).rejects.toMatchObject({ status: 504 });
+    expect(urls.revokeObjectURL).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(Response.json(page));
+    await saved.list(null);
+    expect(urls.revokeObjectURL.mock.calls).toEqual([[url]]);
+    fetch.mockResolvedValueOnce(Response.json(image));
+    await saved.image('story', 'fox');
+    showView({ displayName: '新家长' });
+    expect(urls.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
+  it('本机说书刷新后才返回的旧插图不会创建临时地址', async () => {
+    const { mountStoryArchive, urls, fetch } = mountAccount();
+    const saved = mountStoryArchive.mock.calls.at(-1)![1];
+    const pending = deferredResponse();
+    fetch.mockReturnValueOnce(pending.response).mockResolvedValueOnce(Response.json({ rounds: [], next: null }));
+    const image = saved.image('story', 'fox');
+    await saved.list(null);
+    pending.resolve(Response.json({ webp: 'YQ==' }));
+    await expect(image).rejects.toThrow();
+    expect(urls.createObjectURL).not.toHaveBeenCalled();
   });
 
   it('翻页沿用生成游标的那次筛选：改了玩法但没查询，也不把新条件混进来', async () => {
