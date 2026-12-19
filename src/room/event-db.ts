@@ -342,6 +342,8 @@ export class EventDb {
   ): Promise<{ events: RoomEvent[]; more: boolean }> {
     const limit = clampLimit(query.limit, 50);
     const before = query.before && query.before > 0 ? query.before : 2147483647;
+    // 补档允许传入任意非负安全整数。游标超出序号范围时不能构造反向区间。
+    if ((query.after ?? 0) >= before - 1) return { events: [], more: false };
     const order = forward ? 'ASC' : 'DESC';
     // 到访区间 (from,to] 裁成查询范围内的 [lo,hi)，range_agg 合并重叠和相邻区间。
     // 每步只从一个区间取剩余的公开名额；私密事件走独立的收件人索引。

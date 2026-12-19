@@ -152,6 +152,7 @@ describe('客厅事件流', () => {
     expect(page(await events.archive('lobby', { cooId: A, after: 4, limit: 2 }))).toEqual({ seqs: [6, 8], more: true });
     expect(page(await events.archive('lobby', { cooId: A, after: 8, limit: 1 }))).toEqual({ seqs: [9], more: false });
     expect(await events.archive('lobby', { cooId: A, after: 9 })).toEqual({ events: [], more: false });
+    expect(await events.archive('lobby', { cooId: A, after: Number.MAX_SAFE_INTEGER })).toEqual({ events: [], more: false });
 
     expect(await events.replay('lobby', { cooId: A, limit: 2 })).toMatchObject({ events: [{ seq: 8 }, { seq: 9 }], older: true });
     expect(await events.replay('lobby', { cooId: A, before: 8, limit: 2 })).toMatchObject({ events: [{ seq: 4 }, { seq: 6 }], older: true });
