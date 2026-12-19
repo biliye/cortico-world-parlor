@@ -819,7 +819,7 @@ export class RoomHost {
     return this.tableHost.tableOf(cooId);
   }
 
-  /** 清理超过保留期的事件（回放 7 天；最后 500 条永远留着）。 */
+  /** 清理超期普通事件，归档超过保留期的客厅取消条数保底。 */
   pruneEvents(beforeTs: number, keep = 500): Promise<number> {
     return this.events.prune(this.roomId, beforeTs, keep);
   }

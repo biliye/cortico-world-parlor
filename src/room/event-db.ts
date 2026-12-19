@@ -276,17 +276,32 @@ export class EventDb {
     return (await this.select(roomId, query, 'DESC')).reverse();
   }
 
-  /**
-   * 清理：删掉早于 beforeTs、且不在最后 keep 条里的事件。
-   * 回放是 7 天，所以保留期与「最后 keep 条」两个条件同时满足才删。
-   */
+  /** 私视图清理后 seq 会有空洞，按普通事件条数保底。删除时复核归档，避免误用先前的厅状态。 */
   async prune(roomId: string, beforeTs: number, keep = 500): Promise<number> {
     const result = await this.db.prepare(
-      `DELETE FROM events
-        WHERE room_id = ?
-          AND ts < ?
-          AND seq < (SELECT COALESCE(MAX(seq), 0) - ? FROM events WHERE room_id = ?)`,
-    ).run(roomId, beforeTs, keep, roomId);
+      `DELETE FROM events WHERE room_id = ? AND seq IN (
+         SELECT seq FROM events
+          WHERE room_id = ? AND ts < ? AND type <> 'parlor.table.turn'
+            AND (EXISTS (SELECT 1 FROM rooms WHERE id = ? AND archived_at < ?)
+                 OR seq <= (SELECT seq FROM events WHERE room_id = ? AND type <> 'parlor.table.turn'
+                            ORDER BY seq DESC LIMIT 1 OFFSET ?))
+          ORDER BY ts LIMIT 5000
+       )`,
+    ).run(roomId, roomId, beforeTs, roomId, beforeTs, roomId, keep);
+    return Number(result.changes);
+  }
+
+  /** seat 事件的桌号存放在 data_json。只清同厅已终局的桌，收件人由外键级联清理。 */
+  async pruneTableTurns(roomId: string, beforeTs: number): Promise<number> {
+    const result = await this.db.prepare(
+      `DELETE FROM events WHERE room_id = ? AND seq IN (
+         SELECT e.seq FROM events e
+         JOIN tables t ON t.room_id = e.room_id AND t.id = COALESCE(e.data_json ->> 'tableId', e.scope_table_id)
+         WHERE e.room_id = ? AND e.ts < ? AND e.type = 'parlor.table.turn'
+           AND t.status IN ('ended','abandoned') AND t.ended_at < ?
+         ORDER BY e.ts LIMIT 5000
+       )`,
+    ).run(roomId, roomId, beforeTs, beforeTs);
     return Number(result.changes);
   }
 
@@ -302,7 +317,7 @@ export class EventDb {
   }
 
   /** Summaries only. Turn text can include hidden cards, roles and team chat. */
-  async replayTable(roomId: string, query: TableReplayEventQuery & { before?: number; limit: number }): Promise<TableReplayStep[]> {
+  async replayTable(roomId: string, query: TableReplayEventQuery & { before?: number; limit: number; turnsExpired: boolean }): Promise<TableReplayStep[]> {
     const rows = await this.db.prepare(
       `SELECT e.seq, e.ts, e.type,
          CASE WHEN e.scope_kind = 'seat' THEN '本人行动记录' ELSE LEFT(e.text, 160) END AS text,
@@ -311,6 +326,7 @@ export class EventDb {
        FROM events e
        LEFT JOIN event_audience a ON a.room_id = e.room_id AND a.seq = e.seq AND a.coo_id = ?
        WHERE e.room_id = ? AND e.ts BETWEEN ? AND ? AND e.seq < COALESCE(?, 2147483648::bigint)
+         ${query.turnsExpired ? "AND e.type <> 'parlor.table.turn'" : ''}
          AND ${replayTableMatch} AND ${replayVisibility}
        ORDER BY e.seq DESC LIMIT ?`,
     ).all(query.cooId, roomId, query.sinceAt, query.endedAt, query.before ?? null,

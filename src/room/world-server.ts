@@ -1,6 +1,6 @@
 import { RoomLifecycle } from './lifecycle.ts';
 import { personalHistory, type AccountHistoryQuery } from './personal-account.ts';
-import { EventDb } from './event-db.ts';
+import { pruneGatewayData } from './storage-retention.ts';
 import { ActivityHallDb, type ActivityActor, type ActivitySchedule } from './activity-hall-db.ts';
 import { ACTIVITY_HALL_CAPABILITY } from './activity-survey-protocol.ts';
 import { DivinationDb } from './divination-db.ts';
@@ -2872,27 +2872,11 @@ export class WorldServer {
     return short ? short + suffix : '家长';
   }
 
-  /** 回放是 7 天；事件表只增不减会一直长，所以每小时清一次。 */
+  /** 每小时按各类数据的保留期清理一次。 */
   private async pruneEvents(now: number): Promise<void> {
     await this.story.prune(now);
     await this.images?.store.sweep(() => this.story.imageReferences()).catch(error => console.warn('parlor: 清理插图失败', error));
-    const before = now - 7 * 24 * 60 * 60_000;
-    const rooms = await this.db.prepare('SELECT id FROM rooms').all() as { id: string }[];
-    for (const room of rooms) {
-      try {
-        await new EventDb(this.db).prune(room.id, before, 500);
-      } catch (error) {
-        console.error(`parlor: 清理事件失败（${room.id}）`, error);
-      }
-    }
-    // 牌桌的隐藏内容与动作回执也按同一保留期清；活动牌局不受影响。
-    await this.db.prepare('DELETE FROM action_receipts WHERE created_at < ?').run(before);
-    await this.db.prepare(
-      `UPDATE tables SET state_json = NULL
-        WHERE state_json IS NOT NULL AND status IN ('ended','abandoned')
-          AND ended_at IS NOT NULL AND ended_at < ?`,
-    ).run(before);
-    await expireInvitations(this.db, now);
+    await pruneGatewayData(this.db, now);
   }
 
   /** 定向邀请限频：一小时最多 20 次，防止拿邀请刷别人的提醒。 */

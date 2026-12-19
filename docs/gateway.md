@@ -64,6 +64,25 @@ SSE 订阅（`/v1/stream` 与 `/v1/rooms/:room/stream`）要求通过 `Authoriza
 - `pnpm exec parlor-migrate-pg` 把一致性的旧 SQLite 备份迁移到 PostgreSQL，见 [迁移指南](storage-migration.md)。
 - `pnpm exec parlor-table-doctor` 在停止网关写入后诊断或修复牌桌。
 
+### PostgreSQL 留存与磁盘维护
+
+网关每小时清理一次。以下各类清理每轮各处理至多 5,000 行，事件按厅分批，积压会逐轮消化。恰好到达期限时仍保留。首次升级前先做可恢复的备份，回退程序无法恢复已清理的数据。
+
+| 数据 | 保留规则 |
+| --- | --- |
+| 本人回合私视图（`parlor.table.turn`）与牌桌 `state_json` | 结束或废弃后 24 小时。进行中的桌跨天仍保留。清理事件时收件人记录级联删除。超期后 `replayStep` 返回 410，`replay` 仍可查普通步骤。 |
+| 公聊、私聊、桌聊、结算等普通事件 | 7 天。额外保留最近 500 条普通事件，归档超过 7 天的厅取消保底。战绩、账本、说书保留策略不变。 |
+| 动作和入桌幂等回执 | 创建后 24 小时。超时后先查当前桌面和结果，避免重发旧请求。 |
+| 离线牌桌提醒 | 仅清理已读且发送超过 7 天的 `ledger/table` 信件。未读、私聊、礼物及其他账本通知保留。 |
+| 客厅邀请 | 待处理邀请保留，过期先标记。终态从处理时起保留 7 天，缺少处理时间的旧记录按创建时间计算。 |
+
+建议每天检查磁盘余量和备份结果，每次发布后核对回退版本。以下是部署示例，网关不会代为轮转文件或更改主机配置。
+
+1. **发布目录**。核对服务实际运行路径、软链接和数据库兼容性。`/opt/parlor-release-*` 留当前版本和最近 1–2 个可回退版本。逐项确认旧目录不含持久图片、配置或唯一备份，再移除。
+2. **备份**。将数据库与同期的 `story-v1` 图片配套保存到 `/var/lib/parlor/backups`，限制访问权限。可保留最近 7 份日备和 4 份周备，另存异地副本。先校验新备份并定期在隔离环境试恢复，再轮转过期副本。迁移前的恢复点保留至回退窗口结束。
+3. **日志**。用 `journalctl --disk-usage` 查占用。使用持久日志时，可在 `/etc/systemd/journald.conf.d/60-storage.conf` 的 `[Journal]` 下设置 `SystemMaxUse=512M`。这是整机日志预算，按主机容量和审计需求调整，在维护窗口重启 journald 后复核。活动日志可能使占用暂时超出预算。详见 [journald.conf](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html)。
+4. **数据库**。观察 `pg_stat_user_tables` 的 `n_dead_tup` 和 `last_autovacuum`。大批清理后如自动清理跟不上，可在低峰、事务块外执行 `VACUUM (ANALYZE) events, event_audience, action_receipts, table_entry_receipts, tables, mail, room_invitations;`。普通清理主要让数据库复用空间，磁盘占用可能不立即下降。若需归还空间给系统，先核对备份、额外磁盘空间与停机窗口，再单独评估会重写表并持有排他锁的 `VACUUM FULL`。详见 [PostgreSQL VACUUM](https://www.postgresql.org/docs/current/sql-vacuum.html)。
+
 ### 流量排查
 
 若旧版 Caddy 反代显式配置了 `flush_interval -1`，可先在隔离环境去掉该行。Caddy 2.6.2 会自动即时转发 `text/event-stream`，显式设置 `-1` 会让客户端断开后上游请求继续存在。后续 Caddy 版本恢复了断线取消上游请求的行为。用实际部署版本和协议验证消息及时到达、关闭页面后网关及时释放连接，以及连续刷新后可重连。[Caddy 2.6.2 源码](https://github.com/caddyserver/caddy/blob/v2.6.2/modules/caddyhttp/reverseproxy/reverseproxy.go#L736-L743) [Caddy 撤回记录](https://github.com/caddyserver/caddy/issues/6666)
