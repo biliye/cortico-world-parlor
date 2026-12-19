@@ -73,9 +73,10 @@ function connectionError(url: string, error: unknown, signal?: AbortSignal | nul
   // 底层异常可能包含完整 URL、代理凭据或请求头。对外只展示结构化错误码和脱敏路径。
   const cause = error instanceof Error ? error.cause : undefined;
   const code = (cause as { code?: unknown } | null)?.code;
-  const message = cause instanceof Error ? cause.message : '';
+  const message = cause instanceof Error ? cause.message : error instanceof Error ? error.message : '';
   const detail = typeof code === 'string' && /^(?:E|UND_ERR_)[A-Z0-9_]{2,60}$/.test(code) ? code
     : /timed? ?out/i.test(message) ? '连接超时'
+    : /connection closed/i.test(message) ? 'connection closed'
     : /socket hang up|connection reset/i.test(message) ? '连接被重置'
     : /certificate/i.test(message) ? '证书校验失败'
     : /handshake|TLS/i.test(message) ? 'TLS 握手失败' : '';
