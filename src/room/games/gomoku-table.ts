@@ -28,6 +28,13 @@ export function formatGomokuBoard(board: readonly number[], last?: Point): strin
   return ['X黑 O白 .空，小写是末手。列号上下合读。', '             11111', '   012345678901234', ...rows].join('\n');
 }
 
+export function gomokuTurnAction(board: readonly number[], hints: readonly Point[]): string {
+  const empty = board.indexOf(0);
+  if (empty < 0) return '';
+  const { row, col } = hints[0] ?? { row: Math.floor(empty / SIZE), col: empty % SIZE };
+  return `行列用 JSON 整数。可直接执行 parlor_game_action ${JSON.stringify({ action: 'place', params: { row, col } })}`;
+}
+
 export function formatGomokuAdvice(hints: readonly Hint[], warning?: Warning): string {
   const suggestions = hints.map(({ row, col, reason, level }) =>
     `(${row},${col}) ${level === 'win' ? '连五' : reason}`).join('；');
@@ -348,6 +355,7 @@ export class GomokuTable implements TableEngine {
       `${this.publicText()} 你执${this.color === 1 ? '黑' : '白'}，行列 0–14。`,
       formatGomokuBoard(view.board, view.last),
       formatGomokuAdvice(view.hints, view.warning),
+      gomokuTurnAction(view.board, view.hints),
     ].filter(Boolean).join('\n');
   }
 

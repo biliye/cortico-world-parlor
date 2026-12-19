@@ -217,7 +217,10 @@ describe('World 牌桌版本同步', () => {
     expect(state.tablePrivate.board).toBeUndefined();
     expect(state.tablePrivate.hints).toBeUndefined();
     expect(state.tablePrivate.text).toMatch(/^你执黑。\n建议（行,列）：\(\d+,\d+\) /);
-    expect(state.tablePrivate.text).not.toContain('parlor_game_action');
+    const examples = state.tablePrivate.text.split('parlor_game_action ');
+    expect(examples).toHaveLength(2);
+    const { row, col } = tablePrivate.hints[0]!;
+    expect(JSON.parse(examples[1])).toEqual({ action: 'place', params: { row, col } });
     expect(response.table.board).toHaveLength(225);
     expect(response.tablePrivate.board).toHaveLength(225);
 
