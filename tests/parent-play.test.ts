@@ -75,6 +75,42 @@ const fillLobby = async (app: WorldServer): Promise<void> => {
 };
 
 describe('家长下场', () => {
+  it('档案中转按绑定分发，拒绝跨身份、并发、重复回复及退出后的迟到结果', async () => {
+    const app = await start();
+    const register = async (id: string, name: string) => {
+      const child = await post(app.url, '/v1/join', { name }, { ...cooHeaders(id), 'x-parlor-invite': 'inv' });
+      const session = await post(app.url, '/v1/parent/session', { key: child.body.ownerKey });
+      expect(session.status).toBe(200);
+      return { accountId: (session.body.account as { id: string }).id, cookie: session.headers.get('set-cookie')!.split(';')[0] };
+    };
+    const a = await register(COO, '小满');
+    const other = 'coo-otherchild';
+    const b = await register(other, '阿栗');
+    const path = '/v1/parent/archive';
+    const body = { accountId: a.accountId, query: { kind: 'chat', search: '查档', secret: '不要转发' } };
+    expect((await post(app.url, path, body)).status).toBe(401);
+    expect((await post(app.url, path, body, { cookie: b.cookie })).status).toBe(403);
+    expect((await post(app.url, path, body, { cookie: a.cookie, origin: 'https://other.invalid' })).status).toBe(403);
+    const submit = () => post(app.url, path, body, { cookie: a.cookie });
+    const poll = () => getWith(app.url, '/v1/me/archive/poll', cooHeaders(COO));
+    const reply = (id: string, task: unknown) => post(app.url, '/v1/me/archive/reply',
+      { result: { messages: [] } }, { ...cooHeaders(id), 'x-archive-request': String(task) });
+    const first = submit();
+    const task = await poll();
+    expect(task.body.query).toEqual({ kind: 'chat', search: '查档' });
+    expect((await submit()).status).toBe(429);
+    expect((await reply(other, task.body.id)).status).toBe(404);
+    expect((await reply(COO, task.body.id)).status).toBe(200);
+    expect((await first).body).toEqual({ messages: [] });
+    expect((await reply(COO, task.body.id)).status).toBe(404);
+    const later = submit();
+    const second = await poll();
+    expect(second.body.id).not.toBe(task.body.id);
+    expect((await post(app.url, '/v1/parent/logout', {}, { cookie: a.cookie })).status).toBe(200);
+    expect((await reply(COO, second.body.id)).status).toBe(200);
+    expect((await later).status).toBe(401);
+  });
+
   it.each(['json', 'origin', 'fetch-site'] as const)('HTTPS 家长页可用 %s 退出，原 Secure 会话失效', async format => {
     const origin = 'https://parlor.example.test';
     const app = await start(origin);

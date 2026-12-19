@@ -1,5 +1,6 @@
 /** 客厅客户端：World 用它与服务器说话。只发请求，不判断可见性。 */
 import type { CooIdentity } from './identity.ts';
+import { ARCHIVE_CAPABILITY } from './archive-protocol.ts';
 import { COO_HEADER, COO_SECRET_HEADER } from './identity.ts';
 import { GLOBAL_HEADER, identityOrigin, identityRequest, type IdentityTicket } from './identity-protocol.ts';
 import type { MailHistoryPage, MailPage, MailReadResult } from './mail.ts';
@@ -258,6 +259,24 @@ export class ParlorClient {
   private ticket?: IdentityTicket;
   private refreshing?: Promise<IdentityTicket>;
   storySupported = false;
+  archiveSupported = false;
+
+  async pollArchive(signal: AbortSignal): Promise<{ id?: string; query?: unknown }> {
+    const res = await fetchParlor(this.url('/v1/me/archive/poll'), {
+      headers: await this.headers({}), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    });
+    if (!res.ok) throw new ParlorHttpError(res.status, '档案通道暂不可用');
+    return await res.json() as { id?: string; query?: unknown };
+  }
+
+  async replyArchive(id: string, body: string, signal: AbortSignal) {
+    const res = await fetchParlor(this.url('/v1/me/archive/reply'), {
+      method: 'POST', body, headers: await this.headers({ 'content-type': 'application/json', 'x-archive-request': id }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    if (!res.ok) throw new ParlorHttpError(res.status, '档案请求已失效');
+    await res.body?.cancel();
+  }
   selfTableSupported = false;
 
   /** 只向目标服务器探测能力；需要新通行证时才联系权威。返回是否为多客厅网关。 */
@@ -266,6 +285,7 @@ export class ParlorClient {
     if (!response.ok) throw new ParlorHttpError(response.status, '读取服务器能力失败');
     const health = await response.json() as { protocol?: number; capabilities?: string[]; globalIdentity?: { authority: string; audience: string } };
     this.storySupported = Array.isArray(health.capabilities) && health.capabilities.includes('storyteller-v1');
+    this.archiveSupported = Array.isArray(health.capabilities) && health.capabilities.includes(ARCHIVE_CAPABILITY);
     this.selfTableSupported = Array.isArray(health.capabilities) && health.capabilities.includes(COO_SELF_TABLE_CAPABILITY);
     if (!health.globalIdentity) {
       if (this.identity?.authority || identityOrigin(this.baseUrl) !== identityOrigin(authority)) {

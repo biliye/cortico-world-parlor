@@ -27,6 +27,7 @@ function compactParentEvent(event: RoomEvent) {
 }
 
 export interface ParentRouteContext {
+  archiveOnline(child: string): boolean;
   db: Db;
   coo: CooAccountDb;
   webPlayers: WebPlayerDb;
@@ -132,7 +133,7 @@ function parentSessionResponse(res: ServerResponse, ctx: ParentRouteContext, acc
 }
 
 /** 家长只读视图跟孩子当前席位走，只显示家长需要的通知文案。 */
-async function parentView(ctx: ParentRouteContext, cooId: string, since: number, limit: number, compact: boolean) {
+async function parentView(ctx: ParentRouteContext, cooId: string, since: number, limit: number, compact: boolean, includeMail = true) {
   const now = ctx.now();
   const seat = await activeSeatForCoo(ctx.db, cooId);
   const mail = new MailDb(ctx.db, { now: ctx.now });
@@ -140,7 +141,7 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
     if (action === DIVINATION_REQUEST) return '问卦阁已把你的签寄给孩子，正在等解签。';
     if (action === DIVINATION_COINS_REQUEST) return '问卦阁已把你的卦寄给孩子，正在等解卦。';
   };
-  const recentMail = async () => (await mail.parentRecent(cooId, limit)).map(item => {
+  const recentMail = async () => !includeMail ? [] : (await mail.parentRecent(cooId, limit)).map(item => {
     const text = divinationText(item.action);
     return text ? { ...item, text } : item;
   });
@@ -324,13 +325,14 @@ export async function serveParentRoute(
     const since = Number(url.searchParams.get('since') ?? 0) || 0;
     const limit = Number(url.searchParams.get('limit') ?? 30) || 30;
     const compact = url.searchParams.get('view') === 'compact-v1';
-    const view = await parentView(ctx, session.account.cooId, since, limit, compact);
+    const view = await parentView(ctx, session.account.cooId, since, limit, compact, !compact || url.searchParams.get('mail') !== 'none');
     res.setHeader('cache-control', 'private, no-store');
     if (!compact) {
       json(res, 200, view, req);
       return true;
     }
-    const { events: rawEvents, mail, ...state } = view;
+    const { events: rawEvents, mail, ...summary } = view;
+    const state = { ...summary, archiveOnline: ctx.archiveOnline(session.account.cooId), accountId: session.account.id };
     const events = rawEvents.map(compactParentEvent);
     const versions = { state: payloadVersion(state), events: payloadVersion(events), mail: payloadVersion(mail) };
     json(res, 200, {
