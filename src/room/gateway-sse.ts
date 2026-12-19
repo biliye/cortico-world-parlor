@@ -307,7 +307,7 @@ export class SseHub {
         const clients = this.rooms.get(roomId);
         if (!clients) continue;
         const seats = new Map((await activeSeats(this.db, roomId)).map(row => [row.cooId, row]));
-        const eventsDb = new EventDb(this.db);
+        const eventsDb = new EventDb(this.db, undefined, this.now);
         const latest = await eventsDb.latest(roomId);
         const shared = new Map<string, RoomEvent[]>();
         for (const client of [...clients]) {

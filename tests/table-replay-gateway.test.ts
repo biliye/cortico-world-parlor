@@ -137,8 +137,16 @@ it('Coo 回看已结算斗地主，分页、授权、重启与留存边界沿用
     expect(old.snapshot).toEqual(step.snapshot);
 
     clock.now = endedAt + 24 * 60 * 60_000;
+    const roomReplay = async () => {
+      const res = await fetch(server.url + '/v1/me/replay?room=lobby&limit=1&before=' + (own.seq + 1),
+        { headers: { authorization: 'Bearer ' + moved.token } });
+      expect(res.status).toBe(200);
+      return (await res.json() as { events: unknown[] }).events;
+    };
+    expect(await roomReplay()).toMatchObject([{ seq: own.seq, data: { table: { hand: expect.any(Array) } } }]);
     expect((await restarted.games(moved.token, { op: 'replayStep', table, seq: own.seq }, room)).snapshot).toEqual(step.snapshot);
     clock.now++;
+    expect(await roomReplay()).toMatchObject([{ seq: expect.any(Number), type: expect.not.stringMatching(/^parlor\.table\.turn$/) }]);
     await expect(restarted.games(moved.token, { op: 'replayStep', table, seq: own.seq }, room))
       .rejects.toMatchObject({ status: 410, message: expect.stringContaining('24 小时') });
     const remaining = await restarted.games(moved.token, { op: 'replay', table }, room);

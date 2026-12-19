@@ -174,8 +174,8 @@ export class RoomHost {
   ) {
     this.db = db;
     this.roomId = roomId;
-    this.events = new EventDb(db, options.onCommit ? () => options.onCommit!(roomId) : undefined);
     this.now = options.now ?? Date.now;
+    this.events = new EventDb(db, options.onCommit ? () => options.onCommit!(roomId) : undefined, this.now);
     this.checkPublicChatRate = options.checkPublicChatRate;
     this.mail = parts.mail;
     this.ledger = parts.ledger;

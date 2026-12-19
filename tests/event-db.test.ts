@@ -244,6 +244,7 @@ describe('事件清理', () => {
     await settle.run('recent', now - day);
     const turn = (data: Record<string, unknown>, ts = 1) => events.append('lobby', {
       type: 'parlor.table.turn', ts, from: 'system', text: '私视图', scope: { kind: 'seat', seatId: 's1' }, data,
+      audience: [{ cooId: A, seatId: 's1' }],
     });
     await turn({ table: {} });
     await turn({ tableId: 'orphan' });
@@ -253,6 +254,9 @@ describe('事件清理', () => {
     await turn({ table: {} }, now - 7 * day);
     await db.prepare("UPDATE rooms SET archived_at = 1 WHERE id = 'lobby'").run();
     const remaining = () => db.prepare('SELECT seq FROM events ORDER BY seq').all();
+    const reader = new EventDb(db, undefined, () => now);
+    expect((await reader.archive('lobby', { cooId: A, after: 0, limit: 2 })).events.map(e => e.seq)).toEqual([4, 5]);
+    expect((await reader.history('lobby', { cooId: A })).map(e => e.seq)).toEqual([4, 5, 6]);
     await pruneGatewayData(db, now);
     expect(await remaining()).toEqual([{ seq: 4 }, { seq: 5 }, { seq: 6 }]);
     expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NULL').all()).toEqual([{ id: 'done' }]);

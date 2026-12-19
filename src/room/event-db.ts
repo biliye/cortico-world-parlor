@@ -14,6 +14,7 @@ import type { RoomEvent, Scope } from './protocol.ts';
 import { jsonObject, jsonValue } from './storage/json.ts';
 import { touchActivity } from './activity.ts';
 import { visibleDmRoom } from './room-access-db.ts';
+import { REPLAY_RETENTION_MS, TABLE_SNAPSHOT_RETENTION_MS } from './replay.ts';
 
 export interface EventAudience {
   cooId: string;
@@ -107,6 +108,13 @@ const replayVisibility = `(
   OR (e.scope_kind NOT IN ('room','hall') AND a.coo_id IS NOT NULL)
 )`;
 
+const turnTableId = `COALESCE(e.data_json ->> 'tableId', e.scope_table_id, e.data_json #>> '{table,tableId}')`;
+// 回合私视图是席位事件。清理分批执行，读取时也须在 LIMIT 前检查，避免短页或漏掉普通消息。
+const visibleTurn = `(e.type <> 'parlor.table.turn' OR COALESCE((
+  SELECT CASE WHEN t.status IN ('ended','abandoned') THEN COALESCE(f.at, t.ended_at) >= ? ELSE TRUE END
+  FROM tables t LEFT JOIN table_finalizations f ON f.table_id = t.id
+  WHERE t.room_id = e.room_id AND t.id = ${turnTableId}
+), e.ts >= ?))`;
 const replayTableMatch = `(e.scope_table_id = ? OR e.data_json ->> 'tableId' = ?)`;
 const replayOwnTurn = `e.scope_kind = 'seat' AND e.type = 'parlor.table.turn'
   AND e.scope_seat_id = a.seat_id AND jsonb_typeof(e.data_json -> 'table') = 'object'`;
@@ -132,9 +140,17 @@ export class EventDb {
   /** 提交之后通知网关「这个客厅有新事件」，推送不用等 400ms 节拍。 */
   private readonly onAppend?: () => void;
 
-  constructor(db: Db, onAppend?: () => void) {
+  private readonly now: () => number;
+
+  constructor(db: Db, onAppend?: () => void, now = Date.now) {
     this.db = db;
     this.onAppend = onAppend;
+    this.now = now;
+  }
+
+  private turnCutoffs() {
+    const now = this.now();
+    return [now - TABLE_SNAPSHOT_RETENTION_MS, now - REPLAY_RETENTION_MS];
   }
 
   async latest(roomId: string): Promise<number> {
@@ -297,7 +313,7 @@ export class EventDb {
       `DELETE FROM events WHERE room_id = ? AND seq IN (
          SELECT e.seq FROM events e
          LEFT JOIN tables t ON t.room_id = e.room_id
-           AND t.id = COALESCE(e.data_json ->> 'tableId', e.scope_table_id, e.data_json #>> '{table,tableId}')
+           AND t.id = ${turnTableId}
          LEFT JOIN table_finalizations f ON f.table_id = t.id
          WHERE e.room_id = ? AND e.ts < ? AND e.type = 'parlor.table.turn'
            AND (t.id IS NULL OR t.status IN ('ended','abandoned'))
@@ -389,13 +405,14 @@ export class EventDb {
           JOIN events e ON e.room_id = a.room_id AND e.seq = a.seq
           WHERE a.seq > v.after_seq AND a.seq < v.before_seq
             AND e.scope_kind NOT IN ('room','hall')
+            AND ${visibleTurn}
           ORDER BY a.seq ${order} LIMIT ?)
          ORDER BY seq ${order} LIMIT ?
        )
        SELECT e.* FROM page p
        JOIN events e ON e.room_id = (SELECT room_id FROM viewer) AND e.seq = p.seq
        ORDER BY p.seq ${order}`,
-    ).all<EventRow>(roomId, query.cooId, query.after ?? 0, before, limit + 1, limit + 1, limit + 1);
+    ).all<EventRow>(roomId, query.cooId, query.after ?? 0, before, limit + 1, ...this.turnCutoffs(), limit + 1, limit + 1);
     return { events: await this.projectEvents(rows.slice(0, limit), query.cooId), more: rows.length > limit };
   }
 
@@ -411,13 +428,14 @@ export class EventDb {
          AND e.seq > ?
          AND (e.seq <= COALESCE(?, 2147483647))
          AND (e.scope_kind IN ('room','hall') OR a.coo_id IS NOT NULL)
+         AND ${visibleTurn}
          ${query.parentEvents === 'chat' ? "AND e.type IN ('parlor.say', 'parlor.table.say')" : ''}
          ${query.parentEvents === 'messages' ? `AND (e.type NOT LIKE 'parlor.table.%' OR e.type = 'parlor.table.say')
            AND (e.type NOT IN ('parlor.joined', 'parlor.left')
                 OR (e.data_json -> 'presenceWeb') IS DISTINCT FROM 'false'::jsonb)` : ''}
        ORDER BY e.seq ${order}
        LIMIT ?`,
-    ).all(query.cooId, roomId, from, until, limit) as unknown as EventRow[];
+    ).all(query.cooId, roomId, from, until, ...this.turnCutoffs(), limit) as unknown as EventRow[];
     return this.projectEvents(rows, query.cooId);
   }
 
