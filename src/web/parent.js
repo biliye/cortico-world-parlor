@@ -134,6 +134,7 @@ const api = async (path, init = {}) => {
 
 /** 切换家长会话时重置输入和提交状态。 */
 function resetAccountForms() {
+  ui.gateKey.value = '';
   ui.logoutError.textContent = '';
   ui.renameInput.value = '';
   ui.renameError.textContent = '';

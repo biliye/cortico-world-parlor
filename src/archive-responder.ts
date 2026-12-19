@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LocalHistory } from './local-history.ts';
-import type { ParlorClient } from './room/client.ts';
+import { ParlorHttpError, type ParlorClient } from './room/client.ts';
 import { ARCHIVE_MAX_BYTES, archiveQuery } from './room/archive-protocol.ts';
 
 /** Only locally saved material. No network backfill, model calls or mark-as-read here. */
@@ -36,7 +36,12 @@ export async function serveArchive(client: ParlorClient, history: LocalHistory, 
         } catch {
           body = JSON.stringify({ unavailable: true });
         }
-        await client.replyArchive(task.id, body, signal);
+        try {
+          await client.replyArchive(task.id, body, signal);
+        } catch (error) {
+          // 家长取消或请求过期时，旧回复会被拒绝。立即轮询，接住重开的查询。
+          if (!(error instanceof ParlorHttpError && error.status === 404)) throw error;
+        }
       }
       retry = 1000;
     } catch {

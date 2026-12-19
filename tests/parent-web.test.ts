@@ -20,6 +20,7 @@ class TestNode {
   addEventListener(type: string, listener: (event?: unknown) => unknown) { this.listeners.set(type, listener); }
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   focus() {}
+  querySelector() { return new TestNode(); }
   showModal() { this.open = true; }
   close() { this.open = false; }
 }
@@ -48,7 +49,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
   const renderer = runInNewContext(source + `
     mountGuestInvites = () => {};
     render = captureRender;
-    ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
+    ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin, openWithKey })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
     mountStoryArchive: vi.fn(),
@@ -59,7 +60,7 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
     playAsParent(button: { disabled: boolean }): Promise<void>;
     showView(account: { displayName: string }): void;
     saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
-    boot(): Promise<void>; confirmMobileLogin(): Promise<void> };
+    boot(): Promise<void>; confirmMobileLogin(): Promise<void>; openWithKey(key: string): Promise<void> };
   return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location };
 };
 
@@ -331,6 +332,27 @@ describe('家长账户弹窗', () => {
     nodes.get('cred-password')!.value = password;
     nodes.get('cred-confirm')!.value = confirm;
   };
+
+  it.each(['主动退出', '会话失效'])('手填钥匙登录成功和%s返回登录页时都清空钥匙', async reason => {
+    const { nodes, fetch, openWithKey, loadView } = mount([{ account: { displayName: '家长' } }, { events: [] }]);
+    const key = nodes.get('key')!;
+    key.value = 'fixture';
+    await openWithKey(key.value);
+    expect(nodes.get('view')!.hidden).toBe(false);
+    expect(key.value).toBe('');
+
+    // 即使隐藏期间浏览器重新填入，也不能留给下一位用户。
+    key.value = 'refilled';
+    if (reason === '主动退出') {
+      fetch.mockResolvedValueOnce(Response.json({ ok: true }));
+      await nodes.get('account-logout')!.listeners.get('click')!();
+    } else {
+      fetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+      await loadView();
+    }
+    expect(nodes.get('gate')!.hidden).toBe(false);
+    expect(key.value).toBe('');
+  });
 
   it('家长页等待服务器确认，再显示已经退出', async () => {
     const { nodes, fetch } = mountAccount();

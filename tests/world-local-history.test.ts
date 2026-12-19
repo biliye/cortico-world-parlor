@@ -55,8 +55,8 @@ describe('World 本地消息档案端到端', () => {
     const session = await fetch(base + '/v1/parent/session', { method: 'POST', headers, body: JSON.stringify({ key: first.ownerKey }) });
     const cookie = session.headers.get('set-cookie')!.split(';')[0];
     const accountId = (await session.json() as { account: { id: string } }).account.id;
-    const query = (q: unknown, account = accountId) => fetch(base + '/v1/parent/archive', {
-      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }),
+    const query = (q: unknown, account = accountId, signal?: AbortSignal) => fetch(base + '/v1/parent/archive', {
+      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }), signal,
     });
     const status = async () => (await (await fetch(base + '/v1/parent/view?view=compact-v1&mail=none', { headers: { cookie } })).json() as
       { state: { archiveOnline: boolean } }).state.archiveOnline;
@@ -100,6 +100,42 @@ describe('World 本地消息档案端到端', () => {
     await world!.stop(); world = undefined;
     await until(async () => !await status());
   }, 25_000);
+
+  it('家长取消查档后立即重开，旧回复失效且新查询一次成功', async () => {
+    const { ctx, query, status } = await setupRelay();
+    world = PARLOR.create(ctx);
+    await world.start(new FakeHost());
+    await until(status);
+    const controller = new AbortController();
+    const original = ParlorClient.prototype.replyArchive;
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const replies = vi.spyOn(ParlorClient.prototype, 'replyArchive').mockImplementationOnce(async function (this: ParlorClient, ...args) {
+      await blocked;
+      return original.apply(this, args);
+    });
+    try {
+      const pending = query({ kind: 'stories' }, undefined, controller.signal);
+      await until(async () => replies.mock.calls.length === 1);
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await until(async () => !await status());
+      const next = query({ kind: 'chat', room: 'empty' });
+      // 留出 500ms 模拟在途回复；额外退避 1s 会错过网关的 1200ms 等待期。
+      await new Promise(resolve => setTimeout(resolve, 500));
+      release();
+      await expect(replies.mock.results[0].value).rejects.toMatchObject({ status: 404 });
+      const response = await next;
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ messages: [], next: null });
+    } finally {
+      release();
+      replies.mockRestore();
+      await until(status);
+      await world.stop(); world = undefined;
+      await until(async () => !await status());
+    }
+  }, 20_000);
 
   it('家长只读中转本机聊天、私聊、说书和插图，关闭后离线', async () => {
     const { base, ctx, identity, first, query, status } = await setupRelay();
