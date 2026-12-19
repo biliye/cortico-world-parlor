@@ -11,6 +11,7 @@ import { ParlorClient } from '../src/room/client.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { loadOrCreateIdentity, IDENTITY_FILE } from '../src/room/identity.ts';
 import { FakeHost } from './helpers/fake-host.ts';
+import { ownerKeyBinding } from '../src/world-storage.ts';
 import { pgServerStorage } from './helpers/pg.ts';
 import { LocalHistory, type HistoryMessage } from '../src/local-history.ts';
 import type { StoryArchive, StoryPage, StoryState } from '../src/room/story-protocol.ts';
@@ -30,6 +31,68 @@ const messages = async (): Promise<HistoryMessage[]> => {
 };
 
 describe('World 本地消息档案端到端', () => {
+  it('家长只读中转本机聊天、私聊、说书和插图，关闭后离线', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'parlor-relay-'));
+    server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });
+    await server.listen();
+    const base = server.url;
+    const ctx = fakeWorldContext(PARLOR, { scratchDir: dir });
+    const secrets: Record<string, string> = { PARLOR_INVITE_CODE: 'inv' };
+    ctx.secret = key => secrets[key] ?? '';
+    ctx.storeSecret = (key, value) => { secrets[key] = value; };
+    ctx.cfg.serverUrl = ctx.cfg.identityUrl = base;
+    ctx.cfg.room = 'lobby'; ctx.cfg.seatName = '小满';
+    expect(ctx.cfg.parentArchive).toBe(false);
+    ctx.cfg.parentArchive = true;
+    const identity = loadOrCreateIdentity(join(ctx.dataDir, IDENTITY_FILE));
+    const child = new ParlorClient(base, identity);
+    const first = await child.join('inv', { name: '小满', tier: 'off' }, 'lobby');
+    secrets.PARLOR_SEAT_TOKEN = first.token;
+    secrets.PARLOR_OWNER_TOKEN = first.ownerKey!;
+    secrets.PARLOR_OWNER_TOKEN_ISSUER = ownerKeyBinding(base + '|' + identity.cooId, first.ownerKey!);
+    const history = new LocalHistory(ctx.dataDir, base, identity.cooId);
+    for (const [index, type] of ['parlor.say','parlor.whisper','parlor.table.turn','parlor.say'].entries()) {
+      history.append({ id: 'sample' + index, room: 'old', ts: 123 + index, sender: '小满', recipient: '白桃',
+        direction: 'sent', text: '记录' + index, type, private: index === 3 });
+    }
+    history.saveStory({ id: 'old', title: '过河', speaker: '白桃', startedAt: 1, endedAt: 2, snacks: 0,
+      parts: [{ seq: 1, text: '小狐狸', blocks: [{ type: 'image', imageId: 'fox' }] }] });
+    history.saveImage('old','fox',Buffer.from('fox'));
+    history.close();
+    const headers = { 'content-type': 'application/json' };
+    const session = await fetch(base + '/v1/parent/session', { method: 'POST', headers, body: JSON.stringify({ key: first.ownerKey }) });
+    const cookie = session.headers.get('set-cookie')!.split(';')[0];
+    const accountId = (await session.json() as { account: { id: string } }).account.id;
+    const query = (q: unknown, account = accountId) => fetch(base + '/v1/parent/archive', {
+      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }),
+    });
+    const status = async () => (await (await fetch(base + '/v1/parent/view?view=compact-v1', { headers: { cookie } })).json() as
+      { state: { archiveOnline: boolean } }).state.archiveOnline;
+    expect(await status()).toBe(false);
+    world = PARLOR.create(ctx);
+    await world.start(new FakeHost());
+    await until(status);
+    expect((await query({ kind: 'chat' }, 'other')).status).toBe(403);
+    expect((await query({ kind: 'file' })).status).toBe(400);
+    expect((await fetch(base + '/v1/me/archive/poll', { headers: { authorization: 'Bearer ' + first.token } })).status).toBe(403);
+    const page = async (q: unknown) => {
+      const reply = await query(q);
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get('cache-control')).toContain('no-store');
+      return reply.json();
+    };
+    expect(await page({ kind: 'chat', room: 'old' })).toMatchObject({ messages: [{ text: '记录0' }] });
+    expect(await page({ kind: 'mail', room: 'old' })).toMatchObject({ messages: [{ text: '记录1' }] });
+    expect(await page({ kind: 'activity', room: 'old' })).toMatchObject({ messages: [{ text: '记录0' }] });
+    expect(await page({ kind: 'stories' })).toMatchObject({ rounds: [{ id: 'old' }] });
+    expect(await page({ kind: 'story', id: 'old' })).toMatchObject({ parts: [{ text: '小狐狸' }] });
+    expect(await page({ kind: 'image', id: 'old', imageId: 'fox' })).toEqual({ webp: 'Zm94' });
+    expect((await query({ kind: 'image', id: 'wrong', imageId: 'fox' })).status).toBe(404);
+    await world.stop(); world = undefined;
+    await until(async () => !await status());
+    expect((await query({ kind: 'stories' })).status).toBe(504);
+  }, 25_000);
+
   it('信箱首次不可用时补收同厅旧席位的发言，重启后自动归入收发对话', async () => {
     dir = mkdtempSync(join(tmpdir(), 'parlor-seat-history-'));
     server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });

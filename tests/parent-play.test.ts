@@ -75,6 +75,42 @@ const fillLobby = async (app: WorldServer): Promise<void> => {
 };
 
 describe('家长下场', () => {
+  it('档案中转按绑定分发，拒绝跨身份、并发、重复回复及退出后的迟到结果', async () => {
+    const app = await start();
+    const register = async (id: string, name: string) => {
+      const child = await post(app.url, '/v1/join', { name }, { ...cooHeaders(id), 'x-parlor-invite': 'inv' });
+      const session = await post(app.url, '/v1/parent/session', { key: child.body.ownerKey });
+      expect(session.status).toBe(200);
+      return { accountId: (session.body.account as { id: string }).id, cookie: session.headers.get('set-cookie')!.split(';')[0] };
+    };
+    const a = await register(COO, '小满');
+    const other = 'coo-otherchild';
+    const b = await register(other, '阿栗');
+    const path = '/v1/parent/archive';
+    const body = { accountId: a.accountId, query: { kind: 'chat', search: '查档', secret: '不要转发' } };
+    expect((await post(app.url, path, body)).status).toBe(401);
+    expect((await post(app.url, path, body, { cookie: b.cookie })).status).toBe(403);
+    expect((await post(app.url, path, body, { cookie: a.cookie, origin: 'https://other.invalid' })).status).toBe(403);
+    const submit = () => post(app.url, path, body, { cookie: a.cookie });
+    const poll = () => getWith(app.url, '/v1/me/archive/poll', cooHeaders(COO));
+    const reply = (id: string, task: unknown) => post(app.url, '/v1/me/archive/reply',
+      { result: { messages: [] } }, { ...cooHeaders(id), 'x-archive-request': String(task) });
+    const first = submit();
+    const task = await poll();
+    expect(task.body.query).toEqual({ kind: 'chat', search: '查档' });
+    expect((await submit()).status).toBe(429);
+    expect((await reply(other, task.body.id)).status).toBe(404);
+    expect((await reply(COO, task.body.id)).status).toBe(200);
+    expect((await first).body).toEqual({ messages: [] });
+    expect((await reply(COO, task.body.id)).status).toBe(404);
+    const later = submit();
+    const second = await poll();
+    expect(second.body.id).not.toBe(task.body.id);
+    expect((await post(app.url, '/v1/parent/logout', {}, { cookie: a.cookie })).status).toBe(200);
+    expect((await reply(COO, second.body.id)).status).toBe(200);
+    expect((await later).status).toBe(401);
+  });
+
   it.each(['json', 'origin', 'fetch-site'] as const)('HTTPS 家长页可用 %s 退出，原 Secure 会话失效', async format => {
     const origin = 'https://parlor.example.test';
     const app = await start(origin);
@@ -218,6 +254,34 @@ describe('家长下场', () => {
     expect(legacy.body.events).toMatchObject([{ type: 'parlor.table.turn' }, { type: 'parlor.left' }]);
   });
 
+  it('关闭信箱时私聊不下发也不占聊天名额，打开后仍保持未读', async () => {
+    const app = await start();
+    const joinChild = (id: string, name: string) => post(app.url, '/v1/join', { name }, {
+      ...cooHeaders(id), 'x-parlor-invite': 'inv',
+    });
+    const child = await joinChild(COO, '小满');
+    const peerId = 'coo-otherplayer';
+    const peer = await joinChild(peerId, '阿岚');
+    const session = await post(app.url, '/v1/parent/session', { key: child.body.ownerKey });
+    const auth = { cookie: session.headers.get('set-cookie')!.split(';')[0] };
+    const read = async (params: string) =>
+      (await getWith(app.url, '/v1/parent/view?view=compact-v1&' + params, auth)).body;
+    expect((await post(app.url, '/v1/rooms/lobby/action', { type: 'say', text: '普通发言' },
+      { authorization: `Bearer ${peer.body.token}` })).status).toBe(200);
+    expect((await post(app.url, '/v1/dm', { to: COO, text: '私聊正文' }, cooHeaders(peerId))).status).toBe(200);
+
+    const closed = await read('mail=none&limit=80');
+    expect(closed).toMatchObject({ mail: [], state: { mailUnread: 1 } });
+    expect(JSON.stringify(closed)).not.toContain('私聊正文');
+    const chat = [{ type: 'parlor.say', text: '普通发言' }];
+    expect((await read('mail=none&limit=1')).events).toMatchObject(chat);
+    expect(await read('events=chat&limit=1')).toMatchObject({
+      events: chat, mail: [{ text: '私聊正文', read: false }], state: { mailUnread: 1 },
+    });
+    expect((await read('mail=none')).state).toMatchObject({ mailUnread: 1 });
+    expect((await read('limit=1')).events).toMatchObject([{ type: 'parlor.whisper' }]);
+  });
+
   it('家长紧凑视图只发送变化的区块，并在退出席位后清空历史', async () => {
     const app = await start();
     const joined = await post(app.url, '/v1/rooms/lobby/join', { name: '小满' }, {
@@ -263,8 +327,21 @@ describe('家长下场', () => {
     const opened = await act({ type: 'table_open', game: 'gomoku', requestId: 'open-watch' });
     expect(opened.status).toBe(200);
     const table = opened.body.tableId as string;
+    const parentAuth = async (key: unknown) => {
+      const session = await post(app.url, '/v1/parent/session', { key });
+      expect(session.status).toBe(200);
+      return { cookie: session.headers.get('set-cookie')!.split(';')[0] };
+    };
+    const auth = await parentAuth(child.body.ownerKey);
+    const view = async (parent = auth) =>
+      (await getWith(app.url, '/v1/parent/view?view=compact-v1&mail=none', parent)).body.state;
+    expect(await view(await parentAuth(second.body.ownerKey))).not.toHaveProperty('table');
+    const waiting = await view();
+    expect(waiting).toMatchObject({ table: { game: 'gomoku', status: 'open' } });
+    expect(waiting).not.toHaveProperty('watchTableId');
     expect((await act({ type: 'table_join', table, requestId: 'join-watch' }, secondSeat)).status).toBe(200);
     expect((await act({ type: 'table_start', table, requestId: 'start-watch' })).status).toBe(200);
+    expect(await view()).toMatchObject({ table: { game: 'gomoku', status: 'playing' }, watchTableId: table });
     const capacity = child.body.maxSeats as number;
     for (let i = 2; i < capacity; i++) {
       const filler = await post(app.url, `/v1/rooms/${room}/join`, { name: `茶客 ${i}` }, {
@@ -272,9 +349,6 @@ describe('家长下场', () => {
       });
       expect(filler.status).toBe(200);
     }
-    const session = await post(app.url, '/v1/parent/session', { key: child.body.ownerKey });
-    expect(session.status).toBe(200);
-    const auth = { cookie: (session.headers.get('set-cookie') ?? '').split(';')[0] };
     expect((await getWith(app.url, '/v1/parent/view', auth)).body.watchTableId).toBe(table);
     const endpoint = '/v1/parent/table?table=' + encodeURIComponent(table);
     expect((await getWith(app.url, endpoint, {})).status).toBe(401);
@@ -298,6 +372,10 @@ describe('家长下场', () => {
     const revision = (watched.body.table as { revision: number }).revision;
     expect((await act({ type: 'game_action', table, revision, action: 'resign', params: {}, requestId: 'end-watch' }, resigning)).status).toBe(200);
     expect((await getWith(app.url, endpoint, auth)).status).toBe(404);
+    const ended = await view();
+    expect(ended).not.toHaveProperty('table');
+    expect(ended).not.toHaveProperty('watchTableId');
+    expect(ended).toMatchObject({ ledger: { games: 1 } });
   });
 
   it('同一链接固定一个玩家身份；孩子席位与账本不受影响', async () => {

@@ -34,6 +34,8 @@ import { HostError, RoomHost } from './room-host.ts';
 import { withHallJoin } from './room-write-queue.ts';
 import { bearer, clientIpRateKey, headerValue, HttpError, json, readJson } from './http.ts';
 import { SlidingRateLimit } from './rate-limit.ts';
+import { ArchiveRelay } from './archive-relay.ts';
+import { ARCHIVE_CAPABILITY } from './archive-protocol.ts';
 import {
   RoomSeatError, activeSeatForCoo, activeSeats, archive, unarchive, createRoom, getRoom, hashSeatToken,
   listRooms, memberOf, renameSeat, resolveRoom, seatByTokenHash, seatsForOfflineRelease,
@@ -284,6 +286,7 @@ async function roomDirectory(db: Db, cooId: string | null, includeMine = false) 
 }
 
 export class WorldServer {
+  private readonly archiveRelay = new ArchiveRelay();
   private readonly story: StoryDb;
   private readonly images?: StoryImages;
   private readonly activity: ActivityHallDb;
@@ -563,6 +566,7 @@ export class WorldServer {
     this.hosts.clear();
     this.hostTouchedAt.clear();
     this.hostPending.clear();
+    this.archiveRelay.close();
     this.sseHub.closeAll();
     const server = this.server;
     if (server) {
@@ -1138,6 +1142,7 @@ export class WorldServer {
 
   private parentRouteContext(): ParentRouteContext {
     return {
+      archiveOnline: child => this.archiveRelay.online(child),
       db: this.db,
       coo: this.coo,
       webPlayers: this.webPlayers,
@@ -1375,7 +1380,7 @@ export class WorldServer {
         protocol: 2,
         storage: 'postgres',
         uptimeSeconds: Math.floor((performance.now() - this.startedAt) / 1000),
-        capabilities: ['seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1', ACTIVITY_HALL_CAPABILITY,
+        capabilities: [ARCHIVE_CAPABILITY,'seat-location-v1','personal-history-v1','room-lifecycle-v1','promises-disabled','storyteller-v1', ACTIVITY_HALL_CAPABILITY,
           COO_SELF_TABLE_CAPABILITY,
           ...(this.images ? [STORY_IMAGE_CAPABILITY] : []),
           ...(this.divinationAvailable ? [DIVINATION_CAPABILITY] : [])],
@@ -1395,6 +1400,33 @@ export class WorldServer {
       return;
     }
 
+    if ((method === 'GET' && url.pathname === '/v1/me/archive/poll')
+        || (method === 'POST' && url.pathname === '/v1/me/archive/reply')) {
+      res.setHeader('cache-control', 'private, no-store');
+      // Never accept a seat token as the archive device's identity.
+      const child = await this.identify(req);
+      if (!child || (await this.coo.byCooId(child))?.status !== 'active') throw new HttpError(403, '请用已绑定的 Coo 身份连接');
+      if (method === 'GET') this.archiveRelay.poll(child, res);
+      else {
+        await this.archiveRelay.reply(child, req);
+        json(res, 200, { ok: true });
+      }
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/v1/parent/archive') {
+      res.setHeader('cache-control', 'private, no-store');
+      this.requireWebPost(req);
+      const body = await readJson(req);
+      const session = await this.parentSession(req);
+      const child = session.account.cooId;
+      if (body.accountId !== session.account.id) throw new HttpError(403, '家长身份已切换');
+      const result = await this.archiveRelay.request(child, body.query, res);
+      if (res.destroyed) return;
+      const current = await this.parentSession(req);
+      if (current.sessionId !== session.sessionId || current.account.cooId !== child) throw new HttpError(403, '家长身份已切换');
+      json(res, 200, result);
+      return;
+    }
     if (url.pathname.startsWith('/v1/parent/')) {
       if (await serveParentRoute(req, res, url, method, this.parentRouteContext())) return;
     }

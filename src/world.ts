@@ -23,6 +23,7 @@ import type { StoryLiveHint } from './room/story-protocol.ts';
 import { AmbientWakeBudget } from './wake-budget.ts';
 import { parseTableLink } from './room/table-discovery-protocol.ts';
 import { LocalHistory, type HistoryQuery } from './local-history.ts';
+import { serveArchive } from './archive-responder.ts';
 import {
   WAKE_TIERS, WAKE_TIER_LABELS, decideWake, isAddressed, isRoomId,
   type ActionRequest, type ActionResponse, type HallView, type InboxNews, type JoinRequest, type JoinResponse, type MeView,
@@ -444,6 +445,12 @@ export class ParlorWorld implements World {
     this.history = new LocalHistory(this.ctx.dataDir,
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
     this.historyAbort = new AbortController();
+    if (this.ctx.cfg.parentArchive === true && this.multiRoom && this.client?.archiveSupported) {
+      const url = new URL(this.baseUrl);
+      if (url.protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+        void serveArchive(this.client, this.history, this.historyAbort.signal);
+      }
+    }
     this.saveStartupRoom();
     if (this.seat) this.historySeats.add(historySeatKey(this.currentRoom, this.seat.id));
     if (this.currentRoom) this.historyRooms.add(this.currentRoom);

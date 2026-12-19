@@ -191,10 +191,13 @@ export class LocalHistory {
       ON CONFLICT(key) DO UPDATE SET seq=MAX(progress.seq,excluded.seq)`).run(key, seq);
   }
 
-  query(input: HistoryQuery = {}, hidePrivate = false) {
+  query(input: HistoryQuery = {}, hidePrivate = false, scope?: 'chat' | 'mail' | 'activity') {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('查询条件无效');
     const clauses: string[] = [];
     const values: SQLInputValue[] = [];
+    if (scope === 'chat') clauses.push("type IN ('parlor.say','parlor.table.say')");
+    if (scope === 'mail') clauses.push("type='parlor.whisper'");
+    if (scope === 'activity') clauses.push("type IN ('parlor.say','parlor.table.say','parlor.joined','parlor.left','parlor.table.start','parlor.table.end')");
     for (const [key, op] of [['from', '>='], ['until', '<']] as const) {
       if (input[key] === undefined) continue;
       if (!Number.isSafeInteger(input[key]) || input[key]! < 0) throw new Error('查询时间无效');
