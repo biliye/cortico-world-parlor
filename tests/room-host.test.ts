@@ -42,6 +42,19 @@ afterEach(async () => {
 });
 
 describe('RoomHost 聊天切片', () => {
+  it('错误的活桌指针不能把旁观者指向别人桌，换厅也不继承旧桌', async () => {
+    await lobby.join(A, { name: '房主' });
+    await lobby.join(B, { name: '旁观者' });
+    const { tableId } = await lobby.openTable(A, { game: 'dice' }, 'open');
+    await db.prepare("INSERT INTO active_table_players(coo_id,table_id,room_id,joined_at) VALUES (?,?,'lobby',1)").run(B, tableId);
+    expect(await lobby.tableSlice(B)).toMatchObject({ table: null, tablePrivate: null });
+    expect((await lobby.tableSlice(B, tableId)).table?.id).toBe(tableId);
+    await db.prepare('DELETE FROM active_table_players WHERE coo_id=?').run(B);
+    await lobby.switchTo(B, 'other');
+    await db.prepare("INSERT INTO active_table_players(coo_id,table_id,room_id,joined_at) VALUES (?,?,'lobby',1)").run(B, tableId);
+    expect(await other.tableSlice(B)).toMatchObject({ table: null, tablePrivate: null });
+  });
+
   it('牌桌事件提交后立即通知推送，外层事务回滚不通知、不泄漏桌聊', async () => {
     const commits: string[] = [];
     let now = Date.now();

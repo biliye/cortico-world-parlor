@@ -3069,12 +3069,8 @@ export class ParlorWorld implements World {
         return lines.join('\n');
       }
       if (!tables.length) {
-        const ended = (snapshot.tables ?? [])[0];
+        const ended = snapshot.table?.status === 'ended' ? snapshot.table : undefined;
         return ended ? `现在没有进行中的桌子。上一张：${ended.text}` : '现在没有桌子。';
-      }
-      if (tables.length === 1 && snapshot.table) {
-        lines.push(snapshot.table.text, '你不在桌上。');
-        return lines.join('\n');
       }
       lines.push(`这个客厅有 ${tables.length} 张桌（你不在桌上）：`);
       for (const table of tables) {
