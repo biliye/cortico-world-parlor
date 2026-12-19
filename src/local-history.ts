@@ -84,8 +84,11 @@ export class LocalHistory {
 
   append(message: HistoryMessage): void {
     if (!message.id || !Number.isSafeInteger(message.ts) || message.ts < 0) throw new Error('消息时间或编号无效');
-    this.open().prepare(`INSERT OR IGNORE INTO messages
-      (id,ts,room,type,direction,sender,recipient,text,private) VALUES (?,?,?,?,?,?,?,?,?)`)
+    // 回放可能早于历史席位清单。补收确认本人发出后只修正方向，不能反向覆盖或重写正文。
+    this.open().prepare(`INSERT INTO messages
+      (id,ts,room,type,direction,sender,recipient,text,private) VALUES (?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET direction='sent'
+      WHERE messages.direction='received' AND excluded.direction='sent'`)
       .run(message.id, message.ts, message.room, message.type, message.direction,
         message.sender, message.recipient, message.text, message.private ? 1 : 0);
   }

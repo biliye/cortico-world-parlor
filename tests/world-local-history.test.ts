@@ -1,5 +1,5 @@
 import { toolForOperation } from './helpers/tool-operations.ts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,7 @@ const messages = async (): Promise<HistoryMessage[]> => {
 };
 
 describe('World 本地消息档案端到端', () => {
-  it('Coo 用工具开讲，重连收尾时收到一次纸条，散场正文自动补进本机', async () => {
+  it.each([false, true])('重连收尾只收一次纸条，散场图文离线可读（首次下载失败后退厅重试=%s）', async retryAfterLeave => {
     let now = Date.now();
     dir = mkdtempSync(join(tmpdir(), 'parlor-story-world-'));
     server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), now: () => now, imageDir: join(dir, 'images'), inviteCode: 'inv' });
@@ -70,12 +70,18 @@ describe('World 本地消息档案端到端', () => {
     const invoke = world.webUi!().invoke!;
     await until(async () => !(await invoke('history', 'info', []) as { syncing: boolean }).syncing);
     await act({ action: 'speak', round: opening.id, text: '圆得像一只盘子。', requestId: 'closing' });
+    const download = vi.spyOn(ParlorClient.prototype, 'storyImage');
+    if (retryAfterLeave) download.mockRejectedValueOnce(new Error('模拟下载中断'));
     now++;
-    await act({ action: 'finish', round: opening.id });
-    await until(async () => (await invoke('history', 'stories', [{}]) as StoryPage).rounds.some(round => round.id === opening.id));
+    try {
+      await act({ action: 'finish', round: opening.id });
+      await until(async () => (await invoke('history', 'stories', [{}]) as StoryPage).rounds.some(round => round.id === opening.id));
+      await until(async () => !(await invoke('history', 'info', []) as { syncing: boolean }).syncing);
+      expect(download).toHaveBeenCalledTimes(1);
+    } finally { download.mockRestore(); }
     const local = await invoke('history', 'stories', [{ id: opening.id }]) as StoryArchive;
     expect(local.parts.map(part => part.text)).toEqual(['家长给我指水里的月亮。［图1 月亮］', '圆得像一只盘子。']);
-    await until(async () => (await invoke('history', 'info', []) as { pendingImages: number }).pendingImages === 0);
+    expect(await invoke('history', 'info', [])).toMatchObject({ pendingImages: retryAfterLeave ? 1 : 0 });
     expect(JSON.stringify(local)).not.toContain('月亮圆吗？');
     expect(host.events.filter(event => event.text.includes('【说书收尾】'))).toHaveLength(1);
 
@@ -92,6 +98,14 @@ describe('World 本地消息档案端到端', () => {
     const continued = await readStory(nextRound.id, handover.nextAfter);
     expect(continued.round?.parts).toEqual([{ seq: 1, text: '新场的开头。' }]);
     expect((await readStory(nextRound.id, continued.nextAfter)).nextAfter).toBe(1);
+    if (retryAfterLeave) {
+      const leave = toolForOperation(world, 'parlor_room_leave');
+      expect(await leave.handler({}, {} as ToolCallContext)).toContain('已离开客厅');
+      const retried = await invoke('history', 'stories', [{ id: opening.id, imageId }]);
+      expect(retried).toMatch(/^data:image\/webp;base64,/);
+      expect(await invoke('history', 'info', [])).toMatchObject({ pendingImages: 0 });
+      expect(secrets.PARLOR_SEAT_TOKEN).toBeFalsy();
+    }
     await world.stop(); await server.close(); server = undefined;
     world = PARLOR.create(ctx);
     const saved = await world.webUi!().invoke!('history', 'stories', [{ id: opening.id, imageId }]) as string;

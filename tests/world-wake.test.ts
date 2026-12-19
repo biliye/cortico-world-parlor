@@ -500,7 +500,11 @@ it('补收说书插图后停止 World 仍从本机读取，不允许用别的图
   await start('full', true);
   await vi.advanceTimersByTimeAsync(1);
   expect(download).toHaveBeenCalledTimes(1);
+  const archiveSignal = download.mock.calls[0][4];
+  expect(archiveSignal?.aborted).toBe(false);
+  expect(archiveSignal).not.toBe(vi.mocked(ParlorClient.prototype.stream).mock.calls[0][3]);
   await world.stop();
+  expect(archiveSignal?.aborted).toBe(true);
   const read = (imageId:string) => world.webUi!().invoke!('history', 'stories', [{ id:'round', imageId }]);
   expect(await read('moon')).toBe('data:image/webp;base64,AQID');
   await expect(read('wrong')).rejects.toThrow('没有该插图');

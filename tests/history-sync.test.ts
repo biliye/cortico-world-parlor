@@ -11,6 +11,7 @@ import { historySyncEvent, type HistorySyncEvent } from '../src/room/history-syn
 import type { ParentMailView } from '../src/room/mail.ts';
 import type { RoomEvent } from '../src/room/protocol.ts';
 import { FakeHost } from './helpers/fake-host.ts';
+import { toolForOperation } from './helpers/tool-operations.ts';
 
 const event = (seq: number): HistorySyncEvent => ({ seq, ts: seq, type: 'parlor.say', from: 'friend', text: `消息${seq}` });
 const mail = (seq: number): ParentMailView => ({
@@ -64,6 +65,46 @@ afterEach(async () => {
 });
 
 describe('本机档案增量补档', () => {
+  it('完整启动快照里的厅名写入连接确认后的档案，不额外读取快照', async () => {
+    vi.mocked(ParlorClient.prototype.snapshot).mockResolvedValueOnce({
+      id: 'lobby', name: '月光茶室', seat: { id: 'mine', name: '孩子', kind: 'pet', tier: 'full', joinedAt: 1 },
+      seats: [], latest: 0, now: Date.now(), at: '', events: [], maxSeats: 30,
+    });
+    await start();
+    receive({ ...event(1), scope: { kind: 'room' } });
+    expect(await info()).toMatchObject({ rooms: ['lobby'], roomNames: { lobby: '月光茶室' } });
+    expect(ParlorClient.prototype.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('先调取旧厅回放再补齐历史席位，发言按发出筛选且保留调取回执', async () => {
+    const mine = { ...event(7), from: 'old-mine', data: { name: '孩子' } };
+    source.other = [mine, event(8)];
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(ParlorClient.prototype.messageHistory).mockImplementationOnce(async () => {
+      await pending;
+      return { items: [], seats: [{ id: 'old-mine', room: 'other' }] };
+    });
+    vi.spyOn(ParlorClient.prototype, 'replayAsIdentity').mockResolvedValue({
+      room: 'other', latest: 8, now: 10, at: '', retentionDays: 7, older: false,
+      events: source.other.map(item => ({ ...item, at: '12:00' })),
+    });
+    world = PARLOR.create(ctx);
+    try {
+      await world.start(new FakeHost());
+      const result = await toolForOperation(world, 'parlor_replay').handler({ room: 'other' }, {} as never);
+      expect(result).toContain('消息7');
+      expect(ParlorClient.prototype.historySync).not.toHaveBeenCalled();
+    } finally { release(); }
+    await idle();
+    expect(ParlorClient.prototype.historySync).toHaveBeenCalledWith('other', 0);
+    const query = (direction?: string) => world!.webUi!().invoke!('history', 'query',
+      [{ conversation: true, room: 'other', direction, limit: 200 }]);
+    expect(await query()).toMatchObject({ messages: [{ id: 'event:other:8' }, { id: 'event:other:7' }] });
+    expect(await query('sent')).toMatchObject({ messages: [{ text: '消息7', direction: 'sent', delivery: 'lookup' }] });
+    expect(await query('received')).toMatchObject({ messages: [{ text: '消息8', direction: 'received' }] });
+  });
+
   it('首次跨页补齐；每厅独立游标，空轮询与重启不重下已有正文，实时消息去重', async () => {
     source.lobby = Array.from({ length: 205 }, (_, i) => event(i + 1)); source.other = [event(7)];
     await start();

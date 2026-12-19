@@ -187,6 +187,9 @@ export class ParlorWorld implements World {
   /** 同厅事件与 inbox 共用：tableId -> 已提示过的 recruitVersion。 */
   private readonly hintedRecruits = new Map<string, number>();
   private history?: LocalHistory;
+  // 档案属于当前身份，退厅或换厅只结束房间事件流。
+  private historyAbort?: AbortController;
+  private startupRoom?: { id: string; name: string };
   private historyTimer?: NodeJS.Timeout;
   private mailHistoryTimer?: NodeJS.Timeout;
   private mailHistoryTask?: Promise<void>;
@@ -420,6 +423,9 @@ export class ParlorWorld implements World {
     this.stopped = false;
     this.ownerKeyDead = false;
     this.host = host;
+    this.historyAbort?.abort();
+    this.historyAbort = undefined;
+    this.startupRoom = undefined;
     this.history?.close(); this.history = undefined;
     this.historySeats.clear(); this.historyRooms.clear(); this.historyError = '';
     this.historySyncUnsupported = false;
@@ -432,6 +438,8 @@ export class ParlorWorld implements World {
     // connect 可能修复/重建身份；写入必须使用连接后实际的孩子身份。
     this.history = new LocalHistory(this.ctx.dataDir,
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
+    this.historyAbort = new AbortController();
+    this.saveStartupRoom();
     if (this.seat) this.historySeats.add(this.seat.id);
     if (this.currentRoom) this.historyRooms.add(this.currentRoom);
     this.scheduleHistorySync();
@@ -462,6 +470,7 @@ export class ParlorWorld implements World {
     this.cursorTimer = undefined;
     this.writeCursor();
     this.stopped = true;
+    this.historyAbort?.abort();
     this.activityByRole.clear();
     this.storyHintPending = undefined;
     if (this.historyTimer) clearTimeout(this.historyTimer);
@@ -732,9 +741,17 @@ export class ParlorWorld implements World {
     }, { signal });
   }
 
+  private saveStartupRoom(): void {
+    const room = this.startupRoom;
+    this.startupRoom = undefined;
+    if (room) this.historyWrite(() => this.history?.nameRoom(room.id, room.name));
+  }
+
   private applyStartupState(state: RoomSnapshot | SelfTableState, epoch: number): void {
     if (epoch !== this.roomCursorEpoch || state.seat.id !== this.seat?.id) return;
     if ('latest' in state) {
+      // 首次连接期间身份可能重建，等 start 打开最终档案后再写入厅名。
+      if (!this.history && state.name) this.startupRoom = { id: state.id, name: state.name };
       this.lastSeq = this.resumeFrom(state.latest);
       this.applySnapshot(state, epoch);
     } else {
@@ -1361,8 +1378,8 @@ export class ParlorWorld implements World {
   }
 
   private async fetchStoryImage(history: LocalHistory, round: string, image: string) {
-    if (!this.client || this.stopped) throw new Error('插图尚未保存，连接客厅后可重试');
-    const data = await this.client.storyImage(this.token, round, image, true, this.abort?.signal);
+    if (!this.client || !this.historyAbort || this.stopped) throw new Error('插图尚未保存，连接客厅后可重试');
+    const data = await this.client.storyImage(this.token, round, image, true, this.historyAbort.signal);
     if (this.stopped || history !== this.history) throw new Error('档案已切换');
     history.saveImage(round, image, data);
     return data;
