@@ -1,17 +1,124 @@
-.parlor-history-panel { max-width:1100px; color:inherit; font-family:inherit; }
-.parlor-history-panel p { line-height:1.7; overflow-wrap:anywhere; }
-.parlor-history-panel form { display:flex; flex-wrap:wrap; gap:12px; padding:16px; border:1px solid currentColor; border-radius:12px; }
-.parlor-history-panel label { display:grid; gap:6px; font-size:14px; }
-.parlor-history-panel input,.parlor-history-panel select,.parlor-history-panel button { font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:7px; padding:9px; }
+/* 所有控制台规则均限于扩展根内，断点以面板实际可用宽度为准。 */
+.parlor-history-panel, .parlor-reader {
+  --ph-line:color-mix(in srgb,currentColor 13%,transparent);
+  --ph-soft:color-mix(in srgb,currentColor 6%,transparent);
+  --ph-dim:color-mix(in srgb,currentColor 70%,transparent);
+  --ph-tint:color-mix(in srgb,#40ad90 19%,transparent);
+  --ph-accent:color-mix(in srgb,#249375 48%,currentColor);
+  --ph-warm:color-mix(in srgb,#de8933 50%,currentColor);
+}
+.parlor-history-panel { container-type:inline-size; font:inherit; line-height:1.6; min-width:0; padding-block:16px; }
+.parlor-history-panel *, .parlor-reader * { box-sizing:border-box; min-width:0; }
+.parlor-history-panel [hidden] { display:none!important; }
+.parlor-history-panel :is(input,button,select), .parlor-reader aside :is(input,button) {
+  border:1px solid var(--ph-line); border-radius:8px; color:inherit; background:var(--ph-soft);
+  font:inherit; font-size:13px; line-height:1.5; min-height:36px; padding:7px 11px; max-width:100%;
+}
+.parlor-history-panel :is(button,select,summary), .parlor-reader button { cursor:pointer; }
 .parlor-history-panel select option { color:CanvasText; background:Canvas; }
-.parlor-history-panel button { cursor:pointer; }
-.parlor-history-panel button:disabled { opacity:.5; cursor:wait; }
-.parlor-history-panel [role=status] { min-height:24px; }
-.parlor-history-panel .parlor-history-error { color:var(--color-error,#c62828); }
-.parlor-history-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
-.parlor-history-panel article { border-bottom:1px solid currentColor; padding:16px 0; }
-.parlor-history-panel article header { display:flex; gap:10px; flex-wrap:wrap; font-size:13px; opacity:.8; }
-.parlor-history-panel article p { white-space:pre-wrap; margin:8px 0; }
-@media(max-width:540px) { .parlor-history-panel form { padding:12px; } .parlor-history-panel label { flex:1; min-width:120px; } .parlor-history-actions { flex-basis:100%; } }
-.parlor-history-panel summary { cursor:pointer; overflow-wrap:anywhere; }
-.parlor-history-panel [aria-label="说书记录"] { margin-block:12px; }
+.parlor-history-panel button:disabled { opacity:.6; cursor:wait; }
+.parlor-history-panel :is(button:hover,button[aria-pressed=true]), .parlor-reader aside :is(button:hover,button[aria-pressed=true]) { background:var(--ph-tint); color:var(--ph-accent); }
+.parlor-history-panel :is(.ph-heading,.ph-tabs,.ph-meta,form,.ph-range,.ph-actions,.ph-summary,.ph-extra,header) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.parlor-history-panel :is(.ph-heading,form,.ph-summary) { justify-content:space-between; }
+.parlor-history-panel .ph-tabs { background:var(--ph-soft); border-radius:10px; gap:4px; padding:4px; }
+.parlor-history-panel .ph-tabs button { background:none; border:0; padding-inline:15px; font-size:14px; }
+.parlor-history-panel .ph-tabs button[aria-pressed=true] { font-weight:600; background:var(--ph-tint); color:var(--ph-accent); }
+.parlor-history-panel .ph-meta { margin-left:auto; font-size:13px; }
+.parlor-history-panel .ph-about { color:var(--ph-dim); font-size:13px; }
+.parlor-history-panel .ph-meta:has(details[open]) { flex-basis:100%; }
+.parlor-history-panel form { margin:0; padding:15px 0; border-bottom:1px solid var(--ph-line); }
+.parlor-history-panel .ph-range select:first-child { width:clamp(130px,21cqw,230px); }
+.parlor-history-panel .ph-actions input[type=search] { width:clamp(115px,19cqw,245px); background:transparent; }
+.parlor-history-panel .ph-actions>button:last-child { border-color:transparent; background:#277765; color:white; }
+.parlor-history-panel .ph-actions>details>summary { padding:7px 11px; background:var(--ph-soft); border-radius:8px; font-size:13px; }
+.parlor-history-panel .ph-actions:has(details[open]) { flex:1 0 100%; }
+.parlor-history-panel .ph-actions>details[open] { order:1; width:100%; }
+.parlor-history-panel .ph-extra { align-items:end; padding:12px; background:var(--ph-soft); border-radius:8px; }
+.parlor-history-panel .ph-extra label { display:grid; gap:5px; font-size:12px; max-width:100%; }
+.parlor-history-panel .ph-extra .ph-rooms { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px; max-height:160px; overflow:auto; }
+.parlor-history-panel .ph-summary { margin-top:12px; font-size:12px; color:var(--ph-dim); }
+.parlor-history-panel .ph-summary strong { padding-left:9px; border-left:3px solid var(--ph-accent); font-weight:500; }
+.parlor-history-panel p { margin:6px 0; overflow-wrap:anywhere; line-height:1.75; }
+.parlor-history-panel .parlor-history-error { color:var(--color-error,#cc6146); }
+.parlor-history-panel [aria-label="消息记录"] article {
+  position:relative; padding:14px 50px 14px 122px; overflow-wrap:anywhere;
+}
+.parlor-history-panel article[data-date]:not(:first-child)::before {
+  content:attr(data-date); display:block; margin:5px 0 20px -120px; color:var(--ph-dim); font-size:13px;
+}
+.parlor-history-panel article header { position:relative; font-size:12px; }
+.parlor-history-panel article header>span, .parlor-history-panel time { color:var(--ph-dim); }
+.parlor-history-panel article header b { font-size:15px; }
+.parlor-history-panel article time { position:absolute; left:-122px; font-variant-numeric:tabular-nums; font-size:13px; }
+.parlor-history-panel article time::after { content:""; display:inline-block; width:7px; height:7px; border:1px solid var(--ph-accent); border-radius:50%; margin-left:17px; }
+.parlor-history-panel article.ph-sent time::after { background:var(--ph-accent); }
+.parlor-history-panel article .ph-avatar {
+  display:grid; place-items:center; position:absolute; top:1px; left:-49px; width:37px; height:37px;
+  border-radius:50%; background-size:cover;
+}
+.parlor-history-panel article.ph-event .ph-avatar { display:none; }
+.parlor-history-panel article.ph-sent header small:not(.ph-private) { color:var(--ph-warm); background:#d98a4426; }
+.parlor-history-panel article header small { border-radius:5px; padding:1px 6px; font-size:12px; background:var(--ph-tint); color:var(--ph-accent); }
+.parlor-history-panel article small.ph-private { background:#d98a4426; color:var(--ph-warm); }
+.parlor-history-panel article>p { white-space:pre-wrap; margin:4px 0 0; font-size:15px; }
+.parlor-history-panel article.ph-event>p { color:var(--ph-dim); font-size:13px; }
+.parlor-history-panel article details { font-size:12px; color:var(--ph-dim); }
+.parlor-history-panel article summary { position:absolute; right:0; top:16px; }
+.parlor-history-panel .ph-list article { border-bottom:1px solid var(--ph-line); padding:9px 50px 9px 78px; }
+.parlor-history-panel .ph-list article time { left:-78px; }
+.parlor-history-panel .ph-list .ph-avatar { display:none; }
+.parlor-history-panel .ph-list article>p { font-size:14px; margin:0; }
+.parlor-history-panel .ph-list article[data-date]::before { margin-left:-78px; }
+.parlor-history-panel .ph-content>button { display:block; margin:18px auto; }
+.parlor-history-panel [aria-label="说书记录"] { margin:18px 0; }
+.parlor-history-panel [aria-label="说书记录"]>div>details>summary { display:none; }
+.parlor-history-panel [aria-label="说书记录"] details details { border-block-start:1px solid var(--ph-line); padding-block:14px; overflow-wrap:anywhere; }
+.parlor-history-panel [aria-label="说书记录"] article { max-width:680px; margin:16px auto; }
+.parlor-history-panel figure { margin:16px 0; text-align:center; }
+.parlor-history-panel figcaption { color:var(--ph-dim); font-size:13px; }
+.parlor-history-panel figure img { border-radius:12px; height:auto; }
+.parlor-reader { margin:0; background:#fffefa; color:#223836; --ph-accent:#216b5e; --rail:#edf3ed; font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif; }
+.parlor-reader.night { color-scheme:dark; background:#192625; color:#e4eee9; --ph-accent:#8ad7bb; --rail:#15211f; }
+.parlor-reader.night .parlor-history-panel { --ph-accent:#8ad7bb; }
+.parlor-reader .parlor-history-panel { --ph-accent:#216b5e; }
+.parlor-reader #archive { display:grid; grid-template-columns:240px minmax(0,1fr); }
+.parlor-reader aside { display:flex; flex-direction:column; position:sticky; top:0; height:100dvh; background:var(--rail); border-right:1px solid var(--ph-line); padding:24px 16px; overflow:auto; }
+.parlor-reader .brand { display:flex; align-items:center; gap:12px; margin:0 9px 25px; }
+.parlor-reader .brand svg { width:43px; color:var(--ph-accent); }
+.parlor-reader .brand strong { font:700 20px/1.6 "STZhongsong","SimSun",serif; letter-spacing:.08em; }
+.parlor-reader .brand small { display:block; color:var(--ph-dim); letter-spacing:.1em; }
+.parlor-reader aside input { width:100%; }
+.parlor-reader .ph-rooms { display:grid; gap:4px; margin-top:14px; }
+.parlor-reader .ph-rooms button { text-align:left; display:flex; align-items:center; justify-content:space-between; gap:6px; background:none; border:none; font-size:14px; overflow-wrap:anywhere; }
+.parlor-history-panel .ph-rooms small,.parlor-reader .ph-rooms small { margin-left:6px; opacity:.7; font-size:11px; }
+.parlor-reader .scenery { margin:auto -16px 12px; padding-top:24px; }
+.parlor-reader.night .scenery { filter:brightness(.63); }
+.parlor-reader #theme { background:none; border:0; color:var(--ph-dim); }
+.parlor-reader main { width:100%; max-width:1160px; margin-inline:auto; padding:15px clamp(20px,4vw,70px); }
+.parlor-reader h1 { font:700 30px/1.5 "STZhongsong","SimSun",serif; margin:0 0 14px; overflow-wrap:anywhere; }
+@media(min-width:861px) { .parlor-reader [name=room] { display:none; } }
+@media(max-width:860px) {
+  .parlor-reader #archive { display:block; }
+  .parlor-reader aside { position:static; height:auto; flex-direction:row; align-items:center; justify-content:space-between; padding:9px 14px; }
+  .parlor-reader .brand { margin:0; }
+  .parlor-reader .brand svg { width:34px; }
+  .parlor-reader .scenery,.parlor-reader .ph-rooms { display:none; }
+  .parlor-reader [data-rooms] { width:35%; }
+  .parlor-reader main { padding:0 14px; }
+}
+@container(max-width:690px) {
+  .parlor-history-panel .ph-tabs button { padding-inline:8px; font-size:13px; }
+  .parlor-history-panel .ph-actions { width:100%; gap:6px; }
+  .parlor-history-panel .ph-actions input[type=search] { flex:1; min-width:64px; }
+  .parlor-history-panel form :is(input,button,summary) { padding-inline:7px; }
+  .parlor-history-panel [aria-label="消息记录"] article { padding:12px 0 12px 44px; }
+  .parlor-history-panel article .ph-avatar { left:-44px; width:34px; height:34px; }
+  .parlor-history-panel article header { padding-right:43px; gap:5px; }
+  .parlor-history-panel article time { left:auto!important; right:0; top:0; font-size:12px; }
+  .parlor-history-panel article time::after { display:none; }
+  .parlor-history-panel article summary { position:static; }
+  .parlor-history-panel article[data-date]:not(:first-child)::before { margin-left:-44px; }
+  .parlor-history-panel article>p { font-size:14px; }
+}

@@ -2243,9 +2243,32 @@ function y(e, { list: t, detail: n, time: r, image: i, active: a = () => !0 }) {
 		s.open && !m && h();
 	}), d.addEventListener("click", () => void h()), u.addEventListener("click", () => void h(!0));
 }
+// src/webui/portraits.ts
+function b(e, t, n, r = "") {
+	let i = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="24" fill="${e}"/>
+    <g fill="${t}">${n}<ellipse cx="24" cy="28" rx="17" ry="13"/></g>
+    ${r}
+    <g fill="#3c342e"><ellipse cx="17" cy="27" rx="1.65" ry="2"/><ellipse cx="31" cy="27" rx="1.65" ry="2"/><path d="M22 30h4q0 4-4 0"/></g>
+    <path d="M21 33q1.5 2 3-.5q1.5 2.5 3 .5" fill="none" stroke="#664837" stroke-width="1.1"/>
+    <path d="M12 31h3m18 0h3" stroke="#ed977c" stroke-width="2.5" opacity=".7" stroke-linecap="round"/>
+  </svg>`;
+	return `url("data:image/svg+xml,${encodeURIComponent(i)}")`;
+}
+var x = b("#d2e8dc", "#fcf8e8", "<path d=\"M14 25Q5 2 15 5Q21 8 21 19M27 19Q28 3 35 5Q42 8 34 26\"/><path d=\"M14 10l3 10m16-10-3 10\" stroke=\"#efb7a5\" stroke-width=\"3\" stroke-linecap=\"round\"/>"), S = [
+	b("#e7e2f6", "#777396", "<path d=\"M9 25L11 8L21 16H27L37 8L39 25\"/>", "<path fill=\"#fff5e8\" d=\"M24 21Q20 30 12 36Q24 46 36 36Q27 30 24 21\"/>"),
+	b("#fae4ce", "#e9914c", "<path d=\"M9 30Q4 3 9 7L22 17H26L39 7Q45 6 39 30\"/><path d=\"M12 20L10 12L18 18M36 20L38 12L30 18\" fill=\"#ffc68c\"/>", "<path fill=\"#fff7dd\" d=\"M7 26Q19 25 24 33Q29 25 41 26Q40 41 24 41T7 26\"/>"),
+	b("#dce7f5", "#fffdf8", "<circle cx=\"14\" cy=\"19\" r=\"8\"/><circle cx=\"24\" cy=\"15\" r=\"9\"/><circle cx=\"34\" cy=\"19\" r=\"8\"/>")
+];
+function C(e, t) {
+	if (t) return x;
+	let n = 0;
+	for (let t of e) n = n * 5 + t.charCodeAt(0) >>> 0;
+	return S[n % S.length];
+}
 // src/webui/client.ts
-var b = 288e5, x = (e) => new Date(e + b).toISOString().slice(0, 19).replace("T", " ");
-async function S(e) {
+var w = 288e5, T = (e) => new Date(e + w).toISOString().slice(0, 19).replace("T", " ");
+async function E(e) {
 	let t = e.root.ownerDocument;
 	function n(e, n = "") {
 		let r = t.createElement(e);
@@ -2253,57 +2276,118 @@ async function S(e) {
 	}
 	let r = n("section");
 	r.className = "parlor-history-panel";
-	let i = n("form"), a = n("input");
-	a.type = "datetime-local", a.required = !0, a.name = "from";
-	let o = n("input");
-	o.type = "datetime-local", o.required = !0, o.name = "until";
-	let s = n("select");
-	s.name = "room";
-	let c = n("option", "全部客厅");
-	c.value = "", s.append(c);
-	let l = n("select");
-	l.name = "direction";
+	let i = e.root.querySelector?.("[data-rooms]"), a = !!i, o = e.root.querySelector?.("[data-reader]") ?? e.root, s = [];
+	function c(t, r) {
+		let i = n("button", t);
+		return i.type = "button", i.addEventListener("click", r, { signal: e.signal }), s.push(i), i;
+	}
+	function l(e) {
+		let t = n("div");
+		return t.className = "ph-" + e, t;
+	}
+	let u = "conversation", d = l("tabs"), f = l("content"), p = n("form"), m = n("details"), h = l("extra");
+	m.append(n("summary", "筛选"), h);
+	let g = n("input");
+	g.type = "search", g.placeholder = "搜人名或消息", g.maxLength = 200, g.name = "search", g.setAttribute("aria-label", g.placeholder);
+	let _ = n("input");
+	_.type = "search", _.placeholder = "搜索厅名或厅号", _.setAttribute("aria-label", _.placeholder);
+	let v = n("input");
+	v.type = "datetime-local", v.required = !0, v.name = "from";
+	let b = n("input");
+	b.type = "datetime-local", b.required = !0, b.name = "until";
+	let x = n("select");
+	x.name = "room", x.setAttribute("aria-label", "选择客厅");
+	let S = n("option", "全部客厅");
+	S.value = "", x.append(S);
+	let w = n("select");
+	w.name = "direction";
 	for (let [e, t] of [
 		["", "全部"],
 		["received", "孩子收到"],
 		["sent", "孩子发出"]
 	]) {
 		let r = n("option", t);
-		r.value = e, l.append(r);
+		r.value = e, w.append(r);
 	}
-	let u = n("select");
-	u.name = "presence";
+	let E = n("select");
+	E.name = "presence";
 	for (let [e, t] of [["", "显示全部"], ["hide", "隐藏 Coo／家长进出"]]) {
 		let r = n("option", t);
-		r.value = e, u.append(r);
+		r.value = e, E.append(r);
 	}
 	for (let [e, t] of [
-		["开始（北京时间）", a],
-		["结束（不含此时刻）", o],
-		["客厅", s],
-		["收发", l],
-		["进出提示", u]
+		["开始（北京时间）", v],
+		["结束（不含此时刻）", b],
+		["收发", w],
+		["进出提示", E]
 	]) {
 		let r = n("label", e);
-		r.append(t), i.append(r);
+		r.append(t), h.append(r);
 	}
-	let d = n("button", "查询");
-	d.type = "submit";
-	let f = n("button", "导出当前范围");
-	f.type = "button";
-	let p = n("div");
-	p.className = "parlor-history-actions", p.append(d, f), i.append(p);
-	let m = n("p");
-	m.className = "parlor-history-info";
-	let h = n("p");
-	h.setAttribute("role", "status"), h.setAttribute("aria-live", "polite");
-	let g = n("section");
-	g.setAttribute("aria-label", "消息记录");
-	let _ = n("button", "更早的消息");
-	_.type = "button", _.hidden = !0;
-	let v = n("section");
-	v.setAttribute("aria-label", "说书记录"), r.append(n("h2", "本地消息档案"), n("p", "消息保存在孩子运行 Coo 的电脑上，不随客厅服务器的 7 天回放清理。网页关闭后扩展仍会记录；已经丢失的旧消息无法补回。"), n("p", "“收到”表示孩子有权接收，不代表模型逐条读过。局中或未连接时，私密牌桌通知暂不展示；连接后确认已结束可回看。"), v, i, m, h, g, _), e.root.append(r), y(v, {
-		time: x,
+	let D = n("button", "查询");
+	D.type = "submit";
+	let O = n("button", "导出当前范围");
+	O.type = "button";
+	let k = n("select");
+	k.setAttribute("aria-label", "时间范围");
+	for (let [e, t] of [
+		["today", "今天"],
+		["previous", "昨天"],
+		["week", "近 7 天"],
+		["custom", "自定义"]
+	]) {
+		let r = n("option", t);
+		r.value = e, k.append(r);
+	}
+	let A = l("range");
+	A.append(x, k);
+	let ee = l("actions");
+	ee.append(g, D, m, O), a || h.append(_);
+	let j = n("button", "应用筛选");
+	j.type = "submit", h.append(j), p.append(A, ee);
+	let M = n("p");
+	M.className = "parlor-history-info";
+	let N = n("p");
+	N.setAttribute("role", "status"), N.setAttribute("aria-live", "polite");
+	let P = n("section");
+	P.setAttribute("aria-label", "消息记录");
+	let F = n("button", "更早的消息");
+	F.type = "button", F.hidden = !0;
+	let I = n("section");
+	I.setAttribute("aria-label", "说书记录");
+	let te = n("h1", "全部客厅"), ne = l("heading"), L = n("details");
+	L.className = "ph-about", L.append(n("summary", "档案说明"), M, n("p", "收发对话包括孩子发出、宿主确认写入主会话和查看工具调取的消息。送达不代表逐条读懂。旧档案缺少回执，请在全部档案查看。"), n("p", "本机保存消息和已下载的说书插图，不随服务器 7 天回放清理。局中或离线时私密牌桌通知暂不展示。"));
+	let R = c("列表", () => {
+		let e = R.textContent === "列表";
+		P.className = e ? "ph-list" : "", R.textContent = e ? "时间线" : "列表";
+	}), z = l("meta");
+	a && z.append(R), z.append(L);
+	let re = [
+		"conversation",
+		"all",
+		"stories"
+	].map((e, t) => {
+		let n = c([
+			"收发对话",
+			"全部档案",
+			"说书记录"
+		][t], () => {
+			u = e, B(), e !== "stories" && $();
+		});
+		return d.append(n), n;
+	});
+	function B() {
+		re.forEach((e, t) => e.setAttribute("aria-pressed", String(t === [
+			"conversation",
+			"all",
+			"stories"
+		].indexOf(u)))), f.hidden = u === "stories", I.hidden = !f.hidden, R.hidden = f.hidden, te.textContent = f.hidden ? "说书记录" : q(x.value), f.hidden && se && (se.open = !0);
+	}
+	let ie = n("p"), ae = n("div");
+	I.append(ie, ae), a && r.append(te), ne.append(d, z);
+	let oe = l("summary"), V = n("strong");
+	oe.append(V, N), f.append(p, oe, P, F), r.append(ne, f, I), o.append(r), y(ae, {
+		time: T,
 		list: (t) => e.invoke("stories", [t ? { before: t } : {}]),
 		detail: (t) => e.invoke("stories", [{ id: t }]),
 		image: (t, n) => e.invoke("stories", [{
@@ -2312,116 +2396,151 @@ async function S(e) {
 		}]),
 		active: () => !e.signal.aborted
 	});
-	let b = [
-		a,
-		o,
-		s,
-		l,
-		u,
-		d,
-		f,
-		_
-	], S = /* @__PURE__ */ new Set();
+	let se = ae.querySelector?.("details");
+	s.push(v, b, x, w, E, D, O, F, g, k, j, _);
+	let H = /* @__PURE__ */ new Set();
 	e.own({ dispose() {
-		for (let e of S) URL.revokeObjectURL(e);
-		S.clear();
+		for (let e of H) URL.revokeObjectURL(e);
+		H.clear();
 	} });
-	let C = null, w = null, T = !1, E = 0, D = /* @__PURE__ */ new Set(), O = () => !e.signal.aborted;
-	function k(e) {
-		T = e;
-		for (let t of b) t.disabled = e;
+	let U = null, W = null, G = !1, K = 0, ce = [], le = /* @__PURE__ */ new Map(), q = (e) => e ? e === "hall" ? "大厅" : le.get(e) || e : "全部客厅", J = l("rooms");
+	i?.append(_, J);
+	function ue() {
+		let e = x.value, t = _.value.trim().toLowerCase();
+		x.replaceChildren(), x.append(S), J.replaceChildren();
+		for (let r of ["", ...ce]) {
+			let a = q(r), o = !r || (a + " " + r).toLowerCase().includes(t);
+			if (r && (o || r === e)) {
+				let e = n("option", a === r ? r : a + " · " + r);
+				e.value = r, x.append(e);
+			}
+			if (!o || !i && !t) continue;
+			let s = n("button", a);
+			s.type = "button", s.title = r, r && a !== r && s.append(n("small", r)), s.setAttribute("aria-pressed", String(e === r)), s.onclick = () => {
+				!G && Y() && (x.value = r, m.open = !1, u === "stories" && (u = "conversation"), B(), $());
+			}, J.append(s);
+		}
+		x.value = e;
 	}
-	function A(e, t = !1) {
-		h.textContent = e, h.className = t ? "parlor-history-error" : "";
+	i || h.append(J), _.addEventListener("input", ue, { signal: e.signal });
+	let Y = () => !e.signal.aborted;
+	function X(e) {
+		G = e;
+		for (let t of s) t.disabled = e;
 	}
-	function j() {
-		let e = Date.parse(a.value + "+08:00"), t = Date.parse(o.value + "+08:00");
+	function Z(e, t = !1) {
+		N.textContent = e, N.className = t ? "parlor-history-error" : "";
+	}
+	function de() {
+		let e = Date.parse(v.value + "+08:00"), t = Date.parse(b.value + "+08:00");
 		if (!Number.isFinite(e) || !Number.isFinite(t) || t <= e) throw Error("请选择有效的起止时间，结束时间须晚于开始时间。");
 		return {
 			from: e,
 			until: t,
-			...s.value ? { room: s.value } : {},
-			...l.value ? { direction: l.value } : {},
-			...u.value === "hide" ? { hidePresence: !0 } : {}
+			...u === "conversation" ? { conversation: !0 } : {},
+			...g.value?.trim() ? { search: g.value.trim() } : {},
+			...x.value ? { room: x.value } : {},
+			...w.value ? { direction: w.value } : {},
+			...E.value === "hide" ? { hidePresence: !0 } : {}
 		};
 	}
-	function M(e) {
+	let Q = "";
+	function fe(e) {
 		for (let t of e) {
-			let e = n("article"), r = n("header"), i = n("span", `${t.direction === "sent" ? "发出" : "收到"} · ${t.sender} → ${t.recipient}`);
-			r.append(n("time", x(t.ts)), i, n("span", `${t.room} · ${t.type}`)), e.append(r, n("p", t.text)), g.append(e);
+			let e = n("article"), r = n("header"), i = t.direction === "sent", a = i ? "发出" : t.delivery === "direct" ? "已送达" : t.delivery === "digest" ? "随摘要送达" : t.delivery === "lookup" ? "工具调取" : "无回执";
+			e.className = ["parlor.joined", "parlor.left"].includes(t.type) ? "ph-event" : i ? "ph-sent" : "";
+			let o = n("span");
+			o.setAttribute("aria-hidden", "true"), o.setAttribute("style", "background-image:" + C(t.sender, i)), o.className = "ph-avatar";
+			let s = T(t.ts), c = n("time", s.slice(11, 16));
+			c.title = s;
+			let l = n("span", q(t.room));
+			l.title = t.room;
+			let u = n("small", a);
+			if (r.append(c, o, n("b", t.sender), l, u), t.type === "parlor.whisper") {
+				let e = n("small", i ? "私聊 → " + t.recipient : "私聊");
+				e.className = "ph-private", r.append(e);
+			}
+			let d = n("details");
+			d.append(n("summary", "详情"), n("p", `${s} · ${t.sender} → ${t.recipient} · ${t.room} · ${t.type}`)), e.append(r, n("p", t.text), d), Q || (V.textContent = s.slice(0, 10) + " · 北京时间"), Q !== s.slice(0, 10) && (Q = s.slice(0, 10), e.setAttribute("data-date", Q)), P.append(e);
 		}
 	}
-	async function N() {
+	async function pe() {
 		try {
 			let t = await e.invoke("info");
-			if (!O()) return;
-			m.textContent = `${t.name || "孩子"} · 档案总计 ${t.count} 条${t.first === null ? "" : ` · ${x(t.first)} 至 ${x(t.last)}`}${t.syncing ? " · 正在补收历史" : ""}${t.privateHidden ? " · 私密牌桌记录已隐藏" : ""}`;
-			for (let e of t.rooms) {
-				if (D.has(e)) continue;
-				let t = n("option", e);
-				t.value = e, s.append(t), D.add(e);
-			}
-			t.error && A(t.error, !0);
+			if (!Y()) return;
+			M.textContent = `${t.name || "孩子"} · 档案总计 ${t.count} 条${t.first === null ? "" : ` · ${T(t.first)} 至 ${T(t.last)}`}${t.syncing ? " · 正在补收历史" : ""}${t.privateHidden ? " · 私密牌桌记录已隐藏" : ""}`, ce = t.rooms, le = new Map(Object.entries(t.roomNames ?? {})), ue(), te.textContent = q(x.value), ie.textContent = t.pendingImages ? `还有 ${t.pendingImages} 张插图未保存，联网后自动重试。已过期的图片可能无法补回。` : "已保存的插图可离线查看，点击插图按钮加载。", t.error && Z(t.error, !0);
 		} catch (e) {
-			O() && (m.textContent = `档案总览暂不可用（${e.message || e}）`);
+			Y() && (M.textContent = `档案总览暂不可用（${e.message || e}）`);
 		}
 	}
-	async function P(t = !1) {
-		if (!T && O()) {
-			k(!0);
+	async function $(t = !1) {
+		if (!G && Y()) {
+			X(!0);
 			try {
-				let n = t && C ? C : j(), r = await e.invoke("query", [{
+				let n = t && U ? U : de(), r = await e.invoke("query", [{
 					...n,
-					...t && w ? { before: w } : {}
+					...t && W ? { before: W } : {}
 				}]);
-				if (!O()) return;
-				t || (g.replaceChildren(), E = 0, C = n), M(r.messages), E += r.messages.length, w = r.next, _.hidden = !w, A(E ? `本次筛选已显示 ${E} 条，按消息时间从新到旧排列。` : "当前筛选条件下没有消息。"), t || await N();
+				if (!Y() || (t || (P.replaceChildren(), K = 0, Q = "", U = n, V.textContent = T(n.from).slice(0, 10) + " · 北京时间", m.open = !1), Z(K + r.messages.length ? `本次筛选已显示 ${K + r.messages.length} 条 · 从新到旧` : n.conversation ? "暂无匹配的对话，旧消息请切换至全部档案。" : "暂无匹配的消息。"), t || await pe(), !Y())) return;
+				fe(r.messages), K += r.messages.length, W = r.next, F.hidden = !W;
 			} catch (e) {
-				O() && A(String(e.message || e), !0);
+				if (!Y()) return;
+				t || (P.replaceChildren(), U = null, W = null, F.hidden = !0, V.textContent = ""), Z(String(e.message || e), !0);
 			} finally {
-				O() && k(!1);
+				Y() && X(!1);
 			}
 		}
 	}
-	async function F() {
-		if (!T && O()) {
-			k(!0);
+	async function me() {
+		if (!G && Y()) {
+			X(!0);
 			try {
-				let t = j(), i = [], o = null, s = 0;
+				let t = de(), i = [], a = null, o = 0;
 				do {
 					let n = await e.invoke("query", [{
 						...t,
 						limit: 200,
-						...o ? { before: o } : {}
+						...a ? { before: a } : {}
 					}]);
-					if (!O()) return;
-					i.push(...n.messages.map((e) => JSON.stringify(e) + "\n")), s += n.messages.length, o = n.next, A(`正在导出 ${s} 条…`);
-				} while (o);
-				let c = URL.createObjectURL(new Blob(i, { type: "application/x-ndjson;charset=utf-8" }));
-				S.add(c);
-				let l = n("a");
-				l.href = c, l.download = `parlor-history-${a.value.slice(0, 10)}.jsonl`, r.append(l), l.click(), l.remove(), e.timeout(() => {
-					URL.revokeObjectURL(c), S.delete(c);
-				}, 3e4), A(`已导出 ${s} 条消息。`);
+					if (!Y()) return;
+					i.push(...n.messages.map((e) => JSON.stringify(e) + "\n")), o += n.messages.length, a = n.next, Z(`正在导出 ${o} 条…`);
+				} while (a);
+				let s = URL.createObjectURL(new Blob(i, { type: "application/x-ndjson;charset=utf-8" }));
+				H.add(s);
+				let c = n("a");
+				c.href = s, c.download = `parlor-history-${v.value.slice(0, 10)}.jsonl`, r.append(c), c.click(), c.remove(), e.timeout(() => {
+					URL.revokeObjectURL(s), H.delete(s);
+				}, 3e4), Z(`已导出 ${o} 条消息。`);
 			} catch (e) {
-				O() && A(String(e.message || e), !0);
+				Y() && Z(String(e.message || e), !0);
 			} finally {
-				O() && k(!1);
+				Y() && X(!1);
 			}
 		}
 	}
-	i.addEventListener("submit", (e) => {
-		e.preventDefault(), P();
-	}, { signal: e.signal }), _.addEventListener("click", () => {
-		P(!0);
-	}, { signal: e.signal }), f.addEventListener("click", () => {
-		F();
+	p.addEventListener("submit", (e) => {
+		e.preventDefault(), $();
+	}, { signal: e.signal }), F.addEventListener("click", () => {
+		$(!0);
+	}, { signal: e.signal }), O.addEventListener("click", () => {
+		me();
 	}, { signal: e.signal });
-	let I = x(Date.now()).slice(0, 10);
-	a.value = I + "T00:00", o.value = x(Date.parse(I + "T00:00:00+08:00") + 864e5).slice(0, 16).replace(" ", "T"), await P();
+	function he() {
+		let e = Date.parse(T(Date.now()).slice(0, 10) + "T00:00:00+08:00"), t = k.value === "week" ? 6 : +(k.value === "previous");
+		v.value = T(e - t * 864e5).slice(0, 10) + "T00:00", b.value = T(e + (k.value === "previous" ? 0 : 864e5)).slice(0, 10) + "T00:00";
+	}
+	k.addEventListener("change", () => {
+		k.value === "custom" ? (m.open = !0, v.focus()) : (he(), $());
+	}, { signal: e.signal });
+	for (let t of [v, b]) t.addEventListener("input", () => {
+		k.value = "custom";
+	}, { signal: e.signal });
+	x.addEventListener("change", () => {
+		$();
+	}, { signal: e.signal }), he(), B(), await $();
 }
-var C = { panels: {
-	history: { mount: S },
+var D = { panels: {
+	history: { mount: E },
 	account: { mount: v }
 } };
-export { C as default };
+export { D as default };

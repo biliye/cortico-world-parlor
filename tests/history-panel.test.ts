@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { LocalHistory, type HistoryQuery } from '../src/local-history.ts';
 
 // 实际构建产物在无浏览器全局的模块加载阶段也必须可导入。
 const built = readFileSync(new URL('../dist/webui.js', import.meta.url), 'utf8');
@@ -74,6 +77,18 @@ describe('控制台本地消息档案正式面板', () => {
     ui.dispose();
   });
 
+  it('默认查收发对话，可切到全部档案，搜索与导出使用当前范围', async () => {
+    const ui = setup(); await ui.mount();
+    expect(ui.invoke.mock.calls[0][1]).toEqual([expect.objectContaining({ conversation: true })]);
+    ui.input('search').value = '小满';
+    ui.button('全部档案').click(); await tick();
+    expect(ui.invoke.mock.calls.at(-2)?.[1]?.[0]).toMatchObject({ search: '小满' });
+    expect(ui.invoke.mock.calls.at(-2)?.[1]?.[0]).not.toHaveProperty('conversation');
+    ui.button('收发对话').click(); await tick();
+    expect(ui.invoke.mock.calls.at(-2)?.[1]?.[0]).toMatchObject({ conversation: true, search: '小满' });
+    ui.dispose();
+  });
+
   it('新查询刷新档案总计和客厅选项，同时保留当前筛选', async () => {
     const ui = setup(); await ui.mount();
     const summary = ui.root.all().find(node => node.className === 'parlor-history-info')!;
@@ -97,7 +112,7 @@ describe('控制台本地消息档案正式面板', () => {
     ui.input('presence').value = 'hide';
     const cursor = { ts: 1, id: 'a' };
     ui.responses.push({ messages: [item], next: cursor }); ui.form().fire('submit'); await tick();
-    const query = { from: Date.parse('2026-11-01T16:00:00Z'), until: Date.parse('2026-11-02T16:00:00Z'), room: 'hall', direction: 'sent', hidePresence: true };
+    const query = { conversation: true, from: Date.parse('2026-11-01T16:00:00Z'), until: Date.parse('2026-11-02T16:00:00Z'), room: 'hall', direction: 'sent', hidePresence: true };
     expect(ui.invoke.mock.calls.at(-2)).toEqual(['query', [query]]);
     ui.input('room').value = 'another';
     ui.input('presence').value = '';
@@ -130,9 +145,34 @@ describe('控制台本地消息档案正式面板', () => {
     expect(ui.status().textContent).toBe('已导出 2 条消息。');
     const body = await (create.mock.calls[0][0] as Blob).text();
     expect(body.trim().split('\n').map(line => JSON.parse(line).text)).toEqual([item.text, item.text]);
-    expect(ui.invoke.mock.calls.at(-2)?.[1]).toEqual([expect.objectContaining({ hidePresence: true, limit: 200 })]);
+    expect(ui.invoke.mock.calls.at(-2)?.[1]).toEqual([expect.objectContaining({ conversation: true, hidePresence: true, limit: 200 })]);
     expect(ui.invoke.mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ hidePresence: true, limit: 200, before: { ts: 1, id: 'a' } })]);
     ui.dispose(); expect(revoke).toHaveBeenCalledWith('blob:history');
+  });
+
+  it('旧席位归属纠正后按发出导出 JSONL，重复来信不能覆盖原文或回执', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'parlor-export-'));
+    const store = new LocalHistory(dir, 'local', 'child');
+    const ui = setup();
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:history');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      const original = { ...item, ts: Date.now(), direction: 'received' as const };
+      store.append(original);
+      store.mark([original.id], 'lookup');
+      store.append({ ...original, direction: 'sent', text: '后来的副本' });
+      store.append(original);
+      store.close();
+      ui.invoke.mockImplementation(async (method, args) =>
+        method === 'info' ? store.info() : store.query(args?.[0] as HistoryQuery));
+      await ui.mount();
+      ui.input('direction').value = 'sent';
+      ui.button('导出当前范围').click(); await tick();
+      const jsonl = await (create.mock.calls[0][0] as Blob).text();
+      expect(JSON.parse(jsonl)).toMatchObject({ ...original, direction: 'sent', delivery: 'lookup' });
+    } finally {
+      ui.dispose(); store.close(); rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('卸载时未完成的查询不能继续渲染或发起导出下一页', async () => {

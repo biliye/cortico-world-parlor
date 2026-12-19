@@ -1,32 +1,50 @@
 <!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>家长 · 本地消息档案</title>
-<style>
-  :root{color-scheme:light dark;font-family:system-ui,sans-serif;background:#141d21;color:#e9efed}
-  body{max-width:1100px;margin:auto;padding:24px}h1{font-size:25px}p{line-height:1.7;color:#bdceca}
-  form{display:flex;flex-wrap:wrap;gap:12px;padding:18px;background:#223036;border-radius:14px}
-  label{display:grid;gap:6px;font-size:14px}input,select,button{font:inherit;border:1px solid #526d70;border-radius:7px;padding:9px;background:#19262b;color:inherit}
-  button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.primary{background:#346c65}
-  #status{min-height:24px}#status.error{color:#ffb3a6}.actions{display:flex;gap:12px;align-items:end}
-  article{border-bottom:1px solid #3d5358;padding:16px 0}article header{display:flex;gap:10px;flex-wrap:wrap;color:#bad5ce;font-size:13px}
-  article p{white-space:pre-wrap;overflow-wrap:anywhere;color:inherit;margin:8px 0}#more{margin:20px 0}.sent{color:#efca98}
-  #stories{margin-block:16px}#stories summary{cursor:pointer;overflow-wrap:anywhere}
-  @media(max-width:540px){body{padding:14px}form{padding:12px}label{flex:1;min-width:120px}.actions{flex-basis:100%}}
-</style></head>
-<body><h1>家长 · 本地消息档案</h1>
-<p>消息保存在孩子运行 Coo 的电脑上，不随客厅服务器的 7 天回放清理。网页关闭后扩展仍会记录；已经丢失的旧消息无法补回。</p>
-<p>这里的“收到”表示孩子有权接收的客厅通信，不代表模型逐条读过。局中或未连接时，私密牌桌通知暂不展示；连接后确认已结束可回看。</p>
-<section id="stories" aria-label="说书记录"></section>
-<form id="filters">
-  <label>开始（北京时间）<input id="from" type="datetime-local" required></label>
-  <label>结束（不含此时刻）<input id="until" type="datetime-local" required></label>
-  <label>客厅<select id="room"><option value="">全部客厅</option></select></label>
-  <label>收发<select id="direction"><option value="">全部</option><option value="received">孩子收到</option><option value="sent">孩子发出</option></select></label>
-  <label>进出提示<select id="presence"><option value="">显示全部</option><option value="hide">隐藏 Coo／家长进出</option></select></label>
-  <div class="actions"><button class="primary" type="submit">查询</button><button id="export" type="button">导出当前范围</button></div>
-</form>
-<p id="info"></p><p id="status" role="status" aria-live="polite"></p>
-<section id="messages" aria-label="消息记录"></section>
-<button id="more" type="button" hidden>更早的消息</button>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>本地消息档案 · 鲸语茶室</title>
+<link rel="stylesheet" href="./style">
+</head>
+<body class="parlor-reader">
+<div id="archive">
+  <aside>
+    <div class="brand">
+ <svg aria-hidden="true" viewBox="0 0 60 57">
+ <path d="M2 29Q6 12 23 14C39 15 39 36 50 28Q47 17 57 14Q60 24 53 29Q61 27 59 35Q52 36 49 32C35 60 1 49 2 29" fill="currentColor"/>
+ <path d="M6 35Q18 41 28 35T46 34Q25 56 6 35" fill="#edf3ed"/>
+ <circle cx="15" cy="26" r="2.1" fill="#edf3ed"/>
+ <path d="M19 10Q18 5 13 5M24 10Q24 3 30 2M5 47Q11 43 17 47T29 47T41 47T53 47" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/>
+ </svg>
+ <div><strong>鲸语茶室</strong><small>本地消息档案</small></div>
+ </div>
+    <div data-rooms></div>
+    <div class="scenery">
+ <svg viewBox="0 0 260 224" aria-hidden="true">
+ <defs>
+  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#8db9ab" stop-opacity=".46"/><stop offset="1" stop-color="#b2cfc0" stop-opacity="0"/></linearGradient>
+  <linearGradient id="hill" x2="0" y2="1"><stop stop-color="#79a394" stop-opacity=".66"/><stop offset="1" stop-color="#a6c7b9" stop-opacity=".12"/></linearGradient>
+  <g id="fir" fill="currentColor"><path d="M0 0 -4 12 -2 11 -8 20 -4 19 -10 27 -1 25 -1 33 1 33 1 25 10 27 4 18 8 20 2 11 4 12Z"/></g>
+ </defs>
+ <circle cx="174" cy="68" r="27" fill="#e6ab65" opacity=".82"/>
+ <path d="M75 41q5 -2 9 3q1 -5 7 -6m6 -10q5 -1 8 3q1 -4 6 -5m-8 24q4 -1 7 2q1 -3 5 -4" fill="none" stroke="#64887f" stroke-width="1.5" stroke-linecap="round"/>
+ <path fill="#a4c2b2" opacity=".35" d="M0 82Q22 80 43 90T80 88L108 68Q122 54 142 73T176 87Q206 60 232 67L260 46V147H0"/>
+ <path fill="url(#hill)" d="M0 53Q34 65 52 85T103 103Q132 79 148 92L170 107Q209 101 230 83L260 65V146H0"/>
+ <path fill="#73a599" opacity=".42" d="M260 77Q241 86 229 98Q216 106 202 112L165 119L130 132H260"/>
+ <path fill="#598d82" opacity=".55" d="M0 82Q21 85 41 104T74 116Q104 118 138 137H0"/>
+ <path fill="url(#lake)" d="M0 133H260V224H0Z"/>
+ <path d="M0 145L142 146M119 139H260M136 154h45m-38 7h16m9 0h9M20 187H91m81 8h41m-3 -14h33M94 171h31M85 203h60" stroke="#edf3ed" stroke-width="2" opacity=".7" stroke-linecap="round"/>
+ <g color="#487c6e"><use href="#fir" transform="translate(9 76) scale(1.6)"/><use href="#fir" transform="translate(28 92) scale(1.15)"/><use href="#fir" transform="translate(38 106) scale(.78)"/><use href="#fir" transform="translate(83 113) scale(.63)"/></g>
+ <path fill="#45776c" d="M0 119Q32 117 43 127Q68 123 97 134L117 139H0Z"/>
+ <g fill="#315951"><path d="M44 110Q56 111 64 100Q71 111 84 110L78 115H50Z"/><path d="M52 115H76V129H52Z"/><path d="M62 100l2 -6 2 6Z"/></g>
+ <path fill="#ffdf9f" d="M54 116h5v8h-5zm8 0h5v8h-5zm8 0h4v8h-4"/>
+ <path d="M260 127Q240 135 228 148L177 158H260Z" fill="#679786"/>
+ <g color="#679786"><use href="#fir" transform="translate(246 103) scale(1)"/><use href="#fir" transform="translate(231 121) scale(.77)"/></g>
+ <path fill="#385e54" d="M120 174Q142 177 165 173L157 179H129Z"/>
+ <path d="M142 174V144Q145 156 159 171Z" fill="#fff7df"/><path d="M140 174V154L128 172Z" fill="#fcfcf4"/>
+ <path d="M142 174V144m-19 38h39m-28 4h12" stroke="#4f8072" opacity=".7"/>
+ </svg>
+ </div>
+    <button id="theme" type="button">切换深浅色</button>
+  </aside>
+  <main data-reader></main>
+</div>
 <script type="module" src="./script"></script></body></html>

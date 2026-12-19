@@ -16,6 +16,20 @@ const message = (id: string, ts = 1, extra: Partial<HistoryMessage> = {}): Histo
 });
 
 describe('孩子本机持久消息档案', () => {
+  it('席位核对只纠正方向，不暴露席位或改写回执，已核对的记录不再参与匹配', () => {
+    store.append({ ...message('mine'), pendingActor: 'a' });
+    store.append({ ...message('peer'), pendingActor: 'b' });
+    store.mark(['mine', 'peer'], 'lookup');
+    store.close();
+    store.reconcileActors(new Set(['a']));
+    store.reconcileActors(new Set(['b']));
+    const sent = store.query({ conversation: true, direction: 'sent' }).messages;
+    expect(sent).toEqual([{ ...message('mine'), private: false, direction: 'sent', delivery: 'lookup' }]);
+    expect(store.query({ direction: 'received' }).messages).toEqual([
+      { ...message('peer'), private: false, delivery: 'lookup' },
+    ]);
+  });
+
   it('保存超过 7 天的记录，重开去重；不同服务器和孩子相互隔离', () => {
     store.append(message('old', Date.now() - 30 * 86400_000));
     store.advance('mail', 10); store.advance('mail', 2);
@@ -74,4 +88,42 @@ describe('孩子本机持久消息档案', () => {
     expect(second.messages.map(item => item.id)).toEqual(['older']);
     expect(second.next).toBeNull();
   });
+});
+
+it('收发对话混排发出、已送达和调取，跨厅搜索、权限和分页在 SQL 同时生效', () => {
+  for (const [i,id] of ['out','in','digest','lookup','old','hidden'].entries()) {
+    store.append(message(id, 100+i, { direction: i === 0 ? 'sent' : 'received',
+      private: id === 'hidden', room: i === 2 ? 'second' : 'hall' }));
+  }
+  store.nameRoom('second','茶室');
+  store.mark(['in','hidden'],'direct'); store.mark(['digest'],'digest'); store.mark(['lookup','in'],'lookup');
+  store.close();
+  const query = { conversation:true, limit:2 };
+  const page = store.query(query,true);
+  expect(page.messages.map(m=>m.id)).toEqual(['lookup','digest']);
+  expect(store.query({ ...query, before:page.next! },true).messages.map(m=>m.id)).toEqual(['in','out']);
+  expect(store.query({ conversation:true, search:'消息IN' }).messages[0].delivery).toBe('direct');
+  expect(store.query({ conversation:true, search:'%' }).messages).toHaveLength(0);
+  expect(store.query({ conversation:true, room:'second' }).messages[0].delivery).toBe('digest');
+  expect(store.query().messages).toHaveLength(6);
+  expect(store.info().roomNames.second).toBe('茶室');
+});
+
+it('旧说书档案升级后登记缺图，失败退避、重启离线读取和跨场次隔离', () => {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+  store.info(); store.close();
+  const db = new DatabaseSync(store.file);
+  db.exec("DROP TABLE story_images; DELETE FROM progress WHERE key='images:v1'");
+  const parts = [{ seq:1, text:'故事', blocks:[{ type:'image' as const, imageId:'pic' }] }];
+  db.prepare("INSERT INTO stories VALUES ('r',1,'{}',?)").run(JSON.stringify(parts));
+  db.close();
+  expect(store.pendingImages()).toEqual([{ round:'r', image:'pic' }]);
+  store.saveImage('r','pic',null, Date.now()+60000);
+  expect(store.pendingImages()).toEqual([]);
+  store.saveImage('r','pic',new Uint8Array([1,2,3]));
+  store.saveImage('r','pic',null);
+  store.close();
+  expect(Array.from(store.image('r','pic')!)).toEqual([1,2,3]);
+  expect(() => store.image('other','pic')).toThrow('此档案没有该插图');
+  expect(store.info().pendingImages).toBe(0);
 });
