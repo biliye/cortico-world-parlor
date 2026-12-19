@@ -266,16 +266,16 @@ export class TableHost {
    * join/leave 都打到它身上，报「已经开始了/已经结束了」，人却退不出去。
    */
   async tableOf(cooId: string): Promise<LiveTable | null> {
-    const row = await this.db.prepare(
-      'SELECT table_id FROM active_table_players WHERE coo_id = ?',
-    ).get(cooId) as { table_id: string } | undefined;
-    if (row) {
-      const table = this.tables.get(row.table_id);
-      if (table && isLive(table.engine.status)) return table;
-    }
-    // 兜底：看引擎里有没有这个 coo 的活跃席位（恢复失败/旧数据）。
     const seat = await this.seats.activeSeat(cooId);
     if (!seat) return null;
+    const row = await this.db.prepare(
+      'SELECT table_id FROM active_table_players WHERE coo_id = ? AND room_id = ?',
+    ).get(cooId, this.roomId) as { table_id: string } | undefined;
+    if (row) {
+      const table = this.tables.get(row.table_id);
+      if (table && isLive(table.engine.status) && table.engine.has(seat.id)) return table;
+    }
+    // 兜底：看引擎里有没有这个 coo 的活跃席位（恢复失败/旧数据）。
     for (const table of this.tables.values()) {
       if (isLive(table.engine.status) && table.engine.has(seat.id)) return table;
     }
@@ -324,11 +324,10 @@ export class TableHost {
 
   /** 我的桌；不传 cooId 时退回「只有一张未结束的桌」。 */
   async public(cooId?: string): Promise<TableSummary | undefined> {
-    const mine = cooId ? await this.tableOf(cooId) : null;
-    if (mine) return this.summaryOf(mine);
-    // 刚打完的那张：人已经离桌，但结果页还要看。
-    const last = cooId ? await this.lastEndedTableOf(cooId) : null;
-    if (last) return this.summaryOf(last);
+    if (cooId !== undefined) {
+      const mine = await this.tableOf(cooId) ?? await this.lastEndedTableOf(cooId);
+      return mine ? this.summaryOf(mine) : undefined;
+    }
     const live = this.liveTables();
     if (live.length === 1) return this.summaryOf(live[0]);
     if (live.length > 1) return undefined;

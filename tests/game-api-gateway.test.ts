@@ -43,6 +43,8 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
     const [black, white] = [players[blackIndex], players[1 - blackIndex]];
     const blackState = states[blackIndex];
     const watch = await read(spectator);
+    const ownState = (p: typeof host) => p.client.games(p.token, { op: 'state' }, 'lobby');
+    expect(await ownState(spectator)).toMatchObject({ table: null, tablePrivate: null, availableActions: [] });
     expect(watch.table.board).toHaveLength(81);
     expect(watch.tablePrivate).toBeNull();
 
@@ -74,6 +76,10 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
       type: 'game_action', table, action: 'pass', params: {}, revision: blackTurn.table.revision, requestId: 'go-black-pass',
     })).status).toBe(200);
     expect((await read(spectator)).table).toMatchObject({ status: 'ended', cause: 'score', score: { black: 81, whiteTotal: 7.5 } });
+    expect(await ownState(spectator)).toMatchObject({ table: null, tablePrivate: null });
+    expect(await ownState(host)).toMatchObject({ table: { id: table, status: 'ended' }, tablePrivate: null });
+    const next = await host.client.action(host.token, { type: 'table_open', game: 'dice', requestId: 'next' }, 'lobby');
+    expect(await ownState(host)).toMatchObject({ table: { id: next.tableId, status: 'open' } });
   });
 
   it('麻将同一窗口可并发提交，旁观者只看公开牌河，通知只发到行动席位', async () => {

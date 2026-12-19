@@ -52,6 +52,16 @@ function deferred<T = any>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
+it('没有本桌时仍可按桌号从桌列表观战', async () => {
+  const viewPath = '../web-src/stores/view.ts';
+  const { watchTableId } = await import(viewPath);
+  store.snapshot.value = { ...snap(), table: null, tablePrivate: null };
+  expect(store.activeTable.value).toBeNull();
+  watchTableId.value = 'other';
+  expect(store.activeTable.value?.tableId).toBe('other');
+  expect(store.myTable.value).toBeNull();
+});
+
 let store: any;
 let session: any;
 beforeEach(async () => {

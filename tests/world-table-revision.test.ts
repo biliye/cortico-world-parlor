@@ -67,6 +67,18 @@ afterEach(async () => {
   rmSync(scratchDir, { recursive: true, force: true });
 });
 
+it('未上桌只列活桌，不把其他人的终局当成上一局', async () => {
+  const foreign = { ...snapshot.table!, text: '别人的盘面' };
+  snapshot = { ...snapshot, table: foreign, tables: [foreign], tablePrivate: null };
+  const list = await call('parlor_table_view');
+  expect(list).toContain('你不在桌上');
+  expect(list).not.toContain('别人的盘面');
+  snapshot = { ...snapshot, table: undefined, tables: [{ ...foreign, status: 'ended' }] };
+  expect(await call('parlor_table_view')).not.toContain('上一张');
+  snapshot.table = { ...foreign, status: 'ended', text: '我的结果' };
+  expect(await call('parlor_table_view')).toContain('上一张：我的结果');
+});
+
 const expectRevision = (revision: number) => vi.spyOn(ParlorClient.prototype, 'action')
   .mockImplementation(async (_token, payload: ActionRequest) => {
     if (!('revision' in payload) || payload.revision !== revision) {

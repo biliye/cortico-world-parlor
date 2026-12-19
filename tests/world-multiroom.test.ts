@@ -327,7 +327,8 @@ describe('其他桌的牌局不自动推给 Coo', () => {
     // 直接读与主动工具仍有公开牌局，不能为了消除通知而收掉围观权限。
     const publicHistory = await friend.history(secrets.PARLOR_SEAT_TOKEN!, 0, 100, 'lobby');
     for (const text of texts) expect(publicHistory.events.map((event) => event.text)).toContain(text);
-    expect(await call('parlor_table_view')).toContain('骰子');
+    expect(await call('parlor_table_view')).not.toContain('上一张');
+    expect(await call('parlor_table_view', { table: snapshot.table!.id })).toContain('骰子');
     const replay = await call('parlor_replay', { limit: 100 });
     for (const text of texts) expect(replay).toContain(text);
   });
