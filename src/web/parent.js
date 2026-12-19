@@ -13,17 +13,10 @@ const ui = {
   gateKey: document.getElementById('key'),
   gateError: document.getElementById('gate-error'),
   view: document.getElementById('view'),
-  liveDot: document.getElementById('live-dot'),
   consoleClock: document.getElementById('clock'),
   roomName: document.getElementById('room-name'),
   roomSeat: document.getElementById('room-seat'),
   leaveSeat: document.getElementById('leave-child-seat'),
-  roomLive: document.getElementById('room-live'),
-  statMsgs: document.getElementById('stat-msgs'),
-  statWins: document.getElementById('stat-wins'),
-  statUnread: document.getElementById('stat-unread'),
-  statGames: document.getElementById('stat-games'),
-  people: document.getElementById('room-people'),
   tableStatus: document.getElementById('table-status'),
   tableWatchEntry: document.getElementById('table-watch-entry'),
   tableWatch: document.getElementById('table-watch'),
@@ -35,9 +28,6 @@ const ui = {
   ledgerRoom: document.getElementById('ledger-room'),
   meter: document.getElementById('meter'),
   meterLegend: document.getElementById('meter-legend'),
-  alerts: document.getElementById('alerts'),
-  alertCount: document.getElementById('alert-count'),
-  latest: document.getElementById('latest'),
   log: document.getElementById('log'),
   mailUnread: document.getElementById('mail-unread'),
   mail: document.getElementById('mail'),
@@ -141,7 +131,6 @@ const api = async (path, init = {}) => {
   return body;
 };
 
-const KIND = { pet: 'Coo', human: '人', observer: '观看' };
 
 /** 切换家长会话时重置输入和提交状态。 */
 function resetAccountForms() {
@@ -157,6 +146,7 @@ function resetAccountForms() {
 }
 
 function showGate(message = '') {
+  resetReaders();
   clearTimeout(timer);
   if (ui.dialog.open) ui.dialog.close();
   viewGeneration += 1;
@@ -183,6 +173,9 @@ function showGate(message = '') {
 }
 
 function showView(account) {
+  resetReaders();
+  byId('tools').hidden = false;
+  try { byId('filter').value = localStorage.getItem('parlor-parent-filter:' + account.id) === 'mine' ? 'mine' : ''; } catch {}
   ui.gate.hidden = true;
   ui.view.hidden = false;
   currentAccount = account;
@@ -203,11 +196,14 @@ function showView(account) {
     detail: id => api('/v1/parent/story?id=' + encodeURIComponent(id)),
     active: () => stories.isConnected && !ui.view.hidden,
   });
+  const summary = stories.querySelector?.('summary');
+  if (summary) summary.textContent = '近期说书';
+  mountSavedStories();
   clear(ui.account);
   const who = el('span', 'who', account.displayName || '家长');
   ui.who = who;
   ui.account.append(who);
-  const open = el('button', 'board-btn primary small', '账户');
+  const open = el('button', '', '账户');
   open.type = 'button';
   open.title = '改名字、多端登录、账户历史战绩';
   open.addEventListener('click', () => openAccount('account'));
@@ -652,6 +648,8 @@ function loadView() {
   clearTimeout(timer);
   const generation = viewGeneration;
   const query = new URLSearchParams({ limit: String(VIEW_LIMIT), view: 'compact-v1' });
+  const includeMail = byId('mail-panel').open;
+  if (!includeMail) query.set('mail', 'none');
   if (viewVersions) {
     for (const key of ['state', 'events', 'mail']) query.set(`${key}Version`, viewVersions[key]);
   }
@@ -673,7 +671,8 @@ function loadView() {
         viewVersions = undefined;
         currentView = update;
       }
-      render(currentView);
+      if (!includeMail && byId('mail-panel').open) render({ ...currentView, mailIncluded: false });
+      else render(currentView);
       scheduleView();
       return true;
     } catch (error) {
@@ -682,6 +681,12 @@ function loadView() {
         showGate('家长会话已经失效，请重新打开家长链接。');
         return false;
       }
+      ui.consoleClock.textContent = '连接中断' + (currentView ? ' · 上次更新 ' + clock(currentView.now) : '');
+      byId('archive-state').textContent = '本机档案连接未知';
+      byId('watch').hidden = ui.tableWatchEntry.hidden = ui.leaveSeat.hidden = true;
+      ui.tablePrivate.hidden = true;
+      ui.tablePrivate.textContent = '';
+      if (byId('mail-panel').open && !lastMail) ui.mail.replaceChildren(el('li', 'empty', '信箱暂时不可用，正在重试。'));
       toast(error.message || '刷新失败');
       scheduleView(5000);
       return false;
@@ -714,34 +719,263 @@ ui.leaveSeat?.addEventListener('click', async () => {
   }
 });
 
+const byId = id => document.getElementById(id);
+const chatEvents = view => (view.events || []).filter(event =>
+  event.type === 'parlor.say' || event.type === 'parlor.table.say');
+const historyLabels = { activity: '历史动态', chat: '历史聊天', mail: '历史私聊' };
+const imageUrls = new Set();
+let archiveRequest;
+let archivePage;
+let feedKey = '';
+let messageScope = '';
+let lastMail;
+let lastShownSeq;
+let selectedRoom;
+
+function resetReaders() {
+  archiveRequest?.abort();
+  archiveRequest = undefined;
+  archivePage = undefined;
+  selectedRoom = undefined;
+  messageScope = feedKey = lastSignature = '';
+  lastMail = lastShownSeq = undefined;
+  for (const url of imageUrls) URL.revokeObjectURL(url);
+  imageUrls.clear();
+  for (const id of ['archive','chat','mail-panel','more-panel']) {
+    if (byId(id).open) byId(id).close();
+  }
+  for (const id of ['saved-stories','archive-items','timeline','ledger-room','mail','log']) byId(id).replaceChildren();
+  for (const id of ['child-name','room-name','room-seat','description','archive-state','table-private','table-text','private-note','ledger-line','record-tag','meter-legend','table-status','clock','mail-unread']) byId(id).textContent = '';
+  for (const id of ['meter','watch','details','table-watch-entry','unread-count','leave-child-seat','catchup']) byId(id).hidden = true;
+  byId('term').value = '';
+  byId('tools').hidden = true;
+  byId('filter').value = '';
+  showSection('feed');
+}
+
+function showSection(page) {
+  for (const tab of document.querySelectorAll?.('.card nav button') || []) {
+    const selected = tab.dataset.page === page;
+    byId(tab.dataset.page).hidden = !selected;
+    if (selected) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  if (page === 'story') {
+    const recent = ui.stories.querySelector('details');
+    if (recent) recent.open = true;
+  }
+}
+
+async function relay(query, signal) {
+  const account = currentAccount;
+  if (!account) throw new Error('请重新登录');
+  try {
+    const result = await api('/v1/parent/archive', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accountId: account.id, query }), signal,
+    });
+    if (currentAccount !== account) throw new Error('账户已切换');
+    return result;
+  } catch (error) {
+    if (account === currentAccount && [401, 403].includes(error.status)) showGate('家长会话已变更，请重新登录。');
+    throw error;
+  }
+}
+
+function mountSavedStories() {
+  const root = el('div');
+  const host = byId('saved-stories');
+  host.replaceChildren(root);
+  const active = () => root.isConnected && !ui.view.hidden;
+  mountStoryArchive(root, {
+    time: stamp, active,
+    list: before => relay({ kind: 'stories', before }),
+    detail: id => relay({ kind: 'story', id }),
+    image: async (id, imageId) => {
+      const result = await relay({ kind: 'image', id, imageId });
+      if (!active()) throw new Error('会话已切换');
+      const bytes = Uint8Array.from(atob(result.webp), ch => ch.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
+      imageUrls.add(url);
+      return url;
+    },
+  });
+  const summary = root.querySelector?.('summary');
+  if (summary) summary.textContent = 'Coo 本机保存的场次与插图';
+}
+
+async function readArchive(more = false) {
+  const page = archivePage;
+  if (!page || (more && !page.next)) return;
+  const status = byId('archive-info');
+  const next = byId('archive-next');
+  const list = byId('archive-items');
+  for (const tab of byId('archive-kinds').querySelectorAll('button')) {
+    tab.disabled = true;
+    tab.setAttribute('aria-pressed', String(tab.dataset.kind === page.kind));
+  }
+  archiveRequest?.abort();
+  const controller = archiveRequest = new AbortController();
+  if (!more) {
+    list.replaceChildren();
+    page.search = byId('term').value.trim() || undefined;
+    page.next = null;
+  }
+  status.textContent = '正在读取 Coo 本机保存的记录…';
+  next.hidden = true;
+  byId('archive-search').querySelector('button').disabled = true;
+  try {
+    const result = await relay({ kind: page.kind, search: page.search, room: page.room, before: page.next }, controller.signal);
+    if (controller.signal.aborted || archivePage !== page) return;
+    for (const item of result.messages) {
+      const row = el('article');
+      const from = item.direction === 'sent' ? '孩子' : item.sender;
+      const label = item.type === 'parlor.whisper' ? from + ' → ' + (item.direction === 'sent' ? item.recipient : '孩子') : from;
+      const kind = { 'parlor.table.start': '开局', 'parlor.table.end': '散局', 'parlor.joined': '入厅',
+        'parlor.left': '离厅', 'parlor.table.say': '桌聊', 'parlor.say': '客厅聊天' }[item.type];
+      if (page.kind === 'activity' && kind) row.append(el('span', 'event-kind', kind));
+      row.append(el('time', 'when', stamp(item.ts) + ' · ' + item.room), el('span', 'from', label), el('span', 'text', item.text));
+      list.append(row);
+    }
+    page.next = result.next;
+    status.textContent = list.childElementCount ? '仅显示本机已保存的记录，按时间倒序。' : '本机没有匹配的记录。';
+  } catch (error) {
+    if (controller.signal.aborted || archivePage !== page) return;
+    status.textContent = error.status === 504
+      ? '本机档案暂时离线。请确认 Coo 正在运行并已开启远程查看。近期内容仍可查看。'
+      : error.message || '读取失败，请重试。';
+  } finally {
+    if (archiveRequest === controller) {
+      next.hidden = !page.next;
+      for (const tab of byId('archive-kinds').querySelectorAll('button')) tab.disabled = false;
+      byId('archive-search').querySelector('button').disabled = false;
+    }
+  }
+}
+
+function readLatest() {
+  ui.log.scrollTop = ui.log.scrollHeight;
+  byId('catchup').hidden = true;
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || !currentAccount) return;
+  const { page, reader, archive } = button.dataset;
+  if (page) showSection(page);
+  if (button.hasAttribute('data-dismiss')) button.closest('dialog').close();
+  if (button.dataset.kind && archivePage && ['activity','chat'].includes(button.dataset.kind)) {
+    archivePage.kind = button.dataset.kind;
+    byId('archive-label').textContent = historyLabels[archivePage.kind];
+    void readArchive();
+  }
+  if (reader) {
+    byId(reader).showModal();
+    if (reader === 'chat') readLatest();
+    if (reader === 'mail-panel') {
+      ui.mail.replaceChildren(el('li', 'empty', '正在读取信箱…'));
+      lastMail = undefined;
+      // A pending summary may deliberately omit letters.
+      Promise.resolve(viewRequest).then(() => {
+        if (byId('mail-panel').open) void loadView();
+      });
+    }
+  }
+  if (archive && Object.hasOwn(historyLabels, archive)) {
+    const room = archive === 'chat' ? currentView?.room?.id : undefined;
+    archivePage = { kind: archive, room };
+    byId('archive-kinds').hidden = archive !== 'activity';
+    byId('term').value = '';
+    byId('archive-label').textContent = historyLabels[archive] + (room ? ' · ' + ui.roomName.textContent : '');
+    byId('archive').showModal();
+    void readArchive();
+  }
+});
+byId('archive').addEventListener('close', () => {
+  archiveRequest?.abort();
+  archivePage = undefined;
+  byId('archive-items').replaceChildren();
+});
+byId('archive-next').addEventListener('click', () => void readArchive(true));
+byId('archive-search').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!event.currentTarget.querySelector('button').disabled) void readArchive();
+});
+byId('filter').addEventListener('change', () => {
+  try { localStorage.setItem('parlor-parent-filter:' + currentAccount.id, byId('filter').value); } catch {}
+  if (currentView) renderLog(currentView);
+  readLatest();
+});
+byId('catchup').addEventListener('click', readLatest);
+ui.log.addEventListener('scroll', () => {
+  if (ui.log.scrollHeight - ui.log.clientHeight - ui.log.scrollTop < 4) byId('catchup').hidden = true;
+});
+
+function renderFeed(view) {
+  const messages = chatEvents(view);
+  const recent = messages.at(-1);
+  const key = JSON.stringify([view.room?.id, view.seat?.id, recent?.seq, view.ledgerRoom, view.table?.label]);
+  if (key === feedKey) return;
+  feedKey = key;
+  const feed = byId('timeline');
+  const rows = (view.ledgerRoom || []).slice(0, 4).map(item => ({ ts: item.ts, text: item.text }));
+  if (view.seat?.joinedAt) rows.push({ ts: view.seat.joinedAt, text: '进入' + ui.roomName.textContent });
+  if (recent) {
+    const names = [...new Set(messages.slice(-12).map(m => m.data?.name).filter(Boolean))];
+    rows.push({ ts: recent.ts, text: names.length ? '最近发言 · ' + names.slice(-3).join('、') : '最近的客厅聊天', chat: true });
+  }
+  rows.sort((a,b) => b.ts - a.ts);
+  if (view.table) rows.unshift({ text: '在桌上 · ' + (view.table.label || view.table.game || '牌桌活动') });
+  const nodes = rows.map(item => {
+    const line = el('li');
+    const content = el(item.chat ? 'button' : 'div', 'summary', item.text);
+    if (item.chat) {
+      content.dataset.reader = 'chat';
+      content.setAttribute('aria-haspopup', 'dialog');
+      content.append(el('span', '', '查看聊天 ›'));
+    }
+    const time = el('time', '', item.ts ? clock(item.ts) : '当前');
+    if (item.ts) time.title = stamp(item.ts);
+    line.append(time, el('i'), content);
+    return line;
+  });
+  feed.replaceChildren(...(nodes.length ? nodes : [el('p','empty',view.seat ? '暂时没有新动态。' : '入座后会自动更新。')]));
+}
+
 function render(view) {
-  const seat = view.seat;
-  const room = view.room;
-  const ledger = view.ledger;
-  const events = view.events || [];
-
-  ui.consoleClock.textContent = clock(view.now);
-  ui.liveDot.className = seat ? 'live-dot is-live' : 'live-dot is-off';
-
-  ui.roomName.textContent = room ? (room.kind === 'hall' ? '大厅' : room.name) : '不在任何客厅';
-  ui.roomSeat.textContent = seat
-    ? `席位 ${seat.name}${seat.handle ? ` #${seat.handle}` : ''} · ${KIND[seat.kind] || seat.kind}`
-    : '孩子现在没有活跃席位。';
-  if (ui.leaveSeat) ui.leaveSeat.hidden = !seat;
-  ui.roomLive.textContent = room ? `${events.length} 条可见` : '不在客厅';
-  ui.latest.textContent = view.at ? `服务器 ${clock(view.now)}` : '';
-
-  ui.statMsgs.textContent = String(events.length);
-  ui.statWins.textContent = ledger && ledger.wins !== undefined ? String(ledger.wins) : '—';
-  ui.statUnread.textContent = String(view.mailUnread || 0);
-  ui.statGames.textContent = ledger && ledger.games ? String(ledger.games) : '0';
-
+  const { seat, room, table } = view;
+  if (view.accountId && view.accountId !== currentAccount?.id) {
+    showGate('账户已切换，请重新打开家长页。');
+    return;
+  }
+  if (selectedRoom !== room?.id) {
+    if (byId('chat').open) byId('chat').close();
+    selectedRoom = room?.id;
+  }
+  const hero = byId('view').querySelector('.hero');
+  const hour = new Date(view.now + 8 * 3600_000).getUTCHours();
+  hero.classList.toggle('night', hour < 6 || hour >= 18);
+  hero.classList.toggle('off', !seat);
+  ui.consoleClock.textContent = clock(view.now) + ' 更新';
+  byId('child-name').textContent = seat ? seat.name + '在' : '孩子';
+  ui.roomName.textContent = room ? (room.kind === 'hall' ? '大厅' : room.name) : '暂时不在客厅';
+  ui.roomSeat.textContent = seat ? seat.name + (seat.handle ? ' #' + seat.handle : '') + ' · ' + ui.roomName.textContent : '';
+  ui.leaveSeat.hidden = !seat;
+  byId('description').textContent = table ? '当前牌桌 · ' + (table.label || table.game || '游戏')
+    : seat ? '暂时没有在玩的牌局。' : '仍可查看信箱和档案。';
+  byId('details').hidden = !table;
+  byId('archive-state').textContent = view.archiveOnline ? '本机档案已连接' : '本机档案未连接';
+  byId('unread-count').textContent = String(view.mailUnread || 0);
+  byId('unread-count').hidden = !view.mailUnread;
   renderTable(view);
-  renderPeople(view);
-  renderAlerts(view);
+  const watch = byId('watch');
+  watch.hidden = !view.watchTableId;
+  if (view.watchTableId) watch.href = ui.tableWatch.href;
+  else watch.removeAttribute('href');
+  renderFeed(view);
   renderLedger(view);
   renderLog(view);
-  renderMail(view);
+  if (byId('mail-panel').open && view.mailIncluded !== false) renderMail(view);
 }
 
 function renderTable(view) {
@@ -770,77 +1004,6 @@ function renderTable(view) {
     ui.tablePrivate.textContent = '';
     ui.privateNote.hidden = true;
     ui.privateNote.textContent = '';
-  }
-}
-
-/** 最近说过话的人：家长一眼看出孩子正跟谁待在一个客厅。 */
-function renderPeople(view) {
-  const events = view.events || [];
-  const seen = new Set();
-  const list = [];
-  for (let i = events.length - 1; i >= 0 && list.length < 6; i -= 1) {
-    const event = events[i];
-    const raw = event.data && typeof event.data.name === 'string' ? event.data.name : '';
-    const name = raw || (event.from === 'system' ? '系统' : String(event.from || ''));
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    list.push({ name, system: !raw && event.from === 'system' });
-  }
-
-  clear(ui.people);
-  if (list.length === 0) {
-    ui.people.append(el('li', 'people-empty', '还没有人说话'));
-    return;
-  }
-  for (const person of list) {
-    const item = el('li', person.system ? 'person is-system' : 'person');
-    item.append(el('span', 'avatar', Array.from(person.name)[0] || '？'));
-    item.append(el('span', '', person.name));
-    ui.people.append(item);
-  }
-}
-
-/** 要注意：没有需要处理的事就明说“一切正常”，不要留一片空白让人猜。 */
-function renderAlerts(view) {
-  const items = [];
-  if (!view.seat) {
-    items.push({ tone: 'off', mark: '·', title: '孩子现在不在客厅', note: '他打开客厅之后，这一页会自动跟上。' });
-  }
-  if (view.seat && view.ownerPrivateHidden) {
-    items.push({
-      tone: 'warn',
-      mark: '!',
-      title: '私牌已隐藏',
-      note: '这张桌子上还有别的人，孩子的暗牌不会显示在这一页。',
-    });
-  }
-  const unread = view.mailUnread || 0;
-  if (unread > 0) {
-    items.push({
-      tone: 'info',
-      mark: 'i',
-      title: `有 ${unread} 封未读来信`,
-      note: '来信会一直留着；看这一页不会把信标成已读。',
-    });
-  }
-  if (items.length === 0) {
-    items.push({ tone: 'ok', mark: '✓', title: '一切正常', note: '没有要你处理的事，孩子在自己玩。' });
-  }
-
-  const needsAttention = items.filter((item) => item.tone === 'warn' || item.tone === 'info').length;
-  ui.alertCount.textContent = String(needsAttention);
-  ui.alertCount.className = needsAttention === 0 ? 'badge is-zero' : 'badge';
-
-  clear(ui.alerts);
-  for (const item of items) {
-    const row = el('li', `alert ${item.tone}`);
-    const mark = el('span', 'mark', item.mark);
-    mark.setAttribute('aria-hidden', 'true');
-    const body = el('span');
-    body.append(el('strong', '', item.title));
-    body.append(el('em', '', item.note));
-    row.append(mark, body);
-    ui.alerts.append(row);
   }
 }
 
@@ -907,38 +1070,45 @@ function renderLedger(view) {
 }
 
 function renderLog(view) {
-  const events = view.events || [];
-  const signature = `${view.room ? view.room.id : ''}:${events.map((event) => event.seq).join(',')}`;
+  const mine = byId('filter').value === 'mine';
+  const events = chatEvents(view).filter(item => !mine || item.from === view.seat?.id).slice(-60);
+  const scope = JSON.stringify([view.room?.id, view.seat?.id, mine]);
+  const signature = scope + ':' + events.map(event => event.seq).join(',');
   if (signature === lastSignature) return;
+  const reading = messageScope === scope && byId('chat').open && ui.log.scrollHeight - ui.log.clientHeight - ui.log.scrollTop > 5;
+  const top = ui.log.scrollTop;
+  const anchor = reading && Array.from(ui.log.children).find(node => node.offsetTop + node.offsetHeight > top);
+  const offset = anchor && anchor.offsetTop - top;
+  messageScope = scope;
   lastSignature = signature;
   clear(ui.log);
-  if (events.length === 0) {
-    ui.log.append(el('p', 'empty', '孩子现在看不到新消息。'));
-    return;
-  }
-  for (const event of events.slice(-60)) {
-    if ((event.type === 'parlor.joined' || event.type === 'parlor.left') && event.data?.presenceWeb === false) continue;
-    if (String(event.type).startsWith('parlor.table.') && event.type !== 'parlor.table.say') continue;
-    const row = el('div', 'row');
-    row.append(el('span', 'when', clock(event.ts)));
-    const name = event.data && typeof event.data.name === 'string' ? event.data.name : (event.from === 'system' ? '系统' : event.from);
-    row.append(el('span', 'who', name));
-    row.append(el('span', 'text', event.text));
+  for (const event of events) {
+    const row = el('div', event.from === view.seat?.id ? 'row mine' : 'row');
+    row.setAttribute('data-seq', String(event.seq));
+    row.append(el('span', 'when', clock(event.ts)), el('span', 'who', event.data?.name || event.from), el('span', 'text', event.text));
     ui.log.append(row);
   }
-  ui.log.scrollTop = ui.log.scrollHeight;
+  if (!events.length) ui.log.append(el('p', 'empty', '暂时没有匹配的消息。'));
+  if (reading) {
+    const found = anchor && Array.from(ui.log.children).find(n => n.dataset.seq === anchor.dataset.seq);
+    ui.log.scrollTop = found ? found.offsetTop - offset : top;
+    if (events.at(-1)?.seq !== lastShownSeq) byId('catchup').hidden = false;
+  } else readLatest();
+  lastShownSeq = events.at(-1)?.seq;
 }
 
 function renderMail(view) {
   const items = view.mail || [];
   ui.mailUnread.textContent = `孩子未读 ${view.mailUnread || 0} 封`;
+  if (lastMail === view.mail && lastMail) return;
+  lastMail = view.mail;
   clear(ui.mail);
   if (items.length === 0) {
     ui.mail.append(el('li', 'empty', '信箱是空的。'));
     return;
   }
   for (const item of items) {
-    const row = el('li');
+    const row = el('li', 'letter');
     row.append(el('span', 'when', clock(item.ts)));
     const from = item.fromMe
       ? `孩子 → ${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}`

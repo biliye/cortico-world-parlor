@@ -141,13 +141,26 @@ it('家长页隐藏没有活跃席位时的退厅按钮', () => {
   expect(css).toMatch(/\.board-btn\[hidden\]\s*\{\s*display:\s*none;/);
 });
 
-it('顶栏只留一个账户入口，「回到茶室」挨着「回会馆首页」', () => {
+it('家长主页只保留三个分区，聊天从近况打开，私聊从右上角打开', () => {
+  const html = readFileSync(new URL('../src/web/parent.html', import.meta.url), 'utf8');
+  const nav = html.match(/<nav aria-label="查看孩子的动态">([\s\S]*?)<\/nav>/)![1];
+  expect([...nav.matchAll(/data-page="(\w+)"/g)].map(m => m[1])).toEqual(['feed','record','story']);
+  expect(html.slice(0, html.indexOf('<main'))).toContain('data-reader="mail-panel"');
+  expect(html).toContain('data-archive="activity"');
+  expect(html).toContain('data-archive="chat"');
+  expect(html).toContain('data-archive="mail"');
+  expect(html).not.toMatch(/\s(?:style|onclick)=/);
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+it('保留账户分区，「回到茶室」挨着「回会馆首页」', () => {
   const html = readFileSync(new URL('../src/web/parent.html', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/web/parent.css', import.meta.url), 'utf8');
   // 原来的「下场玩」挪到会馆首页旁边，并改名。
   expect(html).not.toContain('下场玩');
   expect(html).toMatch(/<div class="hud-links">\s*<a class="hud-home" href="\/">← 回会馆首页<\/a>\s*<button id="back-to-tea"[^>]*>回到茶室<\/button>/);
-  // 账户是右上角唯一的入口，四个分区都在同一个弹窗里。
+  // 账户四个分区仍在同一个弹窗里。
   expect(html).toMatch(/<dialog id="account-dialog"/);
   for (const [tab, label] of [['account', '账户'], ['rename', '改名字'], ['credentials', '多端登录'], ['history', '账户历史战绩']] as const) {
     expect(html).toMatch(new RegExp(`<button id="tab-${tab}"[^>]*>[^<]*(<svg[\\s\\S]*?</svg>)?${label}</button>`));
@@ -220,6 +233,7 @@ describe('家长页消息渲染', () => {
     expect(loadView()).toBe(first);
     await first;
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toContain('mail=none');
     expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 3000);
     document.hidden = true;
     await loadView();
