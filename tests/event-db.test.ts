@@ -234,6 +234,33 @@ describe('事件清理', () => {
     expect(await db.prepare("SELECT state_json FROM tables WHERE id = 'desk-5'").get()).toEqual({ state_json: null });
   });
 
+  it('私视图按结算时间优先清理，孤儿和旧格式七天兜底，不误删旧活局或刚结束的长局', async () => {
+    await db.exec(`INSERT INTO tables(id, room_id, room_epoch, game, status, state_json, created_at, started_at, ended_at, updated_at)
+      VALUES ('done','lobby','epoch-lobby','ddz','ended','{}',1,1,NULL,1),
+             ('recent','lobby','epoch-lobby','ddz','ended','{}',1,1,2,2),
+             ('live','lobby','epoch-lobby','ddz','playing','{}',1,1,NULL,1)`);
+    const settle = db.prepare("INSERT INTO table_finalizations(table_id,kind,at) VALUES (?,'result',?)");
+    await settle.run('done', now - day - 1);
+    await settle.run('recent', now - day);
+    const turn = (data: Record<string, unknown>, ts = 1) => events.append('lobby', {
+      type: 'parlor.table.turn', ts, from: 'system', text: '私视图', scope: { kind: 'seat', seatId: 's1' }, data,
+    });
+    await turn({ table: {} });
+    await turn({ tableId: 'orphan' });
+    await turn({ tableId: 'done' }, now - 2 * day);
+    await turn({ tableId: 'recent' });
+    await turn({ table: { tableId: 'live' } });
+    await turn({ table: {} }, now - 7 * day);
+    await db.prepare("UPDATE rooms SET archived_at = 1 WHERE id = 'lobby'").run();
+    const remaining = () => db.prepare('SELECT seq FROM events ORDER BY seq').all();
+    await pruneGatewayData(db, now);
+    expect(await remaining()).toEqual([{ seq: 4 }, { seq: 5 }, { seq: 6 }]);
+    expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NULL').all()).toEqual([{ id: 'done' }]);
+    await pruneGatewayData(db, now + 1);
+    expect(await remaining()).toEqual([{ seq: 5 }]);
+    expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NOT NULL').all()).toEqual([{ id: 'live' }]);
+  });
+
   it('归档满七天仍保底，超期后分批清空，活跃厅有序号空洞也保底 500 条', async () => {
     await db.exec(`INSERT INTO events(room_id, seq, ts, type, from_kind, from_id, scope_kind, text)
       SELECT id, n * 2, 1, 'parlor.say', 'system', 'system', 'room', '旧消息'

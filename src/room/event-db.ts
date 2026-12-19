@@ -285,23 +285,26 @@ export class EventDb {
             AND (EXISTS (SELECT 1 FROM rooms WHERE id = ? AND archived_at < ?)
                  OR seq <= (SELECT seq FROM events WHERE room_id = ? AND type <> 'parlor.table.turn'
                             ORDER BY seq DESC LIMIT 1 OFFSET ?))
-          ORDER BY ts LIMIT 5000
+          ORDER BY ts, seq LIMIT 5000
        )`,
     ).run(roomId, roomId, beforeTs, roomId, beforeTs, roomId, keep);
     return Number(result.changes);
   }
 
-  /** seat 事件的桌号存放在 data_json。只清同厅已终局的桌，收件人由外键级联清理。 */
-  async pruneTableTurns(roomId: string, beforeTs: number): Promise<number> {
+  /** 已知终局时间按回放口径清理。无桌或缺失时间的历史记录按事件年龄兜底，活桌始终保留。 */
+  async pruneTableTurns(roomId: string, snapshotsBefore: number, eventsBefore: number): Promise<number> {
     const result = await this.db.prepare(
       `DELETE FROM events WHERE room_id = ? AND seq IN (
          SELECT e.seq FROM events e
-         JOIN tables t ON t.room_id = e.room_id AND t.id = COALESCE(e.data_json ->> 'tableId', e.scope_table_id)
+         LEFT JOIN tables t ON t.room_id = e.room_id
+           AND t.id = COALESCE(e.data_json ->> 'tableId', e.scope_table_id, e.data_json #>> '{table,tableId}')
+         LEFT JOIN table_finalizations f ON f.table_id = t.id
          WHERE e.room_id = ? AND e.ts < ? AND e.type = 'parlor.table.turn'
-           AND t.status IN ('ended','abandoned') AND t.ended_at < ?
-         ORDER BY e.ts LIMIT 5000
+           AND (t.id IS NULL OR t.status IN ('ended','abandoned'))
+           AND COALESCE(COALESCE(f.at, t.ended_at) < ?, e.ts < ?)
+         ORDER BY e.ts, e.seq LIMIT 5000
        )`,
-    ).run(roomId, roomId, beforeTs, beforeTs);
+    ).run(roomId, roomId, snapshotsBefore, snapshotsBefore, eventsBefore);
     return Number(result.changes);
   }
 
