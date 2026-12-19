@@ -976,6 +976,7 @@ document.addEventListener('click', event => {
   }
   if (reader) {
     byId(reader).showModal();
+    if (reader === 'more-panel' && byId('owned-rooms').open) return loadOwnedRooms();
     if (reader === 'chat') readLatest();
     if (reader === 'mail-panel') {
       ui.mail.replaceChildren(el('li', 'empty', '正在读取信箱…'));

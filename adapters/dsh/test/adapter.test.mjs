@@ -501,7 +501,7 @@ test('owner management requires a room ID and can restore a closed room without 
   const manage = (op, params) => plugin.call('parlor_room', { op, params });
   await assert.rejects(manage('close', {}), /room/);
   assert.deepEqual((await manage('owned', {})).rooms, [{ id: 'mine' }]);
-  assert.equal((await manage('visibility', { room: 'mine', visibility: 'private', keep: ['coo-keep'] })).visibility, 'private');
+  assert.equal((await manage('visibility', { room: 'mine', visibility: 'private', keep: ['  coo-keep  '] })).visibility, 'private');
   assert.equal((await manage('close', { room: 'mine' })).archived, true);
   assert.equal((await manage('restore', { room: 'mine' })).archived, false);
 });

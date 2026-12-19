@@ -1991,7 +1991,7 @@ export class WorldServer {
           throw new HttpError(400, 'visibility 只能是 public / unlisted / private');
         }
         const keep = Array.isArray(body.keep)
-          ? body.keep.filter((id): id is string => typeof id === 'string')
+          ? body.keep.filter((id): id is string => typeof id === 'string').map(id => id.trim()).filter(Boolean)
           : [];
         const host = await this.host(roomId);
         let kicked: string[] = [];
@@ -2022,6 +2022,7 @@ export class WorldServer {
             }
           }
         });
+        if (kicked.length) this.pokeClock();
         json(res, 200, {
           ok: true,
           room: await roomSummary(this.db, (await getRoom(this.db, roomId))!),

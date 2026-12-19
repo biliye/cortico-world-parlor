@@ -220,7 +220,7 @@ function registerTools(ctx: DshContext, session: ParlorSession, watch: ParlorWat
             throw new Error('keep 必须是 Coo 身份 ID 列表。');
           }
           return session.ownerRooms(signal, { room: field(params, 'room', true), op: 'visibility',
-            visibility: operation(params, visibilities, 'visibility'), keep: keep as string[] | undefined });
+            visibility: operation(params, visibilities, 'visibility'), keep: keep?.map(id => id.trim()) });
         }
         case 'close': case 'restore':
           return session.ownerRooms(signal, { room: field(params, 'room', true), op: args.op === 'close' ? 'close' : 'restore' });

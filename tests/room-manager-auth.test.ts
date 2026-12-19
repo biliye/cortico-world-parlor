@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonValue } from '../src/room/storage/json.ts';
 import { pgServerStorage, pgTestEnabled } from './helpers/pg.ts';
 import { ParlorClient } from '../src/room/client.ts';
@@ -71,7 +71,10 @@ describe('房主管理识别有效席位令牌', () => {
     expect(await discovery()).toMatchObject({ match_open: 1 });
     expect(await list()).toEqual([expect.objectContaining({ id, visibility: 'public', archivedAt: null, seats: 2, tableCount: 1 })]);
     expect((await request(path + '/delete', {}, parent)).status).toBe(409);
+    const clock = vi.spyOn(server!, 'pokeClock');
     expect((await request(path + '/visibility', { visibility: 'private' }, parent)).status).toBe(200);
+    expect(clock).toHaveBeenCalled();
+    clock.mockRestore();
     expect(await discovery()).toMatchObject({ match_open: 0 });
     expect(await list()).toEqual([expect.objectContaining({ id, visibility: 'private', seats: 1 })]);
     expect((await request('/v1/rooms')).body.rooms).not.toContainEqual(expect.objectContaining({ id }));

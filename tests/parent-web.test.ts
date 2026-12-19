@@ -120,6 +120,29 @@ const deferredResponse = () => {
   return { response, resolve };
 };
 
+it('重新打开更多时刷新展开的自建厅并清掉旧错误，折叠时不发请求', async () => {
+  const account = { id: 'first', displayName: '甲' };
+  const page = mount();
+  page.showView(account);
+  const panel = page.nodes.get('owned-rooms')!;
+  const onClick = page.document.addEventListener.mock.calls.find(([type]) => type === 'click')![1];
+  const more = () => onClick({ target: { closest: () => ({ dataset: { reader: 'more-panel' }, hasAttribute: () => false }) } });
+  await more();
+  expect(page.fetch).not.toHaveBeenCalled();
+  panel.open = true;
+  page.fetch.mockResolvedValueOnce(Response.json({ error: '旧错误' }, { status: 409 }));
+  await panel.listeners.get('toggle')!();
+  expect(page.nodes.get('owned-status')?.textContent).toContain('旧错误');
+  page.nodes.get('more-panel')!.close();
+  page.fetch.mockResolvedValueOnce(Response.json({ accountId: account.id, rooms: [
+    { id: 'r-one', name: '小院', visibility: 'public', archivedAt: null, seats: 1, tableCount: 0 },
+  ] }));
+  await more();
+  expect(page.fetch).toHaveBeenCalledTimes(2);
+  expect(page.nodes.get('owned-status')?.textContent).toBe('');
+  expect(page.nodes.get('owned-list')?.children[0]?.children[1]?.textContent).toContain('1 人在场 · 0 张未结束的桌');
+});
+
 it('自建厅展开加载，切换账号时清空并丢弃上一账号的迟到响应', async () => {
   const first = { id: 'first', displayName: '甲' };
   const second = { id: 'second', displayName: '乙' };
