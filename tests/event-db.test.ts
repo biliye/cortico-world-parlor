@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Db } from '../src/room/db.ts';
 import { EventDb } from '../src/room/event-db.ts';
+import { pruneGatewayData } from '../src/room/storage-retention.ts';
+import { readTableReplay } from '../src/room/table-replay.ts';
 import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 import { withTransaction } from '../src/room/db.ts';
 
@@ -188,6 +190,136 @@ describe('客厅事件流', () => {
 });
 
 describe('事件清理', () => {
+  const day = 86_400_000;
+  const now = 10 * day;
+
+  it('按终局清理私视图和状态，跨天在局、普通事件及其收件人仍保留', async () => {
+    const tables = [
+      ['open', null], ['bidding', null], ['playing', null],
+      ['ended', now - day - 1], ['abandoned', now - day - 1], ['ended', now - day],
+    ] as const;
+    for (const [i, [status, ended]] of tables.entries()) {
+      const tableId = 'desk-' + i;
+      await db.prepare(
+        `INSERT INTO tables(id, room_id, room_epoch, game, status, state_json, created_at, started_at, ended_at, updated_at)
+         VALUES (?, 'lobby', 'epoch-lobby', 'ddz', ?, '{}', 1, 1, ?, 1)`,
+      ).run(tableId, status, ended);
+      await events.append('lobby', {
+        type: 'parlor.table.turn', ts: ended ? now - 2 * day : 1, from: 'system',
+        scope: { kind: 'seat', seatId: 's1' }, text: '私视图', data: { tableId, table: { tableId } },
+      });
+    }
+    for (const type of ['parlor.say', 'parlor.whisper', 'parlor.table.say', 'parlor.table.end']) {
+      await events.append('lobby', {
+        type, ts: now - 2 * day, from: 'system', text: type,
+        scope: type === 'parlor.whisper' ? { kind: 'seat', seatId: 's1' } : { kind: 'room' },
+      });
+    }
+    await db.prepare(`INSERT INTO table_seats(table_id, room_id, seat_id, coo_id, position, joined_at, left_at)
+                      VALUES ('desk-3', 'lobby', 's1', ?, 0, 1, ?)`).run(A, now - day - 1);
+    // 不让最后 500 条保底掩盖普通清理误删在局事件的问题。
+    await db.prepare("UPDATE rooms SET archived_at = 1 WHERE id = 'lobby'").run();
+    await pruneGatewayData(db, now);
+    const seqs = async (table: 'events' | 'event_audience') =>
+      (await db.prepare(`SELECT seq FROM ${table} ORDER BY seq`).all()).map(row => row.seq);
+    expect(await seqs('events')).toEqual([1, 2, 3, 6, 7, 8, 9, 10]);
+    expect(await seqs('event_audience')).toEqual([1, 2, 3, 6, 8]);
+    expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NULL ORDER BY id').all())
+      .toEqual([{ id: 'desk-3' }, { id: 'desk-4' }]);
+    const query = { table: 'desk-3', seq: 4, limit: 10 };
+    await expect(readTableReplay(db, A, query, now, {})).rejects.toMatchObject({ code: 'gone', message: expect.stringContaining('24 小时') });
+    await expect(readTableReplay(db, B, query, now, {})).rejects.toMatchObject({ code: 'not_found' });
+    await pruneGatewayData(db, now + 1);
+    expect(await seqs('events')).toEqual([1, 2, 3, 7, 8, 9, 10]);
+    expect(await db.prepare("SELECT state_json FROM tables WHERE id = 'desk-5'").get()).toEqual({ state_json: null });
+  });
+
+  it('私视图按结算时间优先清理，孤儿和旧格式七天兜底，不误删旧活局或刚结束的长局', async () => {
+    await db.exec(`INSERT INTO tables(id, room_id, room_epoch, game, status, state_json, created_at, started_at, ended_at, updated_at)
+      VALUES ('done','lobby','epoch-lobby','ddz','ended','{}',1,1,NULL,1),
+             ('recent','lobby','epoch-lobby','ddz','ended','{}',1,1,2,2),
+             ('live','lobby','epoch-lobby','ddz','playing','{}',1,1,NULL,1)`);
+    const settle = db.prepare("INSERT INTO table_finalizations(table_id,kind,at) VALUES (?,'result',?)");
+    await settle.run('done', now - day - 1);
+    await settle.run('recent', now - day);
+    const turn = (data: Record<string, unknown>, ts = 1) => events.append('lobby', {
+      type: 'parlor.table.turn', ts, from: 'system', text: '私视图', scope: { kind: 'seat', seatId: 's1' }, data,
+      audience: [{ cooId: A, seatId: 's1' }],
+    });
+    await turn({ table: {} });
+    await turn({ tableId: 'orphan' });
+    await turn({ tableId: 'done' }, now - 2 * day);
+    await turn({ tableId: 'recent' });
+    await turn({ table: { tableId: 'live' } });
+    await turn({ table: {} }, now - 7 * day);
+    await db.prepare("UPDATE rooms SET archived_at = 1 WHERE id = 'lobby'").run();
+    const remaining = () => db.prepare('SELECT seq FROM events ORDER BY seq').all();
+    const reader = new EventDb(db, undefined, () => now);
+    expect((await reader.archive('lobby', { cooId: A, after: 0, limit: 2 })).events.map(e => e.seq)).toEqual([4, 5]);
+    expect((await reader.history('lobby', { cooId: A })).map(e => e.seq)).toEqual([4, 5, 6]);
+    await pruneGatewayData(db, now);
+    expect(await remaining()).toEqual([{ seq: 4 }, { seq: 5 }, { seq: 6 }]);
+    expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NULL').all()).toEqual([{ id: 'done' }]);
+    await pruneGatewayData(db, now + 1);
+    expect(await remaining()).toEqual([{ seq: 5 }]);
+    expect(await db.prepare('SELECT id FROM tables WHERE state_json IS NOT NULL').all()).toEqual([{ id: 'live' }]);
+  });
+
+  it('归档满七天仍保底，超期后分批清空，活跃厅有序号空洞也保底 500 条', async () => {
+    await db.exec(`INSERT INTO events(room_id, seq, ts, type, from_kind, from_id, scope_kind, text)
+      SELECT id, n * 2, 1, 'parlor.say', 'system', 'system', 'room', '旧消息'
+      FROM rooms CROSS JOIN generate_series(1, 502) AS n`);
+    await db.prepare("UPDATE rooms SET archived_at = ? WHERE id = 'other'").run(now - 7 * day);
+    await pruneGatewayData(db, now);
+    expect(await events.count('lobby')).toBe(500);
+    expect(await events.count('other')).toBe(500);
+    await db.exec(`INSERT INTO events(room_id, seq, ts, type, from_kind, from_id, scope_kind, text)
+      SELECT 'other', n, 2, 'parlor.say', 'system', 'system', 'room', '旧消息' FROM generate_series(2000, 6500) AS n`);
+    await pruneGatewayData(db, now + 1);
+    expect(await events.count('other')).toBe(1);
+    await db.prepare("UPDATE rooms SET archived_at = NULL WHERE id = 'other'").run();
+    await pruneGatewayData(db, now + 1);
+    expect(await events.count('other')).toBe(1);
+    await db.prepare("UPDATE rooms SET archived_at = 1 WHERE id = 'other'").run();
+    await pruneGatewayData(db, now + 1);
+    expect(await events.count('other')).toBe(0);
+    expect(await events.count('lobby')).toBe(500);
+  });
+
+  it('两种回执按创建时间保留 24 小时，信箱只删已读旧牌桌提醒，邀请从处理时起保留七天', async () => {
+    for (const [id, at] of [['old', now - day - 1], ['edge', now - day]] as const) {
+      await db.prepare(`INSERT INTO action_receipts(coo_id, request_id, room_id, hash, receipt_json, created_at)
+                        VALUES (?, ?, 'lobby', 'h', '{}', ?)`).run(A, id, at);
+      await db.prepare(`INSERT INTO table_entry_receipts(coo_id, request_id, source_token_hash, result_token_hash, body_key, receipt_json, created_at)
+                        VALUES (?, ?, 's', 'r', 'b', '{}', ?)`).run(A, id, at);
+    }
+    const edge = now - 7 * day;
+    for (const [id, kind, action, ts, read] of [
+      ['old', 'ledger', 'table', 1, 2], ['edge', 'ledger', 'table', edge, edge],
+      ['unread', 'ledger', 'table', 1, null], ['whisper', 'whisper', null, 1, 2],
+      ['gift', 'gift', null, 1, 2], ['ledger', 'ledger', 'reward', 1, 2],
+    ] as const) {
+      await db.prepare(`INSERT INTO mail(id, ts, coo_id, room_id, kind, action, from_name, text, read_at)
+                        VALUES (?, ?, ?, 'lobby', ?, ?, '系统', '消息', ?)`).run(id, ts, A, kind, action, read);
+    }
+    for (const [id, status, handled, expires] of [
+      ['old', 'accepted', edge - 1, edge], ['edge', 'declined', edge, edge],
+      ['waiting', 'pending', null, now + day], ['due', 'pending', null, now],
+    ] as const) {
+      await db.prepare(`INSERT INTO room_invitations(id, room_id, invited_by, target_coo_id, status, created_at, expires_at, handled_at)
+                        VALUES (?, 'lobby', ?, ?, ?, 1, ?, ?)`).run(id, A, B, status, expires, handled);
+    }
+    await pruneGatewayData(db, now);
+    for (const table of ['action_receipts', 'table_entry_receipts']) {
+      expect(await db.prepare(`SELECT request_id FROM ${table}`).all()).toEqual([{ request_id: 'edge' }]);
+    }
+    expect((await db.prepare('SELECT id FROM mail ORDER BY seq').all()).map(row => row.id))
+      .toEqual(['edge', 'unread', 'whisper', 'gift', 'ledger']);
+    expect(await db.prepare('SELECT id, status FROM room_invitations ORDER BY id').all()).toEqual([
+      { id: 'due', status: 'expired' }, { id: 'edge', status: 'declined' }, { id: 'waiting', status: 'pending' },
+    ]);
+  });
+
   it('删掉超过保留期的事件，最后 500 条永远留着', async () => {
     // 601 条：seq 1 很旧，seq 2..601 都是新的。
     for (let index = 0; index < 601; index += 1) {
@@ -199,7 +331,8 @@ describe('事件清理', () => {
         text: `第 ${index + 1} 条`,
       });
     }
-    expect(await events.prune('lobby', 10_000 + 1, 500)).toBe(100);
+    expect(await events.prune('lobby', 10_000 + 1, 500)).toBe(101);
+    expect(await events.count('lobby')).toBe(500);
     const left = await events.recent('lobby', { cooId: A, limit: 200 });
     expect(left).toHaveLength(200);
     expect(left[0].seq).toBe(402);

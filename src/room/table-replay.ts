@@ -1,7 +1,7 @@
 import type { Db } from './db.ts';
 import { EventDb } from './event-db.ts';
 import { HostError } from './host-error.ts';
-import { REPLAY_RETENTION_DAYS, REPLAY_RETENTION_MS } from './replay.ts';
+import { REPLAY_RETENTION_DAYS, REPLAY_RETENTION_MS, TABLE_SNAPSHOT_RETENTION_MS } from './replay.ts';
 import { GAME_RESPONSE_MAX_BYTES } from './table-engine.ts';
 
 export const TABLE_REPLAY_LIMIT = 50;
@@ -68,8 +68,11 @@ export async function readTableReplay(
   if (row.ended_at < cutoff) throw new HostError('gone', `这局已超出 ${REPLAY_RETENTION_DAYS} 天回放保留期`);
 
   const eventDb = new EventDb(db);
-  const events = { cooId, tableId: row.id, sinceAt: Math.max(cutoff, row.created_at), endedAt: row.ended_at };
+  // 清理按小时分批运行。回放列表和单步读取在同一时刻停止提供私视图。
+  const turnsExpired = row.ended_at < now - TABLE_SNAPSHOT_RETENTION_MS;
+  const events = { cooId, tableId: row.id, sinceAt: Math.max(cutoff, row.created_at), endedAt: row.ended_at, turnsExpired };
   if (query.seq !== undefined) {
+    if (turnsExpired) throw new HostError('gone', '这局的本人私视图已超过终局后 24 小时保留期，仍可用 replay 回看普通步骤');
     const step = await eventDb.replayTableSnapshot(row.room_id, { ...events, seq: query.seq });
     if (!step) throw new HostError('not_found', '这一步没有你的私视图');
     return { ...base, tableId: row.id, seq: query.seq, ts: step.ts, snapshot: step.snapshot };

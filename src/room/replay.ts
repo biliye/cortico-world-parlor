@@ -15,6 +15,8 @@ import { scopeVisibleTo, type RoomEvent, type Scope } from './protocol.ts';
 /** 回放留 7 天；另外留一个安全上限，防止有人在 7 天里刷出无限多条。 */
 export const REPLAY_RETENTION_DAYS = 7;
 export const REPLAY_RETENTION_MS = REPLAY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+/** 多厅网关的本人逐步私视图，从终局起算。 */
+export const TABLE_SNAPSHOT_RETENTION_MS = 24 * 60 * 60_000;
 export const REPLAY_MAX_EVENTS = 50_000;
 
 export interface ReplayEventView {
