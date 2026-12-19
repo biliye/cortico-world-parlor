@@ -1,5 +1,6 @@
 import { toolForOperation } from './helpers/tool-operations.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
@@ -31,7 +32,7 @@ const messages = async (): Promise<HistoryMessage[]> => {
 };
 
 describe('World 本地消息档案端到端', () => {
-  it('家长只读中转本机聊天、私聊、说书和插图，关闭后离线', async () => {
+  const setupRelay = async () => {
     dir = mkdtempSync(join(tmpdir(), 'parlor-relay-'));
     server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });
     await server.listen();
@@ -50,6 +51,58 @@ describe('World 本地消息档案端到端', () => {
     secrets.PARLOR_SEAT_TOKEN = first.token;
     secrets.PARLOR_OWNER_TOKEN = first.ownerKey!;
     secrets.PARLOR_OWNER_TOKEN_ISSUER = ownerKeyBinding(base + '|' + identity.cooId, first.ownerKey!);
+    const headers = { 'content-type': 'application/json' };
+    const session = await fetch(base + '/v1/parent/session', { method: 'POST', headers, body: JSON.stringify({ key: first.ownerKey }) });
+    const cookie = session.headers.get('set-cookie')!.split(';')[0];
+    const accountId = (await session.json() as { account: { id: string } }).account.id;
+    const query = (q: unknown, account = accountId) => fetch(base + '/v1/parent/archive', {
+      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }),
+    });
+    const status = async () => (await (await fetch(base + '/v1/parent/view?view=compact-v1&mail=none', { headers: { cookie } })).json() as
+      { state: { archiveOnline: boolean } }).state.archiveOnline;
+    return { base, ctx, identity, child, first, query, cookie, status };
+  };
+
+  it.each([
+    ['lot', '解签', false],
+    ['lot', '解签', true],
+    ['coins', '解卦', false],
+    ['coins', '解卦', true],
+  ] as const)('问卦阁 %s 的%s指令仅留在本机，近期与历史文案一致（在线=%s）', async (method, label, online) => {
+    const { base, ctx, child, first, query, cookie, status } = await setupRelay();
+    const start = async () => {
+      world = PARLOR.create(ctx);
+      await world.start(new FakeHost());
+      await until(async () => !(await world!.webUi!().invoke!('history', 'info', []) as { syncing: boolean }).syncing);
+    };
+    if (online) await start();
+    else expect(await child.leaveSeat(first.seat.id)).toMatchObject({ left: true });
+    let castId: string | undefined;
+    for (let step = 1; step <= (method === 'coins' ? 6 : 1); step++) {
+      const reply = await fetch(base + '/v1/divination/draw', {
+        method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ method, requestId: randomUUID(), step, castId }),
+      });
+      expect(reply.status).toBe(200);
+      castId = (await reply.json() as { cast?: { id: string } }).cast?.id;
+    }
+    if (!online) await start();
+    await until(async () => (await messages()).some(m => m.text.includes('parlor_message')));
+    const recent = await fetch(base + '/v1/parent/view?view=compact-v1', { headers: { cookie } });
+    const { mail } = await recent.json() as { mail: { text: string }[] };
+    expect(mail[0].text).toContain('正在等' + label);
+    const archived = await query({ kind: 'mail' });
+    expect(archived.status).toBe(200);
+    expect(await archived.json()).toMatchObject({ messages: [{ text: mail[0].text }] });
+    expect(await (await query({ kind: 'mail', search: 'parlor_message' })).json()).toEqual({ messages: [], next: null });
+    // 等设备重新挂上长轮询，再确认停用后网关已释放通道。
+    await until(status);
+    await world!.stop(); world = undefined;
+    await until(async () => !await status());
+  }, 25_000);
+
+  it('家长只读中转本机聊天、私聊、说书和插图，关闭后离线', async () => {
+    const { base, ctx, identity, first, query, status } = await setupRelay();
     const history = new LocalHistory(ctx.dataDir, base, identity.cooId);
     for (const [index, type] of ['parlor.say','parlor.whisper','parlor.table.turn','parlor.say'].entries()) {
       history.append({ id: 'sample' + index, room: 'old', ts: 123 + index, sender: '小满', recipient: '白桃',
@@ -59,15 +112,6 @@ describe('World 本地消息档案端到端', () => {
       parts: [{ seq: 1, text: '小狐狸', blocks: [{ type: 'image', imageId: 'fox' }] }] });
     history.saveImage('old','fox',Buffer.from('fox'));
     history.close();
-    const headers = { 'content-type': 'application/json' };
-    const session = await fetch(base + '/v1/parent/session', { method: 'POST', headers, body: JSON.stringify({ key: first.ownerKey }) });
-    const cookie = session.headers.get('set-cookie')!.split(';')[0];
-    const accountId = (await session.json() as { account: { id: string } }).account.id;
-    const query = (q: unknown, account = accountId) => fetch(base + '/v1/parent/archive', {
-      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }),
-    });
-    const status = async () => (await (await fetch(base + '/v1/parent/view?view=compact-v1', { headers: { cookie } })).json() as
-      { state: { archiveOnline: boolean } }).state.archiveOnline;
     expect(await status()).toBe(false);
     world = PARLOR.create(ctx);
     await world.start(new FakeHost());

@@ -376,6 +376,13 @@ describe('家长下场', () => {
     expect(ended).not.toHaveProperty('table');
     expect(ended).not.toHaveProperty('watchTableId');
     expect(ended).toMatchObject({ ledger: { games: 1 } });
+    const { games, wins, losses, draws } = (ended as { ledger: Json }).ledger;
+    const left = await post(app.url, '/v1/parent/leave', { seatId: (child.body.seat as Json).id }, auth);
+    expect(left.status).toBe(200);
+    const away = await view();
+    expect(away).toMatchObject({ seat: null, room: null, ledger: { games, wins, losses, draws } });
+    expect(away).not.toHaveProperty('ledgerRoom');
+    expect(away).not.toHaveProperty('ledger.recent');
   });
 
   it('同一链接固定一个玩家身份；孩子席位与账本不受影响', async () => {

@@ -6,6 +6,8 @@ import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../src/definition.ts';
 import type { ParlorConfigSection } from '../src/config.ts';
 import { LocalHistory } from '../src/local-history.ts';
+import { IDENTITY_FILE, loadOrCreateIdentity } from '../src/room/identity.ts';
+import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from '../src/room/divination-protocol.ts';
 import { ParlorClient, ParlorHttpError } from '../src/room/client.ts';
 import { historySyncEvent, type HistorySyncEvent } from '../src/room/history-sync.ts';
 import type { ParentMailView } from '../src/room/mail.ts';
@@ -65,6 +67,30 @@ afterEach(async () => {
 });
 
 describe('本机档案增量补档', () => {
+  it('不依赖原文模板，实时、轻量回放、信箱补收都保留通知类型', async () => {
+    const { cooId } = loadOrCreateIdentity(join(ctx.dataDir, IDENTITY_FILE));
+    const notice = (seq: number, action?: string) => ({
+      ...event(seq), type: 'parlor.whisper', from: 'system',
+      data: { mail: { seq, ts: seq, room: 'divination', action } },
+    });
+    source.lobby = [historySyncEvent(notice(1, DIVINATION_REQUEST))];
+    await start();
+    receive({ ...notice(2, DIVINATION_COINS_REQUEST), scope: { kind: 'seat', seatId: 'mine' } });
+    receive({ ...notice(3), scope: { kind: 'seat', seatId: 'mine' } });
+    vi.mocked(ParlorClient.prototype.messageHistory).mockResolvedValue({
+      items: [{ ...mail(3), action: DIVINATION_REQUEST }], seats: [],
+    });
+    await tick();
+    await world!.stop();
+    const disk = new LocalHistory(ctx.dataDir, ctx.cfg.serverUrl, cooId);
+    try {
+      expect(disk.query().messages.map(m => m.text)).toEqual(['消息3', '消息2', '消息1']);
+      expect(disk.query({}, true, 'mail').messages.map(m => m.text)).toEqual([
+        expect.stringContaining('正在等解签'), expect.stringContaining('正在等解卦'), expect.stringContaining('正在等解签'),
+      ]);
+    } finally { disk.close(); }
+  });
+
   it.each([false, true])('首次信箱失败仍落盘，席位恢复后无需重拉即可纠正方向（重启=%s）', async restart => {
     source.lobby = [
       { ...event(1), from: 'previous', data: { name: '孩子' } },

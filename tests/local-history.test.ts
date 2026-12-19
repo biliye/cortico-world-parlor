@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalHistory, type HistoryMessage } from '../src/local-history.ts';
+import { readParentArchive } from '../src/archive-responder.ts';
 
 let dir: string;
 let store: LocalHistory;
@@ -16,6 +17,26 @@ const message = (id: string, ts = 1, extra: Partial<HistoryMessage> = {}): Histo
 });
 
 describe('孩子本机持久消息档案', () => {
+  it.each([
+    ['抽到了第 7 签（中平）', '解签'],
+    ['摇出了本卦「乾」', '解卦'],
+  ])('旧档案中的问卦阁通知按家长可见文案搜索与翻页（%s）', (draw, label) => {
+    const source = { type: 'parlor.whisper', room: 'divination', sender: '问卦阁' };
+    const text = `家长「小满」${draw}。\n请用 parlor_message 回信`;
+    store.append(message('mail:1', 1, { ...source, text }));
+    store.append(message('mail:2', 2, { ...source, text: '普通私聊' }));
+    store.append(message('mail:3', 3, { ...source, direction: 'sent', text: '孩子的解读' }));
+    store.close();
+    expect(readParentArchive(store, { kind: 'mail', search: 'parlor_message' })).toEqual({ messages: [], next: null });
+    expect(readParentArchive(store, { kind: 'mail', search: '正在等' })).toMatchObject({
+      messages: [{ id: 'mail:1', text: expect.stringContaining('正在等' + label) }],
+    });
+    const first = store.query({ limit: 2 }, true, 'mail');
+    expect(first.messages.map(m => m.text)).toEqual(['孩子的解读', '普通私聊']);
+    expect(store.query({ before: first.next! }, true, 'mail').messages[0].text).toContain('正在等' + label);
+    expect(store.query({ search: 'parlor_message' }).messages[0].text).toBe(text);
+  });
+
   it('席位核对只纠正方向，不暴露席位或改写回执，已核对的记录不再参与匹配', () => {
     store.append({ ...message('mine'), pendingActor: 'a' });
     store.append({ ...message('peer'), pendingActor: 'b' });

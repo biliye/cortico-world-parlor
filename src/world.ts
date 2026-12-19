@@ -1259,7 +1259,7 @@ export class ParlorWorld implements World {
   private recordHistoryEvent(event: Pick<RoomEvent, 'seq' | 'ts' | 'type' | 'from' | 'text' | 'data'>, room: string, strict = false): void {
     if (!this.history || this.stopped) return;
     // 多客厅私聊以全局信件号归档，避免跨厅通知与信箱补收记成两封。
-    const mail = event.data?.mail as { seq: number; ts: number; room: string } | undefined;
+    const mail = event.data?.mail as { seq: number; ts: number; room: string; action?: string } | undefined;
     if (this.multiRoom && event.type === 'parlor.whisper' && !mail) return;
     const actor = typeof event.data?.actorSeatId === 'string' ? event.data.actorSeatId : event.from;
     const key = historySeatKey(room, actor);
@@ -1272,6 +1272,7 @@ export class ParlorWorld implements World {
       sender: String(event.data?.actorName || event.data?.name || (mine ? this.seat?.name || '孩子' : event.from === 'system' ? '系统' : event.from)),
       recipient: String(event.data?.to || (event.type === 'parlor.say' ? '客厅' : event.type === 'parlor.table.say' ? '同桌' : '孩子')),
       text: event.text,
+      mailAction: mail?.action,
       private: event.type === 'parlor.table.turn',
       pendingActor: pending ? key : undefined,
     });
@@ -1344,7 +1345,7 @@ export class ParlorWorld implements World {
           type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
           direction: item.fromMe ? 'sent' : 'received', sender: item.fromName,
           recipient: item.fromMe ? `${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}` : this.seat?.name || '孩子',
-          text: item.text, private: item.action === 'mail-turn' });
+          text: item.text, mailAction: item.action, private: item.action === 'mail-turn' });
       }
       // 只有整页成功落盘后推进；崩溃重拉同一页也不会重复。
       if (last > after) {
@@ -2510,7 +2511,7 @@ export class ParlorWorld implements World {
           id: `mail:${item.seq}`, ts: item.ts, room: item.room,
           type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
           direction: 'received', sender: item.fromName, recipient: this.seat?.name ?? '孩子', text: item.text,
-          private: item.action === 'mail-turn',
+          mailAction: item.action, private: item.action === 'mail-turn',
         });
       });
       this.historyWrite(() => this.history?.mark(page.items.map(item => `mail:${item.seq}`), 'lookup'));

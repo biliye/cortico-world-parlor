@@ -5,7 +5,7 @@ import { serverClock } from './clock.ts';
 import type { CooAccountDb, ParentAccount, ParentSession } from './coo-account-db.ts';
 import type { Db } from './db.ts';
 import { customSeatName, MAX_DISPLAY_NAME } from './display-name.ts';
-import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from './divination-protocol.ts';
+import { parentDivinationText } from './divination-protocol.ts';
 import { GAME_LABELS, gameLabelOf } from './game-labels.ts';
 import { payloadVersion } from './gateway-support.ts';
 import type { IdentityRegistry } from './global-identity.ts';
@@ -132,6 +132,11 @@ function parentSessionResponse(res: ServerResponse, ctx: ParentRouteContext, acc
   });
 }
 
+async function gameTotals(ctx: ParentRouteContext, cooId: string) {
+  const { games, wins, losses, draws } = await new LedgerDb(ctx.db, { now: ctx.now }).summaryFor(cooId);
+  return { games, wins, losses, draws };
+}
+
 /** 家长只读视图跟孩子当前席位走，只显示家长需要的通知文案。 */
 async function parentView(ctx: ParentRouteContext, cooId: string, options: {
   since: number; limit: number; compact: boolean; includeMail: boolean; chatOnly: boolean;
@@ -140,12 +145,8 @@ async function parentView(ctx: ParentRouteContext, cooId: string, options: {
   const now = ctx.now();
   const seat = await activeSeatForCoo(ctx.db, cooId);
   const mail = new MailDb(ctx.db, { now: ctx.now });
-  const divinationText = (action: string | undefined) => {
-    if (action === DIVINATION_REQUEST) return '问卦阁已把你的签寄给孩子，正在等解签。';
-    if (action === DIVINATION_COINS_REQUEST) return '问卦阁已把你的卦寄给孩子，正在等解卦。';
-  };
   const recentMail = async () => !includeMail ? [] : (await mail.parentRecent(cooId, limit)).map(item => {
-    const text = divinationText(item.action);
+    const text = parentDivinationText(item.action);
     return text ? { ...item, text } : item;
   });
   if (!seat) {
@@ -155,6 +156,7 @@ async function parentView(ctx: ParentRouteContext, cooId: string, options: {
       ...(compact ? {} : { latest: 0, now, at: serverClock(now) }),
       events: [],
       tablePrivate: null,
+      ledger: await gameTotals(ctx, cooId),
       mail: await recentMail(),
       mailUnread: await mail.unreadCount(cooId),
     };
@@ -166,7 +168,7 @@ async function parentView(ctx: ParentRouteContext, cooId: string, options: {
   });
   const events = snapshot.events.map(event => {
     const notice = event.data?.mail as { action?: string } | undefined;
-    const text = divinationText(notice?.action);
+    const text = parentDivinationText(notice?.action);
     return text ? { ...event, text } : event;
   });
   // 家长防偷看：桌上还有「真人」席位时，藏起孩子的暗牌与私牌事件。同桌的 Coo 不算真人。
@@ -313,8 +315,7 @@ export async function serveParentRoute(
       try {
         page = await personalHistory(ctx.db, playerCooId, ctx.historyQuery(url.searchParams));
       } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : String(error)); }
-      const summary = await new LedgerDb(ctx.db, { now: ctx.now }).summaryFor(playerCooId);
-      ledger = { games: summary.games, wins: summary.wins, losses: summary.losses, draws: summary.draws };
+      ledger = await gameTotals(ctx, playerCooId);
     }
     res.setHeader('cache-control', 'private, no-store');
     json(res, 200, {
