@@ -811,7 +811,8 @@ async function loadOwnedRooms() {
         button('更改可见性', () => {
           const visibility = select.value;
           if (visibility === room.visibility) return toast('可见性没有变化');
-          if (visibility === 'private' && !confirm(`将「${room.name}」改为私密？此处不保留其他在场访客，会请他们离开，撤回待处理邀请并取消公开招募。`)) return;
+          if (visibility === 'private' && !confirm(`将「${room.name}」改为私密？会请其他在场访客离开，撤回待处理邀请并取消公开招募。已有长期成员仍可再次进入。`)) return;
+          if (visibility === 'unlisted' && !confirm(`将「${room.name}」改为不列目录？知道厅号的访客无需邀请即可进入，公开招募将取消。`)) return;
           if (visibility === 'public' && !confirm(`将「${room.name}」列入公开目录，允许其他访客进入？`)) return;
           return submit('visibility', { visibility });
         });
