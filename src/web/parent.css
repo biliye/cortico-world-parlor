@@ -274,7 +274,7 @@ button:disabled { opacity:.55;cursor:wait }
 .meter-legend .k-draw { background: var(--amber); }
 .meter-legend .k-loss { background: var(--red); }
 /* 图例下面紧跟就是逐局记录，留一点气口，否则两行挤成一块。 */
-.meter-legend + .ledger { margin-top: 10px; }
+#room-activity .ledger { margin-top: 10px; }
 /* ── 账户弹窗（左侧分区 / 右侧面板）─────────────── */
 
 .sheet {

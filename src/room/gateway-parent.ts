@@ -133,7 +133,10 @@ function parentSessionResponse(res: ServerResponse, ctx: ParentRouteContext, acc
 }
 
 /** 家长只读视图跟孩子当前席位走，只显示家长需要的通知文案。 */
-async function parentView(ctx: ParentRouteContext, cooId: string, since: number, limit: number, compact: boolean, includeMail = true) {
+async function parentView(ctx: ParentRouteContext, cooId: string, options: {
+  since: number; limit: number; compact: boolean; includeMail: boolean; chatOnly: boolean;
+}) {
+  const { since, limit, compact, includeMail, chatOnly } = options;
   const now = ctx.now();
   const seat = await activeSeatForCoo(ctx.db, cooId);
   const mail = new MailDb(ctx.db, { now: ctx.now });
@@ -158,7 +161,9 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
   }
   const room = await getRoom(ctx.db, seat.roomId);
   const host = await ctx.host(seat.roomId);
-  const snapshot = await host.snapshot(cooId, { since, limit, parentMessagesOnly: compact });
+  const snapshot = await host.snapshot(cooId, {
+    since, limit, parentEvents: chatOnly ? 'chat' : compact ? 'messages' : undefined,
+  });
   const events = snapshot.events.map(event => {
     const notice = event.data?.mail as { action?: string } | undefined;
     const text = divinationText(notice?.action);
@@ -168,8 +173,14 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
   const liveTableId = snapshot.table && snapshot.table.status !== 'ended'
     ? snapshot.table.id ?? snapshot.table.tableId
     : undefined;
+  // 公开快照可能回退到别人的桌或最近结束的桌，不能据此判断孩子在桌。
+  const active = await host.tableLock(cooId);
+  const current = active && active.tableId === liveTableId ? snapshot.table : undefined;
+  const table = compact ? current : snapshot.table;
+  const privateView = compact && (!current || snapshot.tablePrivate?.tableId !== liveTableId)
+    ? null : snapshot.tablePrivate;
   let humanAtTable = false;
-  if (liveTableId) {
+  if (liveTableId && table) {
     const row = await ctx.db.prepare(
       `SELECT 1 AS hit
          FROM table_seats ts
@@ -180,8 +191,7 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
     humanAtTable = !!row;
   }
   const ownerPrivateHidden = !!liveTableId && humanAtTable;
-  const active = await host.tableLock(cooId);
-  const watchTableId = active && snapshot.table?.tableId === active.tableId && !snapshot.table.frozen
+  const watchTableId = active && current && !current.frozen
     && (active.status === 'bidding' || active.status === 'playing')
     ? active.tableId : undefined;
   return {
@@ -192,14 +202,14 @@ async function parentView(ctx: ParentRouteContext, cooId: string, since: number,
       ? events.filter((event) => event.type !== 'parlor.table.turn')
       : events,
     ...(compact ? {} : { tables: snapshot.tables ?? [] }),
-    ...(snapshot.table ? {
+    ...(table ? {
       table: compact
-        ? { label: snapshot.table.label, game: snapshot.table.game, text: snapshot.table.text }
-        : snapshot.table,
+        ? { label: table.label, game: table.game, text: table.text, status: table.status }
+        : table,
     } : {}),
     ...(watchTableId ? { watchTableId } : {}),
-    tablePrivate: ownerPrivateHidden || !snapshot.tablePrivate ? null
-      : compact ? { text: snapshot.tablePrivate.text } : snapshot.tablePrivate,
+    tablePrivate: ownerPrivateHidden || !privateView ? null
+      : compact ? { text: privateView.text } : privateView,
     ...(snapshot.ledger ? { ledger: snapshot.ledger } : {}),
     ledgerRoom: snapshot.ledgerRoom ?? [],
     mailUnread: snapshot.mailUnread ?? 0,
@@ -325,7 +335,10 @@ export async function serveParentRoute(
     const since = Number(url.searchParams.get('since') ?? 0) || 0;
     const limit = Number(url.searchParams.get('limit') ?? 30) || 30;
     const compact = url.searchParams.get('view') === 'compact-v1';
-    const view = await parentView(ctx, session.account.cooId, since, limit, compact, !compact || url.searchParams.get('mail') !== 'none');
+    const includeMail = !compact || url.searchParams.get('mail') !== 'none';
+    // 新页通过 mail 单独读取信件。旧页未指定筛选时保留原有消息流。
+    const chatOnly = compact && (!includeMail || url.searchParams.get('events') === 'chat');
+    const view = await parentView(ctx, session.account.cooId, { since, limit, compact, includeMail, chatOnly });
     res.setHeader('cache-control', 'private, no-store');
     if (!compact) {
       json(res, 200, view, req);

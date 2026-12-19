@@ -44,7 +44,7 @@ export interface EventQuery {
   interval?: EventInterval;
   since?: number;
   limit?: number;
-  parentMessagesOnly?: boolean;
+  parentEvents?: 'messages' | 'chat';
 }
 
 interface EventRow {
@@ -392,7 +392,8 @@ export class EventDb {
          AND e.seq > ?
          AND (e.seq <= COALESCE(?, 2147483647))
          AND (e.scope_kind IN ('room','hall') OR a.coo_id IS NOT NULL)
-         ${query.parentMessagesOnly ? `AND (e.type NOT LIKE 'parlor.table.%' OR e.type = 'parlor.table.say')
+         ${query.parentEvents === 'chat' ? "AND e.type IN ('parlor.say', 'parlor.table.say')" : ''}
+         ${query.parentEvents === 'messages' ? `AND (e.type NOT LIKE 'parlor.table.%' OR e.type = 'parlor.table.say')
            AND (e.type NOT IN ('parlor.joined', 'parlor.left')
                 OR (e.data_json -> 'presenceWeb') IS DISTINCT FROM 'false'::jsonb)` : ''}
        ORDER BY e.seq ${order}

@@ -647,7 +647,7 @@ function loadView() {
   if (viewRequest) return viewRequest;
   clearTimeout(timer);
   const generation = viewGeneration;
-  const query = new URLSearchParams({ limit: String(VIEW_LIMIT), view: 'compact-v1' });
+  const query = new URLSearchParams({ limit: String(VIEW_LIMIT), view: 'compact-v1', events: 'chat' });
   const includeMail = byId('mail-panel').open;
   if (!includeMail) query.set('mail', 'none');
   if (viewVersions) {
@@ -911,21 +911,28 @@ ui.log.addEventListener('scroll', () => {
   if (ui.log.scrollHeight - ui.log.clientHeight - ui.log.scrollTop < 4) byId('catchup').hidden = true;
 });
 
+function tableActivity(table) {
+  if (!table) return '';
+  const status = table.status === 'open' ? '等人开局' : '在桌上';
+  return status + ' · ' + (table.label || table.game || '牌桌活动');
+}
+
 function renderFeed(view) {
   const messages = chatEvents(view);
   const recent = messages.at(-1);
-  const key = JSON.stringify([view.room?.id, view.seat?.id, recent?.seq, view.ledgerRoom, view.table?.label]);
+  const activity = tableActivity(view.table);
+  const key = JSON.stringify([view.room?.id, view.seat?.id, recent?.seq, view.ledgerRoom, activity]);
   if (key === feedKey) return;
   feedKey = key;
   const feed = byId('timeline');
-  const rows = (view.ledgerRoom || []).slice(0, 4).map(item => ({ ts: item.ts, text: item.text }));
+  const rows = (view.ledgerRoom || []).slice(0, 4).map(item => ({ ts: item.ts, text: '本厅公开动态 · ' + item.text }));
   if (view.seat?.joinedAt) rows.push({ ts: view.seat.joinedAt, text: '进入' + ui.roomName.textContent });
   if (recent) {
     const names = [...new Set(messages.slice(-12).map(m => m.data?.name).filter(Boolean))];
     rows.push({ ts: recent.ts, text: names.length ? '最近发言 · ' + names.slice(-3).join('、') : '最近的客厅聊天', chat: true });
   }
   rows.sort((a,b) => b.ts - a.ts);
-  if (view.table) rows.unshift({ text: '在桌上 · ' + (view.table.label || view.table.game || '牌桌活动') });
+  if (activity) rows.unshift({ text: activity });
   const nodes = rows.map(item => {
     const line = el('li');
     const content = el(item.chat ? 'button' : 'div', 'summary', item.text);
@@ -961,8 +968,7 @@ function render(view) {
   ui.roomName.textContent = room ? (room.kind === 'hall' ? '大厅' : room.name) : '暂时不在客厅';
   ui.roomSeat.textContent = seat ? seat.name + (seat.handle ? ' #' + seat.handle : '') + ' · ' + ui.roomName.textContent : '';
   ui.leaveSeat.hidden = !seat;
-  byId('description').textContent = table ? '当前牌桌 · ' + (table.label || table.game || '游戏')
-    : seat ? '暂时没有在玩的牌局。' : '仍可查看信箱和档案。';
+  byId('description').textContent = tableActivity(table) || (seat ? '暂时没有在玩的牌局。' : '仍可查看信箱和档案。');
   byId('details').hidden = !table;
   byId('archive-state').textContent = view.archiveOnline ? '本机档案已连接' : '本机档案未连接';
   byId('unread-count').textContent = String(view.mailUnread || 0);
@@ -981,7 +987,7 @@ function render(view) {
 function renderTable(view) {
   const table = view.table;
   ui.tableStatus.textContent = table ? (table.label || table.game || '牌桌') : '空闲';
-  ui.tableText.textContent = table ? (table.text || '') : '现在没有桌子。';
+  ui.tableText.textContent = table ? (table.text || '') : '孩子暂时没有上桌。';
   if (ui.tableWatchEntry && ui.tableWatch) {
     ui.tableWatchEntry.hidden = !view.watchTableId;
     if (view.watchTableId) ui.tableWatch.href = '/play?' + new URLSearchParams({ parentWatch: view.watchTableId });
@@ -1060,6 +1066,7 @@ function renderLedger(view) {
     }
   }
 
+  byId('room-activity').hidden = !view.ledgerRoom?.length;
   clear(ui.ledgerRoom);
   for (const entry of view.ledgerRoom || []) {
     const item = el('li');

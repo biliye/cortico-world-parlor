@@ -48,13 +48,14 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
   const renderer = runInNewContext(source + `
     mountGuestInvites = () => {};
     render = captureRender;
-    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
+    ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
     mountStoryArchive: vi.fn(),
     location,
     history: { replaceState: vi.fn((_state, _title, path: string) => { location.href = new URL(path, location).href; }) },
   }) as { renderMail(view: unknown): void; renderLog(view: unknown): void; loadView(): Promise<boolean>;
+    renderFeed(view: unknown): void; renderLedger(view: unknown): void;
     playAsParent(button: { disabled: boolean }): Promise<void>;
     showView(account: { displayName: string }): void;
     saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
@@ -219,6 +220,26 @@ it('反馈页遇到失效席位时可以凭家长会话提交', async () => {
   ]);
 });
 describe('家长页消息渲染', () => {
+  it('同一游戏从等人到开局再到结束时更新近况，公开动态与孩子的战绩分列', () => {
+    const { renderFeed, renderLedger, nodes } = mount();
+    const view = { ledger: { games: 0 }, ledgerRoom: [{ ts: 1, text: '甲胜乙负' }] };
+    const summaries = () => nodes.get('timeline')!.children.map(row => row.children[2].textContent);
+    const publicEntry = '本厅公开动态 · 甲胜乙负';
+    renderFeed({ ...view, table: { label: '五子棋', status: 'open' } });
+    expect(summaries()).toEqual(['等人开局 · 五子棋', publicEntry]);
+    renderFeed({ ...view, table: { label: '五子棋', status: 'playing' } });
+    expect(summaries()).toEqual(['在桌上 · 五子棋', publicEntry]);
+    renderFeed(view);
+    expect(summaries()).toEqual([publicEntry]);
+    renderLedger(view);
+    expect(nodes.get('ledger-line')!.textContent).toBe('还没有战绩。');
+    expect(nodes.get('room-activity')!.hidden).toBe(false);
+    expect(nodes.get('ledger-room')!.children[0].children[1].textContent).toBe('甲胜乙负');
+    renderLedger({});
+    expect(nodes.get('room-activity')!.hidden).toBe(true);
+    expect(nodes.get('ledger-room')!.children).toHaveLength(0);
+  });
+
   it('合并版本响应、清空已失效的私牌与历史，并在后台降频', async () => {
     const versions = { state: 's1', events: 'e1', mail: 'm1' };
     const state = { room: { id: 'lobby' }, tablePrivate: { text: '暗牌' }, watchTableId: 'old-table' };
@@ -234,6 +255,7 @@ describe('家长页消息渲染', () => {
     await first;
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]?.[0]).toContain('mail=none');
+    expect(fetch.mock.calls[0]?.[0]).toContain('events=chat');
     expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 3000);
     document.hidden = true;
     await loadView();
