@@ -64,29 +64,45 @@ export class ParlorHttpError extends Error {
   }
 }
 
+function connectionDetail(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' && /^(?:E|UND_ERR_)[A-Z0-9_]{2,60}$/.test(code)) return code;
+  if (!(error instanceof Error)) return '';
+  const { message } = error;
+  if (error.name === 'TimeoutError' || /timed? ?out/i.test(message)) return '连接超时';
+  if (/connection closed/i.test(message)) return 'connection closed';
+  if (/socket hang up|connection reset/i.test(message)) return '连接被重置';
+  if (/connection refused/i.test(message)) return 'ECONNREFUSED';
+  if (/certificate/i.test(message)) return '证书校验失败';
+  if (/handshake|TLS/i.test(message)) return 'TLS 握手失败';
+  return '';
+}
+
+function connectionHint(target: URL | null, detail: string, timeout: boolean): string {
+  const local = /^(?:localhost\.?|127\.\d+\.\d+\.\d+|\[::1\])$/.test(target?.hostname ?? '');
+  if (local || detail.includes('ECONNREFUSED')) return '请检查茶室网关是否已启动、地址和端口是否正确，端口是否可达。';
+  if (/ENOTFOUND|EAI_AGAIN/.test(detail)) return '请检查服务器域名、DNS 和代理设置。';
+  if (!timeout && !/ECONNRESET|EPROTO|TLS|SSL|重置/.test(detail)) return '请检查网关服务和网络连接。';
+  const https = target?.protocol === 'https:';
+  return (https ? '检查代理和安全软件的 HTTPS 扫描。' : '检查代理设置。')
+    + '排查路径 MTU（Windows 可用 ping -f -l 1472 <主机>），必要时临时测试 MTU 1400。'
+    + (https ? '仅为定位握手问题，可在单次进程试用 NODE_OPTIONS=--tls-max-v1.2，测试后恢复。' : '');
+}
+
 function connectionError(url: string, error: unknown, signal?: AbortSignal | null): Error {
   const reason = signal?.reason;
   const timedOut = reason?.name === 'TimeoutError' || (error instanceof Error && error.name === 'TimeoutError');
   if (signal?.aborted && reason?.name !== 'TimeoutError') throw reason;
   if (!timedOut && error instanceof Error && error.name === 'AbortError') return error;
 
-  // 底层异常可能包含完整 URL、代理凭据或请求头。对外只展示结构化错误码和脱敏路径。
-  const cause = error instanceof Error ? error.cause : undefined;
-  const code = (cause as { code?: unknown } | null)?.code;
-  const message = cause instanceof Error ? cause.message : error instanceof Error ? error.message : '';
-  const detail = typeof code === 'string' && /^(?:E|UND_ERR_)[A-Z0-9_]{2,60}$/.test(code) ? code
-    : /timed? ?out/i.test(message) ? '连接超时'
-    : /connection closed/i.test(message) ? 'connection closed'
-    : /socket hang up|connection reset/i.test(message) ? '连接被重置'
-    : /certificate/i.test(message) ? '证书校验失败'
-    : /handshake|TLS/i.test(message) ? 'TLS 握手失败' : '';
+  // 双栈建连可能同时返回拒绝和超时。只显示错误码或固定短语，不拼接含凭据的原文。
+  const cause = error instanceof Error ? error.cause ?? error : error;
+  const failures = cause instanceof AggregateError ? cause.errors : [];
+  const detail = [...new Set([...failures, cause].map(connectionDetail).filter(Boolean))].join('、') || connectionDetail(error);
   const timeout = timedOut || /TIMEOUT|TIMEDOUT|超时/.test(detail);
   const target = URL.parse(url);
   const address = target ? target.origin + target.pathname : '茶室网关';
-  const hint = detail === 'ENOTFOUND' || detail === 'EAI_AGAIN'
-    ? '请检查服务器域名、DNS 和代理设置。'
-    : '检查代理和安全软件的 HTTPS 扫描。排查路径 MTU（Windows 可用 ping -f -l 1472 <主机>），必要时临时测试 MTU 1400。'
-      + (target?.protocol === 'https:' ? '仅为定位握手问题，可在单次进程试用 NODE_OPTIONS=--tls-max-v1.2，测试后恢复。' : '');
+  const hint = connectionHint(target, detail, timeout);
   return new Error(`茶室请求${timeout ? '超时' : '失败'} ${address}${detail ? '（' + detail + '）' : ''}。${hint}`, { cause: error });
 }
 

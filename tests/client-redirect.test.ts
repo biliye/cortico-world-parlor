@@ -48,6 +48,43 @@ it('失败信息不回显账号、查询参数或令牌，区分 DNS、超时和
   } finally { stub.mockRestore(); }
 });
 
+it('双栈建连失败保留各路错误码、识别超时且不输出原文', async () => {
+  const errors = ['ECONNREFUSED', 'ETIMEDOUT'].map(code => Object.assign(new Error('secret=hidden'), { code }));
+  const failure = new TypeError('fetch failed', { cause: new AggregateError(errors, '') });
+  const stub = vi.spyOn(globalThis, 'fetch').mockRejectedValue(failure);
+  try {
+    const error = await new ParlorClient('https://parlor.test').rooms().catch(e => e);
+    expect(error.cause).toBe(failure);
+    expect(error.message).toMatch(/超时.*ECONNREFUSED.*ETIMEDOUT.*端口/);
+    expect(error.message).not.toMatch(/hidden|secret|MTU|NODE_OPTIONS/);
+  } finally { stub.mockRestore(); }
+});
+
+it.each([
+  ['http://127.0.0.1:8790', 'connection closed', /connection closed.*端口/],
+  ['https://localhost', 'ETIMEDOUT', /超时.*ETIMEDOUT.*端口/],
+  ['http://[::1]', 'ECONNRESET', /ECONNRESET.*端口/],
+  ['https://parlor.test', 'ECONNREFUSED', /ECONNREFUSED.*端口/],
+  ['https://parlor.test', 'fetch failed', /网关服务/],
+] as const)('本机、端口拒绝或未知错误不误导修改 TLS 和 MTU %s %s', async (url, detail, expected) => {
+  const failure = Object.assign(new Error(detail + '?secret=hidden'), { code: detail.startsWith('E') ? detail : undefined });
+  const stub = vi.spyOn(globalThis, 'fetch').mockRejectedValue(failure);
+  try {
+    const error = await new ParlorClient(url).rooms().catch(e => e);
+    expect(error.message).toMatch(expected);
+    expect(error.message).not.toMatch(/hidden|MTU|HTTPS 扫描|NODE_OPTIONS/);
+  } finally { stub.mockRestore(); }
+});
+
+it('远端 HTTP 超时不给出 HTTPS 专属指引', async () => {
+  const stub = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Object.assign(new Error(), { code: 'ETIMEDOUT' }));
+  try {
+    const error = await new ParlorClient('http://parlor.test').rooms().catch(e => e);
+    expect(error.message).toMatch(/超时.*代理/);
+    expect(error.message).not.toMatch(/HTTPS 扫描|NODE_OPTIONS/);
+  } finally { stub.mockRestore(); }
+});
+
 async function listen(server: Server): Promise<string> {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
