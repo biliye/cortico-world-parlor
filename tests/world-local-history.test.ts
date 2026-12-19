@@ -1,5 +1,6 @@
 import { toolForOperation } from './helpers/tool-operations.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { ParlorClient } from '../src/room/client.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 import { loadOrCreateIdentity, IDENTITY_FILE } from '../src/room/identity.ts';
 import { FakeHost } from './helpers/fake-host.ts';
+import { ownerKeyBinding } from '../src/world-storage.ts';
 import { pgServerStorage } from './helpers/pg.ts';
 import { LocalHistory, type HistoryMessage } from '../src/local-history.ts';
 import type { StoryArchive, StoryPage, StoryState } from '../src/room/story-protocol.ts';
@@ -30,6 +32,147 @@ const messages = async (): Promise<HistoryMessage[]> => {
 };
 
 describe('World 本地消息档案端到端', () => {
+  const setupRelay = async () => {
+    dir = mkdtempSync(join(tmpdir(), 'parlor-relay-'));
+    server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });
+    await server.listen();
+    const base = server.url;
+    const ctx = fakeWorldContext(PARLOR, { scratchDir: dir });
+    const secrets: Record<string, string> = { PARLOR_INVITE_CODE: 'inv' };
+    ctx.secret = key => secrets[key] ?? '';
+    ctx.storeSecret = (key, value) => { secrets[key] = value; };
+    ctx.cfg.serverUrl = ctx.cfg.identityUrl = base;
+    ctx.cfg.room = 'lobby'; ctx.cfg.seatName = '小满';
+    expect(ctx.cfg.parentArchive).toBe(false);
+    ctx.cfg.parentArchive = true;
+    const identity = loadOrCreateIdentity(join(ctx.dataDir, IDENTITY_FILE));
+    const child = new ParlorClient(base, identity);
+    const first = await child.join('inv', { name: '小满', tier: 'off' }, 'lobby');
+    secrets.PARLOR_SEAT_TOKEN = first.token;
+    secrets.PARLOR_OWNER_TOKEN = first.ownerKey!;
+    secrets.PARLOR_OWNER_TOKEN_ISSUER = ownerKeyBinding(base + '|' + identity.cooId, first.ownerKey!);
+    const headers = { 'content-type': 'application/json' };
+    const session = await fetch(base + '/v1/parent/session', { method: 'POST', headers, body: JSON.stringify({ key: first.ownerKey }) });
+    const cookie = session.headers.get('set-cookie')!.split(';')[0];
+    const accountId = (await session.json() as { account: { id: string } }).account.id;
+    const query = (q: unknown, account = accountId, signal?: AbortSignal) => fetch(base + '/v1/parent/archive', {
+      method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ accountId: account, query: q }), signal,
+    });
+    const status = async () => (await (await fetch(base + '/v1/parent/view?view=compact-v1&mail=none', { headers: { cookie } })).json() as
+      { state: { archiveOnline: boolean } }).state.archiveOnline;
+    return { base, ctx, identity, child, first, query, cookie, status };
+  };
+
+  it.each([
+    ['lot', '解签', false],
+    ['lot', '解签', true],
+    ['coins', '解卦', false],
+    ['coins', '解卦', true],
+  ] as const)('问卦阁 %s 的%s指令仅留在本机，近期与历史文案一致（在线=%s）', async (method, label, online) => {
+    const { base, ctx, child, first, query, cookie, status } = await setupRelay();
+    const start = async () => {
+      world = PARLOR.create(ctx);
+      await world.start(new FakeHost());
+      await until(async () => !(await world!.webUi!().invoke!('history', 'info', []) as { syncing: boolean }).syncing);
+    };
+    if (online) await start();
+    else expect(await child.leaveSeat(first.seat.id)).toMatchObject({ left: true });
+    let castId: string | undefined;
+    for (let step = 1; step <= (method === 'coins' ? 6 : 1); step++) {
+      const reply = await fetch(base + '/v1/divination/draw', {
+        method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ method, requestId: randomUUID(), step, castId }),
+      });
+      expect(reply.status).toBe(200);
+      castId = (await reply.json() as { cast?: { id: string } }).cast?.id;
+    }
+    if (!online) await start();
+    await until(async () => (await messages()).some(m => m.text.includes('parlor_message')));
+    const recent = await fetch(base + '/v1/parent/view?view=compact-v1', { headers: { cookie } });
+    const { mail } = await recent.json() as { mail: { text: string }[] };
+    expect(mail[0].text).toContain('正在等' + label);
+    const archived = await query({ kind: 'mail' });
+    expect(archived.status).toBe(200);
+    expect(await archived.json()).toMatchObject({ messages: [{ text: mail[0].text }] });
+    expect(await (await query({ kind: 'mail', search: 'parlor_message' })).json()).toEqual({ messages: [], next: null });
+    // 等设备重新挂上长轮询，再确认停用后网关已释放通道。
+    await until(status);
+    await world!.stop(); world = undefined;
+    await until(async () => !await status());
+  }, 25_000);
+
+  it('家长取消查档后立即重开，旧回复失效且新查询一次成功', async () => {
+    const { ctx, query, status } = await setupRelay();
+    world = PARLOR.create(ctx);
+    await world.start(new FakeHost());
+    await until(status);
+    const controller = new AbortController();
+    const original = ParlorClient.prototype.replyArchive;
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const replies = vi.spyOn(ParlorClient.prototype, 'replyArchive').mockImplementationOnce(async function (this: ParlorClient, ...args) {
+      await blocked;
+      return original.apply(this, args);
+    });
+    try {
+      const pending = query({ kind: 'stories' }, undefined, controller.signal);
+      await until(async () => replies.mock.calls.length === 1);
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await until(async () => !await status());
+      const next = query({ kind: 'chat', room: 'empty' });
+      // 留出 500ms 模拟在途回复；额外退避 1s 会错过网关的 1200ms 等待期。
+      await new Promise(resolve => setTimeout(resolve, 500));
+      release();
+      await expect(replies.mock.results[0].value).rejects.toMatchObject({ status: 404 });
+      const response = await next;
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ messages: [], next: null });
+    } finally {
+      release();
+      replies.mockRestore();
+      await until(status);
+      await world.stop(); world = undefined;
+      await until(async () => !await status());
+    }
+  }, 20_000);
+
+  it('家长只读中转本机聊天、私聊、说书和插图，关闭后离线', async () => {
+    const { base, ctx, identity, first, query, status } = await setupRelay();
+    const history = new LocalHistory(ctx.dataDir, base, identity.cooId);
+    for (const [index, type] of ['parlor.say','parlor.whisper','parlor.table.turn','parlor.say'].entries()) {
+      history.append({ id: 'sample' + index, room: 'old', ts: 123 + index, sender: '小满', recipient: '白桃',
+        direction: 'sent', text: '记录' + index, type, private: index === 3 });
+    }
+    history.saveStory({ id: 'old', title: '过河', speaker: '白桃', startedAt: 1, endedAt: 2, snacks: 0,
+      parts: [{ seq: 1, text: '小狐狸', blocks: [{ type: 'image', imageId: 'fox' }] }] });
+    history.saveImage('old','fox',Buffer.from('fox'));
+    history.close();
+    expect(await status()).toBe(false);
+    world = PARLOR.create(ctx);
+    await world.start(new FakeHost());
+    await until(status);
+    expect((await query({ kind: 'chat' }, 'other')).status).toBe(403);
+    expect((await query({ kind: 'file' })).status).toBe(400);
+    expect((await fetch(base + '/v1/me/archive/poll', { headers: { authorization: 'Bearer ' + first.token } })).status).toBe(403);
+    const page = async (q: unknown) => {
+      const reply = await query(q);
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get('cache-control')).toContain('no-store');
+      return reply.json();
+    };
+    expect(await page({ kind: 'chat', room: 'old' })).toMatchObject({ messages: [{ text: '记录0' }] });
+    expect(await page({ kind: 'mail', room: 'old' })).toMatchObject({ messages: [{ text: '记录1' }] });
+    expect(await page({ kind: 'activity', room: 'old' })).toMatchObject({ messages: [{ text: '记录0' }] });
+    expect(await page({ kind: 'stories' })).toMatchObject({ rounds: [{ id: 'old' }] });
+    expect(await page({ kind: 'story', id: 'old' })).toMatchObject({ parts: [{ text: '小狐狸' }] });
+    expect(await page({ kind: 'image', id: 'old', imageId: 'fox' })).toEqual({ webp: 'Zm94' });
+    expect((await query({ kind: 'image', id: 'wrong', imageId: 'fox' })).status).toBe(404);
+    await world.stop(); world = undefined;
+    await until(async () => !await status());
+    expect((await query({ kind: 'stories' })).status).toBe(504);
+  }, 25_000);
+
   it('信箱首次不可用时补收同厅旧席位的发言，重启后自动归入收发对话', async () => {
     dir = mkdtempSync(join(tmpdir(), 'parlor-seat-history-'));
     server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });

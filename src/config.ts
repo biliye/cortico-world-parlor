@@ -6,6 +6,7 @@ export interface ParlorConfigSection {
   enabled: boolean;
   /** 空 = 由这个 World 自己开一台客厅；填 http(s) 地址 = 连别人的。默认连房主的服务器。 */
   serverUrl: string;
+  parentArchive?: boolean;
   /** 统一身份服务；默认官方服务，普通用户不用配置。 */
   identityUrl?: string;
   /**
@@ -49,6 +50,7 @@ export const DEFAULT_ROOM_ID = 'hall';
 export const PARLOR_DEFAULTS: ParlorConfigSection = {
   enabled: false,
   serverUrl: DEFAULT_SERVER_URL,
+  parentArchive: false,
   identityUrl: DEFAULT_SERVER_URL,
   inviteCode: DEFAULT_INVITE_CODE,
   room: DEFAULT_ROOM_ID,
@@ -69,6 +71,11 @@ export const PARLOR_CONFIG_GROUP: ConfigGroup = {
     title: '客厅',
     description: '一个共享房间。默认连房主的 https://parlor.com.cn；把地址清空就由这个 World 自己开一台。',
     properties: {
+      'worlds.parlor.parentArchive': {
+        type: 'boolean', title: '允许家长远程查看本机茶室档案',
+        description: '默认关闭。允许绑定的家长通过当前网关查看已保存的聊天、私聊、说书和插图。网关能读取中转内容。修改后重启扩展生效。',
+        'x-hot': false,
+      },
       'worlds.parlor.serverUrl': {
         type: 'string',
         title: '服务器地址',

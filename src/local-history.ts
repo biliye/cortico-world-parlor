@@ -3,6 +3,9 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import {
+  DIVINATION_COINS_REQUEST, DIVINATION_NAME, DIVINATION_REQUEST, DIVINATION_ROOM, parentDivinationText,
+} from './room/divination-protocol.ts';
 import type { StoryArchive, StoryCursor, StoryPage, StorySummary } from './room/story-protocol.ts';
 // 与现有 SQLite 适配器一致，避免 Vite 5 把 node:sqlite 误识别成外部包。
 const { DatabaseSync: NativeDatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
@@ -57,6 +60,7 @@ export class LocalHistory {
       CREATE INDEX IF NOT EXISTS history_time ON messages(ts DESC, id DESC);
       CREATE INDEX IF NOT EXISTS history_room_time ON messages(room, ts DESC, id DESC);
       CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, delivery TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mail_notices (message_id TEXT PRIMARY KEY, action TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pending_actors (message_id TEXT PRIMARY KEY, seat_key TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS room_names (room TEXT PRIMARY KEY, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS story_images (
@@ -69,6 +73,16 @@ export class LocalHistory {
         id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, summary TEXT NOT NULL, parts TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS local_story_time ON stories(ended_at DESC, id DESC);`);
+    db.function('parent_mail_text', { deterministic: true }, (action, room, direction, sender, text) => {
+      if (direction !== 'received') return text;
+      // 旧档案没有 action。只认问卦阁寄来的旧模板，避免误改同名玩家的普通私聊。
+      if (!action && room === DIVINATION_ROOM && sender === DIVINATION_NAME && typeof text === 'string'
+        && text.startsWith('家长「') && text.includes('parlor_message')) {
+        if (text.includes('」摇出了本卦「')) action = DIVINATION_COINS_REQUEST;
+        else if (text.includes('」抽到了第 ')) action = DIVINATION_REQUEST;
+      }
+      return parentDivinationText(action) ?? text;
+    });
     // 老版本只保留图文块。一次性登记旧插图，后续重试独立于正文游标。
     if (!db.prepare("SELECT 1 FROM progress WHERE key='images:v1'").get()) {
       db.exec(`BEGIN IMMEDIATE;
@@ -83,26 +97,27 @@ export class LocalHistory {
     return db;
   }
 
-  append(message: HistoryMessage & { pendingActor?: string }): void {
+  append(message: HistoryMessage & { pendingActor?: string; mailAction?: string }): void {
     if (!message.id || !Number.isSafeInteger(message.ts) || message.ts < 0) throw new Error('消息时间或编号无效');
-    const { pendingActor } = message;
+    const { pendingActor, mailAction } = message;
+    const notice = message.type === 'parlor.whisper' && parentDivinationText(mailAction) ? mailAction : undefined;
     const db = this.open();
     // 回放可能早于历史席位清单。补收确认本人发出后只修正方向，不能反向覆盖或重写正文。
     const insert = db.prepare(`INSERT INTO messages
       (id,ts,room,type,direction,sender,recipient,text,private) VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET direction='sent'
       WHERE messages.direction='received' AND excluded.direction='sent'`);
-    // 游标推进后可能再也收不到同一事件，待核对的席位与正文必须一起落盘。
-    if (pendingActor) db.exec('BEGIN IMMEDIATE');
+    // 通知标记和待核对席位与正文一起落盘。补收也可以给已有记录补齐标记。
+    const atomic = pendingActor || notice;
+    if (atomic) db.exec('BEGIN IMMEDIATE');
     try {
       insert.run(message.id, message.ts, message.room, message.type, message.direction,
         message.sender, message.recipient, message.text, message.private ? 1 : 0);
-      if (pendingActor) {
-        db.prepare('INSERT OR IGNORE INTO pending_actors VALUES (?,?)').run(message.id, pendingActor);
-        db.exec('COMMIT');
-      }
+      if (notice) db.prepare('INSERT OR IGNORE INTO mail_notices VALUES (?,?)').run(message.id, notice);
+      if (pendingActor) db.prepare('INSERT OR IGNORE INTO pending_actors VALUES (?,?)').run(message.id, pendingActor);
+      if (atomic) db.exec('COMMIT');
     } catch (error) {
-      if (pendingActor) db.exec('ROLLBACK');
+      if (atomic) db.exec('ROLLBACK');
       throw error;
     }
   }
@@ -191,10 +206,13 @@ export class LocalHistory {
       ON CONFLICT(key) DO UPDATE SET seq=MAX(progress.seq,excluded.seq)`).run(key, seq);
   }
 
-  query(input: HistoryQuery = {}, hidePrivate = false) {
+  query(input: HistoryQuery = {}, hidePrivate = false, scope?: 'chat' | 'mail' | 'activity') {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('查询条件无效');
     const clauses: string[] = [];
     const values: SQLInputValue[] = [];
+    if (scope === 'chat') clauses.push("type IN ('parlor.say','parlor.table.say')");
+    if (scope === 'mail') clauses.push("type='parlor.whisper'");
+    if (scope === 'activity') clauses.push("type IN ('parlor.say','parlor.table.say','parlor.joined','parlor.left','parlor.table.start','parlor.table.end')");
     for (const [key, op] of [['from', '>='], ['until', '<']] as const) {
       if (input[key] === undefined) continue;
       if (!Number.isSafeInteger(input[key]) || input[key]! < 0) throw new Error('查询时间无效');
@@ -223,7 +241,13 @@ export class LocalHistory {
     if (input.hidePresence === true) clauses.push("type NOT IN ('parlor.joined', 'parlor.left')");
     if (hidePrivate) clauses.push('private=0');
     const limit = Math.max(1, Math.min(200, Math.trunc(Number(input.limit)) || 100));
-    const rows = this.open().prepare(`SELECT messages.*, delivery FROM messages LEFT JOIN receipts ON message_id=id
+    // 先投影家长可见的正文，再按关键词和游标选页。孩子本机查询仍读原文。
+    const source = scope === 'mail' ? `(
+      SELECT id,ts,room,type,direction,sender,recipient,private,
+        parent_mail_text(action,room,direction,sender,text) AS text
+      FROM messages LEFT JOIN mail_notices ON mail_notices.message_id=messages.id
+    )` : 'messages';
+    const rows = this.open().prepare(`SELECT m.*, delivery FROM ${source} AS m LEFT JOIN receipts ON message_id=id
       ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''} ORDER BY ts DESC,id DESC LIMIT ?`)
       .all(...values, limit + 1);
     const messages = rows.slice(0, limit).map(row => ({ ...row, private: Boolean(row.private) })) as unknown as HistoryMessage[];

@@ -7,30 +7,12 @@
   <meta name="color-scheme" content="light">
   <meta name="referrer" content="no-referrer">
   <title>客厅 · 家长</title>
-  <link rel="stylesheet" href="/parent/assets/parent.css?v=0.60.0">
+  <link rel="stylesheet" href="/parent/assets/parent.css?v=0.60.0&amp;rev=3">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" width="0" height="0" focusable="false">
-    <symbol id="i-lamp" viewBox="0 0 16 16">
-      <path d="M4 2h8v2H4zM3 4h10v2H3zM6 6h4v6H6zM4 12h8v2H4z" fill="currentColor"/>
-    </symbol>
     <symbol id="i-seat" viewBox="0 0 16 16">
       <path d="M6 2h4v2H6zM5 4h6v2H5zM5 6h6v4H5zM4 10h8v2H4zM4 12h2v2H4zM10 12h2v2h-2z" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-table" viewBox="0 0 16 16">
-      <path d="M2 4h12v2H2zM3 6h2v6H3zM11 6h2v6h-2zM5 7h6v2H5z" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-mail" viewBox="0 0 16 16">
-      <path d="M2 3h12v2H2zM2 3v10h2V7l4 3 4-3v6h2V3zM2 13h12v1H2z" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-chip" viewBox="0 0 16 16">
-      <path d="M4 4h8v2H4zM3 6h10v4H3zM4 10h8v2H4zM6 2h1v2H6zM9 2h1v2H9zM6 12h1v2H6zM9 12h1v2H9z" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-lock" viewBox="0 0 16 16">
-      <path d="M5 2h6v2H5zM4 4h2v3H4zM10 4h2v3h-2zM3 7h10v7H3z" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-refresh" viewBox="0 0 16 16">
-      <path d="M11 3h3v3h-2V5H9V3zM5 4h4v2H5zM3 6h2v4H3zM5 11h4v2H5zM9 10h2v3H9z" fill="currentColor"/>
     </symbol>
     <symbol id="i-user" viewBox="0 0 16 16">
       <path d="M6 2h4v2H6zM5 4h6v2H5zM5 6h6v1H5zM4 8h8v2H4zM3 10h10v4H3z" fill="currentColor"/>
@@ -48,23 +30,42 @@
 
   <a class="skip-link" href="#main">跳到主要内容</a>
 
-  <header class="hud">
-    <a class="brand" href="/" title="回鲸语会馆首页" aria-label="鲸语会馆 · 回首页">
-      <span class="brand-plate" aria-hidden="true"><svg width="16" height="16"><use href="#i-lamp"/></svg></span>
-      <span class="brand-text">
-        <span class="brand-name">客厅 · 家长</span>
-        <span class="brand-sub">只看，不打扰</span>
-      </span>
-    </a>
-    <div class="hud-links">
+<svg width="0" height="0" aria-hidden="true" class="sprite">
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="chat-icon" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-8l-6 4v-4q-2 0-2-2V6q0-2 2-2Z M7 9h10M7 13h6"/></symbol>
+<symbol id="mail-icon" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M6 4h12q0 11-6 11T6 4Zm0 2H2q0 6 6 6m10-6h4q0 6-6 6m-4 3v5m-5 0h10"/></symbol>
+</svg>
+
+  <header class="hud"><div class="wrap top">
+  <a class="brand" href="/"><svg width="38" height="36" viewBox="0 0 32 28" shape-rendering="crispEdges" aria-hidden="true">
+<path fill="#275e56" d="M2 13h2V9h4V7h8v2h3v3h2v4h3v-5h-2V7h4v3h2V7h4v5h-2v2h-3v5h-3v3h-4v2H7v-2H4v-3H2Z"/><path fill="#a5ccc1" d="M4 18h5v2h9v-2h4v2h-3v2H7v-2H4Z"/><path fill="#fff6da" d="M7 13h3v3H7Z"/><path fill="#c96d42" d="M9 2h2v2H9zM13 1h2v3h-2zM12 5h2v1h-2z"/></svg>鲸语茶室<span>家长页</span></a>
+
+  <div id="tools" class="tools" hidden>
+    <button data-reader="more-panel"><svg class="icon"><use href="#more"/></svg>更多</button>
+    <div id="account" class="account"></div>
+    <button id="inbox" data-reader="mail-panel" aria-haspopup="dialog">
+      <svg class="icon"><use href="#mail-icon"/></svg>信箱<span class="count" id="unread-count" hidden></span>
+    </button>
+  </div>
+      <dialog class="reader" id="more-panel" aria-labelledby="more-panel-label">
+      <div class="readHead"><h2 id="more-panel-label">更多</h2><button data-dismiss>关闭</button></div>
+      <div class="hud-links">
       <a class="hud-home" href="/">← 回会馆首页</a>
       <button id="back-to-tea" class="hud-home hud-tea" type="button" hidden title="以家长身份进茶室玩一局；和孩子的账本分开">回到茶室</button>
       <a class="hud-home" href="/play?view=activity&amp;from=parent">活动厅</a>
-    </div>
-    <div id="account" class="account"></div>
-  </header>
+      <a class="hud-home" href="/support?as=parent">反馈与公告</a>
+      </div>
+      <div id="guest-invites"></div>
+      <p id="room-seat"></p>
+      <button id="leave-child-seat" class="board-btn danger" type="button" hidden>让孩子离开客厅</button>
 
-  <main id="main" class="board">
+    </dialog>
+  </div></header>
+  <main id="main" class="wrap">
     <section id="gate" class="gate" hidden>
       <header class="gate-head">
         <span class="gate-led" aria-hidden="true"></span>
@@ -93,13 +94,13 @@
           <li><span class="k">最近</span>孩子看得到的那部分聊天</li>
           <li><span class="k">牌桌</span>在玩什么、账本赢输多少</li>
         </ul>
-        <p class="gate-note">这一页只读：孩子看不到你在看，也不会打扰他。</p>
+        <p class="gate-note">查看消息不会改变孩子的未读数。</p>
         <p class="gate-home"><a href="/play">前往会馆登录</a> · <a href="/">回会馆首页</a></p>
       </div>
     </section>
 
     <div id="view" hidden>
-      <div id="guest-invites"></div>
+
       <template id="guest-invite-template">
         <details class="panel guest-invites">
           <summary>邀请朋友试玩</summary>
@@ -113,98 +114,104 @@
           <ul data-invite-list></ul>
         </details>
       </template>
-      <section class="console" aria-labelledby="room-name">
-        <div class="console-bar">
-          <span id="live-dot" class="live-dot" aria-hidden="true"></span>
-          <span class="console-label">PARENT · LIVE</span>
-          <span id="clock" class="console-clock">--:--</span>
-        </div>
-        <div class="console-main">
-          <div class="console-who">
-            <span class="eyebrow">现在在</span>
-            <h1 id="room-name">—</h1>
-            <p id="room-seat">—</p>
-            <button id="leave-child-seat" class="board-btn ghost small" type="button" hidden>让孩子离开客厅</button>
-            <a class="board-btn ghost small" href="/support?as=parent">反馈与公告</a>
-          </div>
-          <ul class="stats">
-            <li><b id="stat-msgs">—</b><span>条可见消息</span></li>
-            <li><b id="stat-wins">—</b><span>胜</span></li>
-            <li><b id="stat-unread">—</b><span>封未读</span></li>
-            <li><b id="stat-games">—</b><span>局游戏</span></li>
-          </ul>
-        </div>
-        <div class="console-foot">
-          <span id="room-live">—</span>
-          <span id="latest" class="console-stamp"></span>
-          <button id="refresh" class="board-btn" type="button" title="立刻刷新一次">
-            <svg width="12" height="12" aria-hidden="true"><use href="#i-refresh"/></svg>刷新
-          </button>
+
+      <section class="hero">
+<svg class="land" aria-hidden="true" viewBox="0 0 300 110" shape-rendering="crispEdges">
+<defs>
+<linearGradient id="mist" x2="0" y2="1"><stop stop-color="#f6e1bf"/><stop offset=".8" stop-color="#fff2d6"/></linearGradient>
+<g id="pine"><path fill="#5f5340" d="M-1 0v-25h2V0z"/><path fill="currentColor" d="M-10-5v-3h3v-2h2v-2h-3v-2h3v-3h2v-1h-3v-2h2v-3h2v-3h1v-3h2v3h2v3h2v3h2v2H4v3h3v3H5v2h4v3h2v2Z"/></g>
+<g id="lamp"><path fill="#885332" d="M-1 0h2v11h-2z"/><path fill="#c65633" d="M-2 2h4v2h1v4H2v1h-4V8h-1V4h1Z"/><path fill="#fbad53" d="M-2 4h1v3h-1z"/></g>
+<g id="tiles"><path fill="#374b42" d="M0 0h3v2h9V0h6v-2h6v-2h5v-2h3v-2h2v-2h3v2h2v2h3v2h5v2h6v2h6v2h9V0h3v4h-3v2h-4v2H7V6H3V4H0Z"/><path fill="#749083" d="M3 2h9V0h7v-2h6v-2h5v-2h3v-2h2v2h-2v2h-2v2h-4v2h-5v2h-6v2H3Z"/><path fill="#ad8050" d="M8 7h55v2H8Z"/></g>
+</defs>
+<path fill="url(#mist)" d="M0 0h300v110H0z"/>
+<path class="star" fill="#fff1c8" d="M123 12h1v1h-1zM140 18h2v2h-2zM191 14h1v1h-1zM257 23h2v2h-2zM280 5h1v1h-1zM214 8h1v1h-1zM149 7h1v1h-1zM197 23h1v1h-1zM240 7h1v1h-1z"/><circle fill="#ec9967" cx="170" cy="32" r="16"/>
+<path fill="#fff2d9" d="M60 26h46v-2h6v-3h12v3h6v2h16v2H60zM174 34h14v-2h9v-3h7v-3h12v3h5v3h7v2h12v2h-66zM225 14h22v-2h9v-2h14v2h6v2h11v2h-62z"/>
+<path fill="#d2cfab" d="M0 69l58-18 10 2 33-14 18 12 15-3 22 8 25-7 16 3 30-14 7 2 13-5 14 5 39-21v74H0Z"/>
+<path fill="#b2bd9f" d="M0 70l68-6 31-10 10 1 22-9 17 7 28 12 20-4 29-14 9 3 28-9 38-6v51H0Z"/>
+<path fill="#e8dec0" d="M79 59h35v-2h13v2h5v2h28v2H79zM154 68h36v-2h11v-2h22v3h18v2h-87z"/>
+<path fill="#839f8c" d="M0 55l73 4 13 5 19-1 27 6 35 10 26-2 17-5 25 2 15-12 50-19v44H0z"/>
+<path fill="#b0c5ae" d="M0 80h300v30H0z"/>
+<path fill="#fff0cd" d="M95 81h99v1H95zm56 4h23v1h-23zm10 3h20v1h-20zm-18 4h21v1h-21zm21 4h19v1h-19zm-10 5h23v1h-23zm-49-12h20v1h-20zm12 8h16v1h-16zm71-13h17v1h-17zm-7 20h19v1h-19z"/>
+<path fill="#405b51" d="M134 34h3v2h2v-2h3v1h-2v2h-3v-1h-3zm12-4h2v1h2v-1h2v1h-2v2h-2v-2h-2z"/>
+<g color="#567862"><use href="#pine" x="286" y="76"/><use href="#pine" transform="translate(276 76)scale(1.5)"/><use href="#pine" transform="translate(205 79)scale(.8)"/></g>
+<path fill="#5b735d" d="M181 88h8v-3h7v-3h9v-5h81v-4h14v20H196v-2h-15z"/>
+<g transform="translate(206 52)">
+<path fill="#804f32" d="M8 5h55v26H8z"/><path fill="#ffda8c" d="M11 10h10v14H11zm14 0h20v18H25zm24 0h10v14H49z"/>
+<path stroke="#aa6741" d="M16 10v14m14-14v18m5-18v18m5-18v18m14-18v14M9 16h52M9 20h52"/>
+<path fill="#3b4639" d="M6 28h60v4H6zM2 32h68v2H2z"/>
+<path fill="#8c5a39" d="M18 0v-10h35V0z"/><path fill="#f4c577" d="M22-9h7v6h-7zm10 0h7v6h-7zm10 0h7v6h-7z"/>
+<use href="#tiles" transform="translate(9 -13)scale(.75)"/><use href="#tiles"/>
+<use href="#lamp" x="6" y="6"/><use href="#lamp" x="65" y="6"/>
+<path fill="#745539" d="M-12 35h67v2h-67zm4 2h2v6h-2zm10 0h2v5H2zm10 0h2v6h-2z"/>
+</g>
+<path fill="#3d6454" d="M0 75h73v3h14v5h12v4h9v4h14v2H0zm300 4h-21v8h-13v5h-13v3h-13v4h-9v3h-16v4h-9v4h94z"/>
+<g color="#365d4e"><use href="#pine" transform="translate(295 92) scale(2.2)"/><use href="#pine" transform="translate(276 97) scale(1.2)"/><use href="#pine" transform="translate(89 86) scale(1.2)"/></g>
+<path fill="#2f5044" d="M86 110v-7h20v-3h10v4h9v3h17v3zm145 0v-5h15v-3h12v-3h8v-4h19v-6h15v21z"/>
+<path fill="#ca7543" d="M249 99v-4h4v-4h7v2h3v3h4v3zm28-5v-6h4v-3h6v2h5v7z"/>
+</svg>
+
+        <div class="line"><i class="light"></i><span id="clock">正在连接…</span><button id="refresh">刷新</button></div>
+        <h1><span id="child-name"></span><strong id="room-name"></strong></h1>
+        <p class="description" id="description"></p>
+        <div class="actions">
+          <a class="primary" id="watch" hidden><svg class="icon"><use href="#eye"/></svg>观看这局</a>
+          <button class="link" id="details" data-page="record" hidden>牌桌详情 ›</button>
         </div>
       </section>
+      <div class="card">
+<nav aria-label="查看孩子的动态">
+<button data-page="feed" aria-current="page"><svg class="icon"><use href="#eye"/></svg>近况</button>
+<button data-page="record"><svg class="icon"><use href="#cup"/></svg>观战与战绩</button>
+<button data-page="story"><svg class="icon"><use href="#book"/></svg>说书</button>
+</nav>
 
-      <div class="grid">
-        <div class="col-main">
-          <section id="parent-stories" class="panel parent-stories" aria-label="说书记录"></section>
-          <section class="panel">
-            <header class="panel-head">
-              <h2><svg width="12" height="12" aria-hidden="true"><use href="#i-table"/></svg>正在玩</h2>
-              <span id="table-status" class="tag">—</span>
-            </header>
-            <p id="table-text" class="table-text">现在没有桌子。</p>
-            <p id="table-watch-entry" hidden><a id="table-watch" class="board-btn small">观看这局</a></p>
-            <p id="private-note" class="private-note" hidden></p>
-            <pre id="table-private" class="private" hidden></pre>
-          </section>
-
-          <section class="panel">
-            <header class="panel-head">
-              <h2><svg width="12" height="12" aria-hidden="true"><use href="#i-seat"/></svg>最近消息</h2>
-              <span class="tag">孩子看得到的</span>
-            </header>
-            <div class="people-wrap">
-              <span class="people-label">最近说话</span>
-              <ul id="room-people" class="people"></ul>
-            </div>
-            <div id="log" class="log"></div>
-          </section>
+      <section id="feed" class="pane">
+        <ol id="timeline" aria-label="最近动态"></ol>
+        <div class="control"><span id="archive-state"></span><button data-archive="activity">查看更多历史动态 ›</button></div>
+      </section>
+      <section id="record" class="pane" hidden>
+        <div class="gameLine"><div><b id="table-status"></b><small id="table-text"></small></div>
+          <div id="table-watch-entry" hidden><a class="primary" id="table-watch">观看这局</a></div>
         </div>
-
-        <aside class="col-side">
-          <section class="panel">
-            <header class="panel-head">
-              <h2>要注意</h2>
-              <span id="alert-count" class="badge">0</span>
-            </header>
-            <ul id="alerts" class="alerts"></ul>
-          </section>
-
-          <section class="panel">
-            <header class="panel-head">
-              <h2><svg width="12" height="12" aria-hidden="true"><use href="#i-chip"/></svg>战绩</h2>
-              <span id="record-tag" class="tag">—</span>
-            </header>
-            <p id="ledger-line" class="muted">还没有战绩。</p>
-            <div class="meter" id="meter" role="img" aria-label="胜平负比例" hidden></div>
-            <p class="meter-legend" id="meter-legend" hidden></p>
-            <ul id="ledger-room" class="ledger"></ul>
-          </section>
-
-          <section class="panel">
-            <header class="panel-head">
-              <h2><svg width="12" height="12" aria-hidden="true"><use href="#i-mail"/></svg>信箱与私聊</h2>
-              <span id="mail-unread" class="tag"></span>
-            </header>
-            <p class="muted small">最近 80 条来信与孩子发出的私聊（只读）。家长查看不会减少孩子的未读数。</p>
-            <ul id="mail" class="mail"></ul>
-          </section>
-        </aside>
+        <p id="private-note" hidden></p><pre id="table-private" hidden></pre>
+        <h2>孩子的战绩 <small id="record-tag"></small></h2>
+        <p id="ledger-line" class="muted">还没有战绩。</p>
+        <div class="meter" id="meter" role="img" aria-label="胜平负比例" hidden></div>
+        <p class="meter-legend" id="meter-legend" hidden></p>
+        <section id="room-activity" hidden>
+          <h2>本厅公开动态</h2>
+          <ul id="ledger-room" class="ledger"></ul>
+        </section>
+      </section>
+      <section id="story" class="pane" hidden>
+        <div id="parent-stories"></div>
+        <div id="saved-stories"></div>
+      </section>
       </div>
-
-      <p class="foot-note">这一页跟着孩子当前的席位走，只能看到他自己看得到的消息。按时间查完整记录，请在孩子的 Coo 控制台打开「客厅 → 本地消息档案」。</p>
     </div>
   </main>
-
+    <dialog class="reader" id="chat" aria-labelledby="chat-label">
+      <div class="readHead"><h2 id="chat-label">客厅聊天</h2><button data-dismiss>关闭</button></div>
+      <div class="control"><button data-archive="chat">历史聊天 ›</button>
+      <select id="filter" aria-label="筛选发言"><option value="">全部发言</option><option value="mine">只看孩子</option></select></div>
+      <div id="log" tabindex="0"></div>
+      <button class="primary" id="catchup" hidden>有新消息，查看最新 ↓</button>
+    </dialog>
+    <dialog class="reader" id="mail-panel" aria-labelledby="mail-panel-label">
+      <div class="readHead"><h2 id="mail-panel-label">信箱与私聊</h2><button data-dismiss>关闭</button></div>
+      <div class="control"><span id="mail-unread"></span><button data-archive="mail">历史私聊 ›</button></div>
+      <p class="hint">查看不会改变孩子的未读数。</p><ul id="mail"></ul>
+    </dialog>
+    <dialog class="reader" id="archive" aria-labelledby="archive-label">
+      <div class="readHead"><h2 id="archive-label">本机档案</h2><button data-dismiss>关闭</button></div>
+      <div class="control" id="archive-kinds">
+        <button data-kind="activity">全部动态</button><button data-kind="chat">各厅聊天</button>
+      </div>
+      <form id="archive-search" class="control"><input id="term" type="search" maxlength="200" placeholder="搜索内容或名字" aria-label="搜索本机档案"><button>搜索</button></form>
+      <p class="hint" id="archive-info" role="status"></p>
+      <div id="archive-items"></div>
+      <button id="archive-next" hidden>更早的记录</button>
+    </dialog>
   <dialog id="account-dialog" class="sheet" aria-labelledby="account-title">
     <div class="sheet-box">
       <header class="sheet-head">
@@ -280,6 +287,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/parent/assets/parent.js?v=0.60.0&amp;rev=2"></script>
+  <script type="module" src="/parent/assets/parent.js?v=0.60.0&amp;rev=3"></script>
 </body>
 </html>

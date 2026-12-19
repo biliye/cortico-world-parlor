@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { sourceFunction } from './helpers/game-component.ts';
 
 class TestNode {
+  isConnected = true;
   children: TestNode[] = [];
   listeners = new Map<string, (event?: unknown) => unknown>();
   className = '';
@@ -20,6 +21,7 @@ class TestNode {
   addEventListener(type: string, listener: (event?: unknown) => unknown) { this.listeners.set(type, listener); }
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   focus() {}
+  querySelector() { return new TestNode(); }
   showModal() { this.open = true; }
   close() { this.open = false; }
 }
@@ -29,6 +31,8 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
   const fetch = vi.fn();
   for (const body of responses) fetch.mockResolvedValueOnce(Response.json(body));
   const beginGlobalEntry = vi.fn();
+  const mountStoryArchive = vi.fn();
+  const urls = { createObjectURL: vi.fn(() => 'blob:illustration'), revokeObjectURL: vi.fn() };
   const location = new URL(address, 'https://parlor.test');
   const setTimeout = vi.fn();
   const render = vi.fn();
@@ -48,18 +52,19 @@ const mount = (responses: unknown[] = [], address = '/parent') => {
   const renderer = runInNewContext(source + `
     mountGuestInvites = () => {};
     render = captureRender;
-    ({ renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin })
+    ({ renderFeed, renderLedger, renderMail, renderLog, loadView, playAsParent, showView, saveCredentials, saveRename, loadHistory, boot, confirmMobileLogin, openWithKey })
   `, {
     document, fetch, setTimeout, clearTimeout: vi.fn(), URLSearchParams, captureRender: render, beginGlobalEntry, confirm: () => true,
-    mountStoryArchive: vi.fn(),
+    mountStoryArchive, URL: urls, Blob, atob,
     location,
     history: { replaceState: vi.fn((_state, _title, path: string) => { location.href = new URL(path, location).href; }) },
   }) as { renderMail(view: unknown): void; renderLog(view: unknown): void; loadView(): Promise<boolean>;
+    renderFeed(view: unknown): void; renderLedger(view: unknown): void;
     playAsParent(button: { disabled: boolean }): Promise<void>;
     showView(account: { displayName: string }): void;
     saveCredentials(): Promise<void>; saveRename(): Promise<void>; loadHistory(more?: boolean): Promise<void>;
-    boot(): Promise<void>; confirmMobileLogin(): Promise<void> };
-  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location };
+    boot(): Promise<void>; confirmMobileLogin(): Promise<void>; openWithKey(key: string): Promise<void> };
+  return { ...renderer, nodes, document, fetch, render, setTimeout, beginGlobalEntry, location, mountStoryArchive, urls };
 };
 
 it('从会馆进入家长页时先换会话，再读家长视图', async () => {
@@ -141,13 +146,26 @@ it('家长页隐藏没有活跃席位时的退厅按钮', () => {
   expect(css).toMatch(/\.board-btn\[hidden\]\s*\{\s*display:\s*none;/);
 });
 
-it('顶栏只留一个账户入口，「回到茶室」挨着「回会馆首页」', () => {
+it('家长主页只保留三个分区，聊天从近况打开，私聊从右上角打开', () => {
+  const html = readFileSync(new URL('../src/web/parent.html', import.meta.url), 'utf8');
+  const nav = html.match(/<nav aria-label="查看孩子的动态">([\s\S]*?)<\/nav>/)![1];
+  expect([...nav.matchAll(/data-page="(\w+)"/g)].map(m => m[1])).toEqual(['feed','record','story']);
+  expect(html.slice(0, html.indexOf('<main'))).toContain('data-reader="mail-panel"');
+  expect(html).toContain('data-archive="activity"');
+  expect(html).toContain('data-archive="chat"');
+  expect(html).toContain('data-archive="mail"');
+  expect(html).not.toMatch(/\s(?:style|onclick)=/);
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+it('保留账户分区，「回到茶室」挨着「回会馆首页」', () => {
   const html = readFileSync(new URL('../src/web/parent.html', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/web/parent.css', import.meta.url), 'utf8');
   // 原来的「下场玩」挪到会馆首页旁边，并改名。
   expect(html).not.toContain('下场玩');
   expect(html).toMatch(/<div class="hud-links">\s*<a class="hud-home" href="\/">← 回会馆首页<\/a>\s*<button id="back-to-tea"[^>]*>回到茶室<\/button>/);
-  // 账户是右上角唯一的入口，四个分区都在同一个弹窗里。
+  // 账户四个分区仍在同一个弹窗里。
   expect(html).toMatch(/<dialog id="account-dialog"/);
   for (const [tab, label] of [['account', '账户'], ['rename', '改名字'], ['credentials', '多端登录'], ['history', '账户历史战绩']] as const) {
     expect(html).toMatch(new RegExp(`<button id="tab-${tab}"[^>]*>[^<]*(<svg[\\s\\S]*?</svg>)?${label}</button>`));
@@ -206,6 +224,26 @@ it('反馈页遇到失效席位时可以凭家长会话提交', async () => {
   ]);
 });
 describe('家长页消息渲染', () => {
+  it('同一游戏从等人到开局再到结束时更新近况，公开动态与孩子的战绩分列', () => {
+    const { renderFeed, renderLedger, nodes } = mount();
+    const view = { ledger: { games: 0 }, ledgerRoom: [{ ts: 1, text: '甲胜乙负' }] };
+    const summaries = () => nodes.get('timeline')!.children.map(row => row.children[2].textContent);
+    const publicEntry = '本厅公开动态 · 甲胜乙负';
+    renderFeed({ ...view, table: { label: '五子棋', status: 'open' } });
+    expect(summaries()).toEqual(['等人开局 · 五子棋', publicEntry]);
+    renderFeed({ ...view, table: { label: '五子棋', status: 'playing' } });
+    expect(summaries()).toEqual(['在桌上 · 五子棋', publicEntry]);
+    renderFeed(view);
+    expect(summaries()).toEqual([publicEntry]);
+    renderLedger(view);
+    expect(nodes.get('ledger-line')!.textContent).toBe('还没有战绩。');
+    expect(nodes.get('room-activity')!.hidden).toBe(false);
+    expect(nodes.get('ledger-room')!.children[0].children[1].textContent).toBe('甲胜乙负');
+    renderLedger({});
+    expect(nodes.get('room-activity')!.hidden).toBe(true);
+    expect(nodes.get('ledger-room')!.children).toHaveLength(0);
+  });
+
   it('合并版本响应、清空已失效的私牌与历史，并在后台降频', async () => {
     const versions = { state: 's1', events: 'e1', mail: 'm1' };
     const state = { room: { id: 'lobby' }, tablePrivate: { text: '暗牌' }, watchTableId: 'old-table' };
@@ -220,6 +258,8 @@ describe('家长页消息渲染', () => {
     expect(loadView()).toBe(first);
     await first;
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toContain('mail=none');
+    expect(fetch.mock.calls[0]?.[0]).toContain('events=chat');
     expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 3000);
     document.hidden = true;
     await loadView();
@@ -295,6 +335,27 @@ describe('家长账户弹窗', () => {
     nodes.get('cred-password')!.value = password;
     nodes.get('cred-confirm')!.value = confirm;
   };
+
+  it.each(['主动退出', '会话失效'])('手填钥匙登录成功和%s返回登录页时都清空钥匙', async reason => {
+    const { nodes, fetch, openWithKey, loadView } = mount([{ account: { displayName: '家长' } }, { events: [] }]);
+    const key = nodes.get('key')!;
+    key.value = 'fixture';
+    await openWithKey(key.value);
+    expect(nodes.get('view')!.hidden).toBe(false);
+    expect(key.value).toBe('');
+
+    // 即使隐藏期间浏览器重新填入，也不能留给下一位用户。
+    key.value = 'refilled';
+    if (reason === '主动退出') {
+      fetch.mockResolvedValueOnce(Response.json({ ok: true }));
+      await nodes.get('account-logout')!.listeners.get('click')!();
+    } else {
+      fetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+      await loadView();
+    }
+    expect(nodes.get('gate')!.hidden).toBe(false);
+    expect(key.value).toBe('');
+  });
 
   it('家长页等待服务器确认，再显示已经退出', async () => {
     const { nodes, fetch } = mountAccount();
@@ -448,6 +509,51 @@ describe('家长账户弹窗', () => {
 
     expect(nodes.get('fact-name')!.textContent).toBe('新家长');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('换号后首次查历史对局不带上一位的筛选，玩法恢复可选', async () => {
+    const { nodes, showView, loadHistory, fetch } = mountAccount([{ games: [], items: [], next: null }]);
+    nodes.get('history-kind')!.value = 'gifts';
+    nodes.get('history-room')!.value = 'old-room';
+    nodes.get('history-from')!.value = '2026-11-01';
+    nodes.get('history-until')!.value = '2026-11-02';
+    nodes.get('history-game')!.value = 'ddz';
+    nodes.get('history-game')!.disabled = true;
+    showView({ displayName: '新家长' });
+    await loadHistory();
+    expect(fetch.mock.calls[0][0]).toBe('/v1/parent/history?kind=games&limit=20');
+    expect(nodes.get('history-game')!.disabled).toBe(false);
+  });
+
+  it('本机说书追加和刷新失败保留插图，成功替换列表或换号时释放', async () => {
+    const page = { rounds: [], next: null };
+    const image = { webp: 'YQ==' };
+    const { mountStoryArchive, urls, fetch, showView } = mountAccount([image, page]);
+    const saved = mountStoryArchive.mock.calls.at(-1)![1];
+    const url = await saved.image('story', 'fox');
+    await saved.list({ id: 'story', endedAt: 123 });
+    fetch.mockResolvedValueOnce(Response.json({}, { status: 504 }));
+    await expect(saved.list(null)).rejects.toMatchObject({ status: 504 });
+    expect(urls.revokeObjectURL).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(Response.json(page));
+    await saved.list(null);
+    expect(urls.revokeObjectURL.mock.calls).toEqual([[url]]);
+    fetch.mockResolvedValueOnce(Response.json(image));
+    await saved.image('story', 'fox');
+    showView({ displayName: '新家长' });
+    expect(urls.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
+  it('本机说书刷新后才返回的旧插图不会创建临时地址', async () => {
+    const { mountStoryArchive, urls, fetch } = mountAccount();
+    const saved = mountStoryArchive.mock.calls.at(-1)![1];
+    const pending = deferredResponse();
+    fetch.mockReturnValueOnce(pending.response).mockResolvedValueOnce(Response.json({ rounds: [], next: null }));
+    const image = saved.image('story', 'fox');
+    await saved.list(null);
+    pending.resolve(Response.json({ webp: 'YQ==' }));
+    await expect(image).rejects.toThrow();
+    expect(urls.createObjectURL).not.toHaveBeenCalled();
   });
 
   it('翻页沿用生成游标的那次筛选：改了玩法但没查询，也不把新条件混进来', async () => {

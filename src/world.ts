@@ -23,6 +23,7 @@ import type { StoryLiveHint } from './room/story-protocol.ts';
 import { AmbientWakeBudget } from './wake-budget.ts';
 import { parseTableLink } from './room/table-discovery-protocol.ts';
 import { LocalHistory, type HistoryQuery } from './local-history.ts';
+import { serveArchive } from './archive-responder.ts';
 import {
   WAKE_TIERS, WAKE_TIER_LABELS, decideWake, isAddressed, isRoomId,
   type ActionRequest, type ActionResponse, type HallView, type InboxNews, type JoinRequest, type JoinResponse, type MeView,
@@ -444,6 +445,12 @@ export class ParlorWorld implements World {
     this.history = new LocalHistory(this.ctx.dataDir,
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
     this.historyAbort = new AbortController();
+    if (this.ctx.cfg.parentArchive === true && this.multiRoom && this.client?.archiveSupported) {
+      const url = new URL(this.baseUrl);
+      if (url.protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+        void serveArchive(this.client, this.history, this.historyAbort.signal);
+      }
+    }
     this.saveStartupRoom();
     if (this.seat) this.historySeats.add(historySeatKey(this.currentRoom, this.seat.id));
     if (this.currentRoom) this.historyRooms.add(this.currentRoom);
@@ -1252,7 +1259,7 @@ export class ParlorWorld implements World {
   private recordHistoryEvent(event: Pick<RoomEvent, 'seq' | 'ts' | 'type' | 'from' | 'text' | 'data'>, room: string, strict = false): void {
     if (!this.history || this.stopped) return;
     // 多客厅私聊以全局信件号归档，避免跨厅通知与信箱补收记成两封。
-    const mail = event.data?.mail as { seq: number; ts: number; room: string } | undefined;
+    const mail = event.data?.mail as { seq: number; ts: number; room: string; action?: string } | undefined;
     if (this.multiRoom && event.type === 'parlor.whisper' && !mail) return;
     const actor = typeof event.data?.actorSeatId === 'string' ? event.data.actorSeatId : event.from;
     const key = historySeatKey(room, actor);
@@ -1265,6 +1272,7 @@ export class ParlorWorld implements World {
       sender: String(event.data?.actorName || event.data?.name || (mine ? this.seat?.name || '孩子' : event.from === 'system' ? '系统' : event.from)),
       recipient: String(event.data?.to || (event.type === 'parlor.say' ? '客厅' : event.type === 'parlor.table.say' ? '同桌' : '孩子')),
       text: event.text,
+      mailAction: mail?.action,
       private: event.type === 'parlor.table.turn',
       pendingActor: pending ? key : undefined,
     });
@@ -1337,7 +1345,7 @@ export class ParlorWorld implements World {
           type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
           direction: item.fromMe ? 'sent' : 'received', sender: item.fromName,
           recipient: item.fromMe ? `${item.toName || '对方'}${item.toHandle ? ` #${item.toHandle}` : ''}` : this.seat?.name || '孩子',
-          text: item.text, private: item.action === 'mail-turn' });
+          text: item.text, mailAction: item.action, private: item.action === 'mail-turn' });
       }
       // 只有整页成功落盘后推进；崩溃重拉同一页也不会重复。
       if (last > after) {
@@ -2503,7 +2511,7 @@ export class ParlorWorld implements World {
           id: `mail:${item.seq}`, ts: item.ts, room: item.room,
           type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
           direction: 'received', sender: item.fromName, recipient: this.seat?.name ?? '孩子', text: item.text,
-          private: item.action === 'mail-turn',
+          mailAction: item.action, private: item.action === 'mail-turn',
         });
       });
       this.historyWrite(() => this.history?.mark(page.items.map(item => `mail:${item.seq}`), 'lookup'));

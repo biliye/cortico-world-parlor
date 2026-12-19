@@ -13,9 +13,10 @@ export function historySyncEvent(event: HistorySyncEvent): HistorySyncEvent {
   for (const key of ['actorSeatId', 'actorName', 'name', 'to']) {
     if (typeof event.data?.[key] === 'string') data[key] = event.data[key];
   }
-  const mail = event.data?.mail as { seq?: unknown; ts?: unknown; room?: unknown } | undefined;
+  const mail = event.data?.mail as { seq?: unknown; ts?: unknown; room?: unknown; action?: unknown } | undefined;
   if (mail && typeof mail.seq === 'number' && typeof mail.ts === 'number' && typeof mail.room === 'string') {
-    data.mail = { seq: mail.seq, ts: mail.ts, room: mail.room };
+    data.mail = { seq: mail.seq, ts: mail.ts, room: mail.room,
+      ...(typeof mail.action === 'string' ? { action: mail.action } : {}) };
   }
   return {
     seq: event.seq, ts: event.ts, type: event.type, from: event.from, text: event.text,

@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { withTransaction, type Db } from './db.ts';
 import { MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { DIVINATION_ROOM, isDivinationRoom } from './divination-protocol.ts';
-import { EventDb } from './event-db.ts';
+import { EventDb, type EventQuery } from './event-db.ts';
 import { parseHandleQuery } from './handles.ts';
 import { registeredHandle, registeredHandles } from './global-identity.ts';
 import { LedgerDb } from './ledger-db.ts';
@@ -597,7 +597,7 @@ export class RoomHost {
     return this.events.archive(this.roomId, { cooId, after, limit });
   }
 
-  async snapshot(cooId: string, options: { since?: number; limit?: number; parentMessagesOnly?: boolean } = {}): Promise<RoomSnapshot> {
+  async snapshot(cooId: string, options: Pick<EventQuery, 'since' | 'limit' | 'parentEvents'> = {}): Promise<RoomSnapshot> {
     const seat = await this.requireSeat(cooId);
     const interval = { visibleFromSeq: seat.visibleFromSeq, visibleUntilSeq: seat.visibleToSeq };
     const now = this.now();
@@ -623,7 +623,7 @@ export class RoomHost {
         interval,
         ...(options.since !== undefined ? { since: options.since } : {}),
         limit: options.limit ?? 30,
-        parentMessagesOnly: options.parentMessagesOnly,
+        parentEvents: options.parentEvents,
       }),
       mailUnread: await this.mail.unreadCount(cooId),
       tables: await this.tableHost.list(),
