@@ -57,6 +57,7 @@ export class LocalHistory {
       CREATE INDEX IF NOT EXISTS history_time ON messages(ts DESC, id DESC);
       CREATE INDEX IF NOT EXISTS history_room_time ON messages(room, ts DESC, id DESC);
       CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, delivery TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS pending_actors (message_id TEXT PRIMARY KEY, seat_key TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS room_names (room TEXT PRIMARY KEY, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS story_images (
         round_id TEXT NOT NULL, image_id TEXT NOT NULL, data BLOB, retry_at INTEGER NOT NULL DEFAULT 0,
@@ -82,15 +83,40 @@ export class LocalHistory {
     return db;
   }
 
-  append(message: HistoryMessage): void {
+  append(message: HistoryMessage & { pendingActor?: string }): void {
     if (!message.id || !Number.isSafeInteger(message.ts) || message.ts < 0) throw new Error('消息时间或编号无效');
+    const { pendingActor } = message;
+    const db = this.open();
     // 回放可能早于历史席位清单。补收确认本人发出后只修正方向，不能反向覆盖或重写正文。
-    this.open().prepare(`INSERT INTO messages
+    const insert = db.prepare(`INSERT INTO messages
       (id,ts,room,type,direction,sender,recipient,text,private) VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET direction='sent'
-      WHERE messages.direction='received' AND excluded.direction='sent'`)
-      .run(message.id, message.ts, message.room, message.type, message.direction,
+      WHERE messages.direction='received' AND excluded.direction='sent'`);
+    // 游标推进后可能再也收不到同一事件，待核对的席位与正文必须一起落盘。
+    if (pendingActor) db.exec('BEGIN IMMEDIATE');
+    try {
+      insert.run(message.id, message.ts, message.room, message.type, message.direction,
         message.sender, message.recipient, message.text, message.private ? 1 : 0);
+      if (pendingActor) {
+        db.prepare('INSERT OR IGNORE INTO pending_actors VALUES (?,?)').run(message.id, pendingActor);
+        db.exec('COMMIT');
+      }
+    } catch (error) {
+      if (pendingActor) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  reconcileActors(seats: ReadonlySet<string>): void {
+    const db = this.open();
+    if (!db.prepare('SELECT 1 FROM pending_actors LIMIT 1').get()) return;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`UPDATE messages SET direction='sent' WHERE direction='received' AND id IN (
+        SELECT message_id FROM pending_actors WHERE seat_key IN (SELECT value FROM json_each(?))
+      )`).run(JSON.stringify([...seats]));
+      db.exec('DELETE FROM pending_actors; COMMIT;');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
 
   mark(ids: string[], delivery: NonNullable<HistoryMessage['delivery']>): void {

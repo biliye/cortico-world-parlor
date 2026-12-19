@@ -65,6 +65,34 @@ afterEach(async () => {
 });
 
 describe('本机档案增量补档', () => {
+  it.each([false, true])('首次信箱失败仍落盘，席位恢复后无需重拉即可纠正方向（重启=%s）', async restart => {
+    source.lobby = [
+      { ...event(1), from: 'previous', data: { name: '孩子' } },
+      { ...event(2), from: 'other-seat', data: { name: '孩子' } },
+      { ...event(3), from: 'system', data: { actorSeatId: 'previous', actorName: '孩子' } },
+    ];
+    const mailbox = vi.mocked(ParlorClient.prototype.messageHistory);
+    mailbox.mockRejectedValue(new ParlorHttpError(503, '暂时不可用'));
+    await start();
+    expect(await info()).toMatchObject({ count: 3, error: expect.stringContaining('暂时不可用') });
+    await tick();
+    expect((await info()).count).toBe(3);
+    mailbox.mockResolvedValue({ items: [], seats: [
+      { id: 'previous', room: 'lobby' }, { id: 'other-seat', room: 'other' },
+    ] });
+    const sync = vi.mocked(ParlorClient.prototype.historySync);
+    sync.mockClear();
+    // 清空上游正文，排除重新下载或回放带来的纠正。
+    source.lobby = [];
+    if (restart) { await world!.stop(); await start(); } else await tick();
+    expect(sync.mock.calls.filter(([room]) => room === 'lobby')).toEqual([['lobby', 3]]);
+    const query = (args: object) => world!.webUi!().invoke!('history', 'query', [args]);
+    expect(await query({ conversation: true, direction: 'sent' })).toMatchObject({
+      messages: [{ text: '消息3' }, { text: '消息1' }],
+    });
+    expect(await query({ direction: 'received' })).toMatchObject({ messages: [{ text: '消息2' }] });
+  });
+
   it('完整启动快照里的厅名写入连接确认后的档案，不额外读取快照', async () => {
     vi.mocked(ParlorClient.prototype.snapshot).mockResolvedValueOnce({
       id: 'lobby', name: '月光茶室', seat: { id: 'mine', name: '孩子', kind: 'pet', tier: 'full', joinedAt: 1 },

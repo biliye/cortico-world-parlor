@@ -16,6 +16,20 @@ const message = (id: string, ts = 1, extra: Partial<HistoryMessage> = {}): Histo
 });
 
 describe('孩子本机持久消息档案', () => {
+  it('席位核对只纠正方向，不暴露席位或改写回执，已核对的记录不再参与匹配', () => {
+    store.append({ ...message('mine'), pendingActor: 'a' });
+    store.append({ ...message('peer'), pendingActor: 'b' });
+    store.mark(['mine', 'peer'], 'lookup');
+    store.close();
+    store.reconcileActors(new Set(['a']));
+    store.reconcileActors(new Set(['b']));
+    const sent = store.query({ conversation: true, direction: 'sent' }).messages;
+    expect(sent).toEqual([{ ...message('mine'), private: false, direction: 'sent', delivery: 'lookup' }]);
+    expect(store.query({ direction: 'received' }).messages).toEqual([
+      { ...message('peer'), private: false, delivery: 'lookup' },
+    ]);
+  });
+
   it('保存超过 7 天的记录，重开去重；不同服务器和孩子相互隔离', () => {
     store.append(message('old', Date.now() - 30 * 86400_000));
     store.advance('mail', 10); store.advance('mail', 2);

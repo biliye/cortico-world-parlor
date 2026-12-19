@@ -30,6 +30,44 @@ const messages = async (): Promise<HistoryMessage[]> => {
 };
 
 describe('World 本地消息档案端到端', () => {
+  it('信箱首次不可用时补收同厅旧席位的发言，重启后自动归入收发对话', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'parlor-seat-history-'));
+    server = await WorldServer.create({ ...(await pgServerStorage(':memory:')), inviteCode: 'inv', defaultRoomId: 'lobby' });
+    await server.listen();
+    const ctx = fakeWorldContext(PARLOR, { scratchDir: dir });
+    const secrets: Record<string, string> = { PARLOR_INVITE_CODE: 'inv' };
+    ctx.secret = key => secrets[key] ?? '';
+    ctx.storeSecret = (key, value) => { secrets[key] = value; };
+    ctx.cfg.serverUrl = ctx.cfg.identityUrl = server.url;
+    ctx.cfg.room = 'lobby'; ctx.cfg.seatName = '孩子'; ctx.cfg.wakeTier = 'off';
+    const child = new ParlorClient(server.url, loadOrCreateIdentity(join(ctx.dataDir, IDENTITY_FILE)));
+    const first = await child.join('inv', { name: '孩子', tier: 'off' }, 'lobby');
+    const text = '旧席位的发言';
+    await child.action(first.token, { type: 'say', text }, 'lobby');
+    const hall = await child.switchTo(first.token, 'lobby', 'hall');
+    const back = await child.switchTo(hall.token, 'hall', 'lobby');
+    expect(back.seat.id).not.toBe(first.seat.id);
+    secrets.PARLOR_SEAT_TOKEN = back.token;
+    secrets.PARLOR_OWNER_TOKEN = first.ownerKey!;
+    const start = async () => {
+      world = PARLOR.create(ctx);
+      await world.start(new FakeHost());
+      await until(async () => !(await world!.webUi!().invoke!('history', 'info', []) as { syncing: boolean }).syncing);
+    };
+    const mailbox = vi.spyOn(ParlorClient.prototype, 'messageHistory').mockRejectedValue(new Error('信箱暂时不可用'));
+    try {
+      await start();
+      expect((await messages()).filter(item => item.text === text)).toHaveLength(1);
+      await world!.stop();
+    } finally { mailbox.mockRestore(); }
+    await start();
+    const invoke = world!.webUi!().invoke!;
+    expect(await invoke('history', 'query', [{ conversation: true, search: text }])).toMatchObject({
+      messages: [{ text, direction: 'sent' }],
+    });
+    expect((await messages()).filter(item => item.text === text)).toHaveLength(1);
+  });
+
   it.each([false, true])('重连收尾只收一次纸条，散场图文离线可读（首次下载失败后退厅重试=%s）', async retryAfterLeave => {
     let now = Date.now();
     dir = mkdtempSync(join(tmpdir(), 'parlor-story-world-'));

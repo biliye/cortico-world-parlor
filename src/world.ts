@@ -108,6 +108,9 @@ async function retryOnRateLimit<T>(
   }
 }
 
+// 与网关 room_seats 的复合主键一致，不能用昵称或跨厅的裸席位号判断归属。
+const historySeatKey = (room: string, seat: string) => JSON.stringify([room, seat]);
+
 type FocusState = Pick<RoomSnapshot, 'tablePrivate' | 'mailUnread'> & {
   table?: RoomSnapshot['table'] | null;
   latest: number;
@@ -206,6 +209,7 @@ export class ParlorWorld implements World {
   private historySyncUnsupported = false;
   private historyError = '';
   private readonly historySeats = new Set<string>();
+  private historySeatsReady = false;
   private readonly historyRooms = new Set<string>();
   /** 访客入口由运营者在部署 .env 里控制；默认关。 */
   private readonly allowGuestJoin: boolean;
@@ -427,6 +431,7 @@ export class ParlorWorld implements World {
     this.historyAbort = undefined;
     this.startupRoom = undefined;
     this.history?.close(); this.history = undefined;
+    this.historySeatsReady = false;
     this.historySeats.clear(); this.historyRooms.clear(); this.historyError = '';
     this.historySyncUnsupported = false;
     this.mailHistoryRetryMs = 0;
@@ -440,7 +445,7 @@ export class ParlorWorld implements World {
       this.ctx.cfg.serverUrl.trim().replace(/\/+$/, '') || 'self', this.identity!.cooId);
     this.historyAbort = new AbortController();
     this.saveStartupRoom();
-    if (this.seat) this.historySeats.add(this.seat.id);
+    if (this.seat) this.historySeats.add(historySeatKey(this.currentRoom, this.seat.id));
     if (this.currentRoom) this.historyRooms.add(this.currentRoom);
     this.scheduleHistorySync();
     this.digestTimer = setInterval(() => { void this.flushDigest(); }, DIGEST_MS);
@@ -1140,7 +1145,7 @@ export class ParlorWorld implements World {
               this.scheduleFocusRefresh();
             }
             backoff = 1000;
-            this.historySeats.add(this.seat!.id);
+            this.historySeats.add(historySeatKey(this.currentRoom, this.seat!.id));
             this.historyRooms.add(this.currentRoom);
             this.scheduleHistorySync();
             this.scheduleStoryNotice(0);
@@ -1250,7 +1255,9 @@ export class ParlorWorld implements World {
     const mail = event.data?.mail as { seq: number; ts: number; room: string } | undefined;
     if (this.multiRoom && event.type === 'parlor.whisper' && !mail) return;
     const actor = typeof event.data?.actorSeatId === 'string' ? event.data.actorSeatId : event.from;
-    const mine = actor === this.seat?.id || this.historySeats.has(actor);
+    const key = historySeatKey(room, actor);
+    const mine = (room === this.currentRoom && actor === this.seat?.id) || this.historySeats.has(key);
+    const pending = this.multiRoom && !this.historySeatsReady && !mine && !mail && actor !== 'system';
     const write = () => this.history!.append({
       id: this.archiveId(event, room),
       ts: mail?.ts ?? event.ts, room: mail?.room ?? room, type: event.type,
@@ -1259,6 +1266,7 @@ export class ParlorWorld implements World {
       recipient: String(event.data?.to || (event.type === 'parlor.say' ? '客厅' : event.type === 'parlor.table.say' ? '同桌' : '孩子')),
       text: event.text,
       private: event.type === 'parlor.table.turn',
+      pendingActor: pending ? key : undefined,
     });
     if (strict) write(); else this.historyWrite(write);
   }
@@ -1285,6 +1293,7 @@ export class ParlorWorld implements World {
       this.mailHistoryRetryMs = deferred ? this.mailHistoryRetryMs || 1_000 : 0;
       this.mailHistoryError = deferred ? '信箱有写入正在处理，稍后自动补收。' : '';
     }).catch(error => {
+      this.historySeatsReady = false;
       const unsupported = error instanceof ParlorHttpError && error.status === 404;
       if (unsupported) this.mailHistoryRetryMs = 0;
       const message = unsupported ? '客厅服务器尚不支持完整信箱补档；需更新服务器。实时客厅事件仍会保存。'
@@ -1314,7 +1323,15 @@ export class ParlorWorld implements World {
         if (!Number.isSafeInteger(seq) || seq <= last) throw new Error('信箱补档返回了无效的历史游标');
         last = seq;
       }
-      for (const seat of page.seats) { this.historySeats.add(seat.id); this.historyRooms.add(seat.room); }
+      for (const seat of page.seats) {
+        this.historySeats.add(historySeatKey(seat.room, seat.id));
+        this.historyRooms.add(seat.room);
+      }
+      // 信箱每页都附带完整的本人席位清单。失败时保留待核对记录，下一轮或重启后再试。
+      if (!this.historySeatsReady) {
+        history.reconcileActors(this.historySeats);
+        this.historySeatsReady = true;
+      }
       for (const item of page.items) {
         history.append({ id: `mail:${item.seq}`, ts: item.ts, room: item.room,
           type: item.kind === 'whisper' ? 'parlor.whisper' : `mail.${item.kind}`,
@@ -2777,7 +2794,7 @@ export class ParlorWorld implements World {
       }
       this.historyWrite(() => this.history?.nameRoom(result.room, result.roomName));
       this.historyRooms.add(result.room);
-      this.historySeats.add(result.seat.id);
+      this.historySeats.add(historySeatKey(result.room, result.seat.id));
       try { this.ctx.storeSecret(SEAT_SECRET, result.token); } catch { /* 席位已更新，保留内存中的新令牌 */ }
       this.saveCursor();
       entered = true;
