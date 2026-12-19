@@ -25,7 +25,9 @@ World 打开本机 SQLite 档案时会自动新增 `mail_notices` 表，记录�
 
 ## 安装和启动
 
-需要 Node.js 22.13 或更新版本，以及一个已创建的 PostgreSQL 数据库。在独立的服务目录安装网关包，配置服务进程的 `PARLOR_DATABASE_URL` 和 `PARLOR_INVITE_CODE` 后启动。
+需要 Node.js 22.13 或更新版本，以及一个已创建的 PostgreSQL 14 或更高版本的数据库。历史补档与回放分页使用 `range_agg`。升级网关前请在目标库执行 `SHOW server_version_num;`，确认结果至少为 `140000`。
+
+在独立的服务目录安装网关包，配置服务进程的 `PARLOR_DATABASE_URL` 和 `PARLOR_INVITE_CODE` 后启动。
 
 ```sh
 pnpm add cortico-parlor-gateway
