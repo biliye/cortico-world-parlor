@@ -36,6 +36,4 @@ export const isRetryableTransactionError = (error: unknown): boolean => {
  * 业务错误（触发器 RAISE EXCEPTION）在 PG 里是 P0001，消息原样带出来；
  * SQLite 的 RAISE(ABORT, 'x') 消息也是 x。统一按消息判断。
  */
-export const messageOf = (error: unknown): string => (
-  error instanceof Error ? error.message : String(error)
-);
+export { messageOf } from '../error-message.ts';

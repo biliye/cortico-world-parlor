@@ -1,5 +1,7 @@
 node_modules/
-dist/
+dist/*
+!dist/webui.js
+!dist/webui.css
 .task-tmp/
 *.log
 *.tgz

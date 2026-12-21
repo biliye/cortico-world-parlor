@@ -22,7 +22,7 @@
 
 私有部署附带包外牌图时，在可信素材目录执行 `node scripts/check-deploy-assets.mjs --record <部署目录>`，保留生成的 `deploy-manifest.json`。部署候选复制已记录的清单和素材后，切换服务前执行 `node scripts/check-deploy-assets.mjs --check <候选目录>`。缺清单、缺素材或哈希不符时停止切换。公开包继续通过 `check:release` 验证限制分发的牌图未入包。
 
-从源码目录用 pnpm 生成两份候选包。World 打包时会去掉源码开发命令，只保留 `serve`。两份 tarball 使用同一版本，在同一批发布中用 `npm publish <已验证的 tarball>` 分别上传。
+从源码目录用 pnpm 生成并验收两份候选包。日常可直接运行 `pnpm verify:release` 一步完成打包、解包与检查；手工分步命令如下。World 打包时会去掉源码开发命令，只保留 `serve`。两份 tarball 使用同一版本，在同一批发布中用 `npm publish <已验证的 tarball>` 分别上传。
 
 ```sh
 version=$(node -p "require('./package.json').version")
@@ -55,7 +55,7 @@ World 检查依赖清单、扩展入口和单厅脚本引用的文件、客户�
 - 清理失败或宿主要求审批时，先按宿主授权流程处理已有目录。没有授权不会换工具/拆分操作绕过保护；本轮不会自动删除这些残留。强杀进程/断电也可能留下没有完整回执的目录，仍需按 `owner.json` / `pg-state.json` 确认进程和PG已停止后处理。
 - `PARLOR_TEST_TMP` 只允许本包 `.task-tmp` 的子目录，并核对链接实际目标；不接受工位外目录。入口拒绝外部 `PARLOR_TEST_PG_URL`，不把正式PG拿来跑测试。
 
-不要绕过入口直接 `vitest --config vitest.pg.config.ts`：进程启动后才设置TEMP，无法保证宿主先建的缓存位置；新版PG setup也会拒绝缺少本轮所有权标记的调用。旧 `tests/helpers/pg-global.ts` 不再被默认配置引用，保留给既有未提交工作的所有者处理。
+不要绕过入口直接 `vitest --config vitest.pg.config.ts`：进程启动后才设置TEMP，无法保证宿主先建的缓存位置；新版PG setup也会拒绝缺少本轮所有权标记的调用。
 
 IDE测试按钮直接调用Vitest不受支持，请在IDE终端使用上表命令。完整回归仍为单进程，可能明显长于核心集；不同宿主的同一旧核心集曾分别实测约31秒与141秒，不能按文件数线性推断全量耗时，也不把未实测的45–60分钟当作门禁预期。
 

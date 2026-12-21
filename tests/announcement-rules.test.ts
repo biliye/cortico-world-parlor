@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickAnnouncement, rememberDismissed, excerpt } from '../src/web/announcement-rules.js';
+import { pickAnnouncement, rememberDismissed, excerpt } from '../web-src/lib/announcement-rules.ts';
 
 describe('首屏公告横幅的规则', () => {
   const older = { id: 'a1', text: '旧的公告', created_at: '2026-11-01 10:00:00' };

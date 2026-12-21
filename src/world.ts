@@ -14,6 +14,7 @@ import { PARLOR_CONFIG_GROUP, DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERV
 import { ActivitySurveyFlow } from './activity-survey-session.ts';
 import { ParlorClient, ParlorHttpError, readStory } from './room/client.ts';
 import { serverClock, serverClockShort } from './room/clock.ts';
+import { messageOf } from './room/error-message.ts';
 import { gameLabelOf } from './room/game-labels.ts';
 import { IDENTITY_FILE, loadOrCreateIdentity, saveIdentity, type CooIdentity } from './room/identity.ts';
 import type { MailPage } from './room/mail.ts';
@@ -79,8 +80,6 @@ const TIER_BUDGET: Readonly<Record<WakeTier, number>> = {
   quiet: 0,
   off: 0,
 };
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const isSeatConflict = (error: unknown): boolean => error instanceof ParlorHttpError
   && [400, 409].includes(error.status) && (error.code === 'already_seated'

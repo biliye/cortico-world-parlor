@@ -4,7 +4,7 @@
  * 目的只有一个 —— **抓 ReferenceError**。上一版把调色板 `C` 漏在提取范围外，
  * 浏览器里表现为「一块全黑的 canvas」，得靠截图才看出来；这里跑一遍就报行号。
  *
- * 用法：node web-src/lobby/scene.smoke.mjs [scene.js 路径]
+ * 用法：node scripts/scene.smoke.mjs [scene.js 路径]
  */
 const file = process.argv[2] || 'web-src/lobby/scene.js';
 

@@ -13,6 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { isCooId, isCooSecret } from './ledger.ts';
 import { serverClock } from './clock.ts';
+import { messageOf } from './error-message.ts';
 import { AccountCreationRateError, AccountLimitError, CooAccountDb, parentAccountName, type ParentAccount } from './coo-account-db.ts';
 import { migrate, withTransaction, type Db } from './db.ts';
 import { cooSeatName, customSeatName, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
@@ -217,10 +218,6 @@ const CLOCK_IDLE_MS = 10_000;
 /** 闲置客厅（无活跃席位、无未结束牌局、无 SSE）从 RoomHost 缓存中淘汰的默认等待时长。 */
 const HOST_IDLE_EVICT_MS = 15 * MINUTE_MS;
 const ROOM_SNAPSHOT_WAIT_MS = 200;
-
-const messageOf = (error: unknown): string => (
-  error instanceof Error ? error.message : String(error)
-);
 
 /** 个人历史的查询参数：会馆账号（/v1/me/history）与家长页（/v1/parent/history）共用一套解析。 */
 const historyQuery = (params: URLSearchParams): AccountHistoryQuery => {
