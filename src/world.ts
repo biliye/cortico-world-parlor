@@ -15,7 +15,7 @@ import { AmbientWakeBudget } from './wake-budget.ts';
 import { LocalHistory } from './local-history.ts';
 import { serveArchive } from './archive-responder.ts';
 import {
-  WAKE_TIERS, isAddressed, isRoomId, type ActionResponse, type JoinRequest, type JoinResponse,
+  PRIVATE_ROOM_ENTRY_DENIED, WAKE_TIERS, isAddressed, isRoomId, type ActionResponse, type JoinRequest, type JoinResponse,
   type RecruitTableHint, type RoomEvent, type RoomSnapshot, type Seat, type SelfTableState,
 } from './protocol/protocol.ts';
 import { PendingMessages, formatActionReceipt } from './world-render.ts';
@@ -431,7 +431,7 @@ class ParlorWorld implements World {
     try {
       this.ctx.storeSecret(SEAT_SECRET, joined.token);
     } catch { /* 假上下文或不可写 */ }
-    if (target) this.writeCursor();
+    if (target || fallbackNotice) this.writeCursor();
     const joinSeq = this.multiRoom && !sameSeat && typeof joined.joinSeq === 'number'
       && Number.isSafeInteger(joined.joinSeq) && joined.joinSeq > 0 ? joined.joinSeq : undefined;
     const deferLegacyRead = deferSnapshot === true && this.multiRoom && !sameSeat && !client.selfTableSupported;
@@ -493,15 +493,20 @@ class ParlorWorld implements World {
       // 旧网关的准入检查把「不存在」也回成 403，兼容它但不吞权限/邀请码错误。
       const missing = (error.status === 404 || (error.status === 403 && error.message === '目标客厅不存在'))
         && this.currentRoom !== defaultRoom;
-      if (!archived && !missing) throw error;
-      const target = archived ? DEFAULT_ROOM_ID : defaultRoom;
+      // 主动串门走 target 分支。这里仅对自动恢复的旧厅兜底，配置指定的厅仍报原错。
+      const privateDenied = this.currentRoom !== defaultRoom
+        && error.status === 403 && error.message === PRIVATE_ROOM_ENTRY_DENIED;
+      if (!archived && !missing && !privateDenied) throw error;
+      const target = archived || privateDenied ? DEFAULT_ROOM_ID : defaultRoom;
       if (this.currentRoom === target) throw error;
       const joined = await join(request, target);
       const room = joined.room || target;
       const destination = room === DEFAULT_ROOM_ID ? '大厅' : room;
       return {
         joined: { ...joined, room },
-        fallbackNotice: `${archived ? '原客厅已归档' : '原客厅不存在'}，已回到${destination}。`,
+        fallbackNotice: privateDenied
+          ? `原客厅是私密客厅，已回到${destination}。如需再进，请先接受房主的邀请。`
+          : `${archived ? '原客厅已归档' : '原客厅不存在'}，已回到${destination}。`,
       };
     }
   }

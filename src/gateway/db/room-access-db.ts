@@ -10,7 +10,7 @@
  * 才写 `room_access`。邀请 7 天过期；转发的 invitationId 不会把权限给别的账号。
  */
 import { randomUUID } from 'node:crypto';
-import type { OwnedRoom } from '../../protocol/protocol.ts';
+import { PRIVATE_ROOM_ENTRY_DENIED, type OwnedRoom } from '../../protocol/protocol.ts';
 import type { Db } from './db.ts';
 import { getRoom, type RoomRow } from './room-seat-db.ts';
 
@@ -116,7 +116,7 @@ export const roomEntryRefusal = async (db: Db, roomId: string, cooId: string): P
   if (room.archivedAt !== null) return '这个客厅已经归档';
   if (room.visibility !== 'private') return null;
   if (await hasRoomAccess(db, roomId, cooId)) return null;
-  return '这是私密客厅：要房主邀请并接受之后才能进';
+  return PRIVATE_ROOM_ENTRY_DENIED;
 };
 
 /** 房主才能管理成员与可见性；家长代管由网关从账户关系推导，不在这里认。 */

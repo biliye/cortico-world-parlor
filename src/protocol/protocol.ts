@@ -106,6 +106,9 @@ export function tableFullNotice(engine: TableEngine, tableId: string) {
   } satisfies Omit<RoomEvent, 'seq' | 'ts'>;
 }
 
+/** 旧网关只返回文案。客户端用完整拒绝原因区分私密厅准入和其他 403。 */
+export const PRIVATE_ROOM_ENTRY_DENIED = '这是私密客厅：要房主邀请并接受之后才能进';
+
 export interface JoinRequest {
   name: string;
   kind?: SeatKind;
