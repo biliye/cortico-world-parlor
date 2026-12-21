@@ -8,8 +8,7 @@ import { globalIdentityEnabled } from './global-identity.ts';
  * - 一个 Coo 全局同时最多一个活跃席位：唯一索引兜底，joinSeat 先做预检给出可读错误。
  * - 成员资格长期保留；离开客厅只释放席位，不动 room_members。
  *
- * 并发：入座前先锁 rooms 行（SQLite 由 BEGIN IMMEDIATE 保证单写者，PostgreSQL
- * 由触发器里 `SELECT … FOR UPDATE` 保证），再数活跃席位。容量检查在 JS 里做一次
+ * 并发：入座前先锁 rooms 行（由触发器里 `SELECT … FOR UPDATE` 保证），再数活跃席位。容量检查在 JS 里做一次
  * 给出可读错误，触发器再兜一次底。
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -17,7 +16,7 @@ import { withTransaction, type Db } from './db.ts';
 import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { lockCooRows, lockRoomRow } from './storage/locks.ts';
 import { isCooId } from './ledger.ts';
-import { MAX_USER_ROOM_CAPACITY } from './schema.ts';
+import { MAX_USER_ROOM_CAPACITY } from './storage/pg-schema.ts';
 import { isRoomId, type SeatKind, type WakeTier } from './protocol.ts';
 
 export const MIN_ROOM_CAPACITY = 2;
@@ -337,7 +336,7 @@ const createRoomTx = async (db: Db, input: CreateRoomInput, now: number): Promis
      VALUES (?, 'room', ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   ).run(id, name, input.ownerCooId, visibility, capacity, topic || null, randomUUID(), now, now);
 
-  if (db.kind === 'postgres') await db.prepare('UPDATE rooms SET business_active_at=? WHERE id=?').run(now, id);
+  await db.prepare('UPDATE rooms SET business_active_at=? WHERE id=?').run(now, id);
   return requireRoom(db, id);
 };
 
@@ -395,9 +394,7 @@ export const archive = (db: Db, id: string, now = Date.now()): Promise<RoomRow |
 );
 
 const unarchiveRoomTx = async (db: Db, id: string, now: number): Promise<RoomRow | null> => {
-  if (db.kind === 'postgres') {
-    await db.prepare('UPDATE rooms SET archived_at=NULL,last_active_at=?,business_active_at=?,archive_reason=NULL WHERE id=? AND archived_at IS NOT NULL').run(now,now,id);
-  } else await db.prepare('UPDATE rooms SET archived_at = NULL, last_active_at = ? WHERE id = ? AND archived_at IS NOT NULL').run(now, id);
+  await db.prepare('UPDATE rooms SET archived_at=NULL,last_active_at=?,business_active_at=?,archive_reason=NULL WHERE id=? AND archived_at IS NOT NULL').run(now,now,id);
   return roomRow(db, id);
 };
 
@@ -526,7 +523,7 @@ const joinSeatTx = async (db: Db, input: JoinSeatInput, now: number): Promise<Se
   const tokenHash = input.tokenHash ?? hashSeatToken(input.token);
 
   // 容量检查这一层只是给可读错误；真正的闸门是库里的触发器：
-  // 已按身份→房间取得行锁；PG 触发器还会兜底容量，SQLite 本来就是单写者。
+  // 已按身份→房间取得行锁；PG 触发器还会兜底容量。
   const current = await activeSeatRow(db, input.cooId);
   if (current) {
     throw new RoomSeatError('already_seated', `这个 Coo 已经在 ${current.roomId}/${current.id} 坐着，先释放席位`);
@@ -549,15 +546,14 @@ const joinSeatTx = async (db: Db, input: JoinSeatInput, now: number): Promise<Se
     ).run(room.id, seatId, input.cooId, kind, seatName, tier, tokenHash, now, now, visibleFromSeq);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // SQLite 报列名，PostgreSQL 报约束名；两套都要认。
     if (message.includes('room_full')) throw new RoomSeatError('room_full', `客厅最多 ${room.capacity} 个会说话的席位`);
-    if (message.includes('room_seats.coo_id') || message.includes('ux_one_active_seat_per_coo')) {
+    if (message.includes('ux_one_active_seat_per_coo')) {
       throw new RoomSeatError('already_seated', '这个 Coo 已经有一个活跃席位');
     }
-    if (message.includes('room_seats.room_id, room_seats.name') || message.includes('ux_active_seat_name')) {
+    if (message.includes('ux_active_seat_name')) {
       throw new RoomSeatError('name_taken', `已经有叫「${seatName}」的活跃席位`);
     }
-    if (message.includes('room_seats.token_hash') || message.includes('room_seats_token_hash_key')) {
+    if (message.includes('room_seats_token_hash_key')) {
       throw new RoomSeatError('invalid', '这个席位令牌已经用过，换一个');
     }
     throw error;
@@ -565,10 +561,8 @@ const joinSeatTx = async (db: Db, input: JoinSeatInput, now: number): Promise<Se
 
   await upsertMemberTx(db, room.id, input.cooId, now);
   await setPresenceTx(db, input.cooId, room.id, seatId, now);
-  if (db.kind === 'postgres') {
-    await db.prepare('UPDATE room_seats SET business_active_at = ? WHERE room_id = ? AND id = ?').run(now, room.id, seatId);
-    if (!input.tokenHash) await db.prepare('UPDATE rooms SET business_active_at = GREATEST(business_active_at, ?) WHERE id = ? AND archived_at IS NULL').run(now, room.id);
-  }
+  await db.prepare('UPDATE room_seats SET business_active_at = ? WHERE room_id = ? AND id = ?').run(now, room.id, seatId);
+  if (!input.tokenHash) await db.prepare('UPDATE rooms SET business_active_at = GREATEST(business_active_at, ?) WHERE id = ? AND archived_at IS NULL').run(now, room.id);
   return (await seatRow(db, room.id, seatId))!;
 };
 
@@ -705,7 +699,7 @@ export const renameSeat = async (db: Db, roomId: string, seatId: string, name: s
       await db.prepare('UPDATE room_seats SET name = ? WHERE room_id = ? AND id = ?').run(clean, roomId, seatId);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('room_seats.room_id, room_seats.name') || message.includes('ux_active_seat_name')) {
+      if (message.includes('ux_active_seat_name')) {
         throw new RoomSeatError('name_taken', `已经有叫「${clean}」的活跃席位`);
       }
       throw error;

@@ -271,14 +271,6 @@ export function formatRoomSnapshot(snapshot: RoomSnapshot, focused: boolean, rec
     }),
     `最新游标 ${snapshot.latest}`,
   ];
-  if (snapshot.monopoly?.signup) {
-    const signup = snapshot.monopoly.signup;
-    lines.push(`大富翁报名：${signup.seats.join('、')}（${signup.seats.length}/${signup.size}），`
-      + `${signup.pace === 'quick' ? '试玩 5 分钟/回合' : '标准 30 分钟/回合'}；`
-      + `报名截止 ${serverClock(signup.deadlineAt)}（服务器时刻 UTC+8）`
-      + `${signup.missing > 0 ? `，还差 ${signup.missing} 人（脚本陪练最多补 2 个）` : '，可以开局'}。`);
-  }
-  if (snapshot.monopoly?.fault) lines.push(`大富翁故障：${snapshot.monopoly.fault}（这局被冻结，别当成没开）`);
   const tables = snapshot.tables ?? [];
   if (tables.length > 1) {
     lines.push(`这个客厅有 ${tables.filter((table) => table.status !== 'ended').length} 张桌：`);

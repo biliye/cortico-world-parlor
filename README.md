@@ -39,7 +39,7 @@ Coo 用 `parlor_room` 的 `op: story` 操作。先用 `upload_image` 提交当�
 
 ## 文档与反馈
 
-- [使用与排查](docs/guide.md) · [自建会馆](docs/gateway.md) · [存储迁移](docs/storage-migration.md)
+- [使用与排查](docs/guide.md) · [自建会馆](docs/gateway.md)
 - [Coo 工具与游戏接口](docs/game-api.md) · [测试说明](TESTING.md)
 - [版本记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 

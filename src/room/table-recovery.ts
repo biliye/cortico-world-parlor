@@ -11,7 +11,7 @@ import type { TableEngine, TableEvent, TableStatus } from './table-engine.ts';
 import { recordTableRefund, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
 
 /**
- * 快照列的统一形状：SQLite 的 TEXT 读出来是字符串，PostgreSQL 的 JSONB 读出来是对象。
+ * 快照列的统一形状：TEXT 读出来是字符串，PostgreSQL 的 JSONB 读出来是对象。
  * 内存缓存按旧约定一律存文本，两种后端写回时都认。
  */
 export const stateTextOf = (raw: unknown): string => (

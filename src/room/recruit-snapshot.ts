@@ -28,7 +28,7 @@ interface SnapshotRow {
 
 const WEREWOLF_SEATS = [6, 9, 12];
 
-/** 狼人杀容量按开局人数（6/9/12）定；JSONB 在 PG 是对象、SQLite 是字符串，两种都认。 */
+/** 狼人杀容量按开局人数（6/9/12）定；快照可能是对象或字符串，两种都认。 */
 const werewolfCapacity = (state: unknown): number => {
   let value = state;
   if (typeof value === 'string') {

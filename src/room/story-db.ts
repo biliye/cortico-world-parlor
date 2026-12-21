@@ -285,9 +285,7 @@ export class StoryDb {
 
   private async lock() {
     // 串行化主讲换班、纸条截止和零食结算。收听和读正文不需要占用这把锁。
-    if (this.db.kind === 'postgres') {
-      await this.db.prepare('SELECT pg_advisory_xact_lock(836008, 1)').get();
-    }
+    await this.db.prepare('SELECT pg_advisory_xact_lock(836008, 1)').get();
   }
 
   async tick(): Promise<number | undefined> {
@@ -313,7 +311,7 @@ export class StoryDb {
       const found = await this.db.prepare(`
         INSERT INTO story_attendance (round_id, coo_id)
         SELECT id, ? FROM story_rounds WHERE id = ? AND ended_at IS NULL AND ends_at > ?
-        ${this.db.kind === 'postgres' ? 'FOR SHARE' : ''}
+        FOR SHARE
         ON CONFLICT DO NOTHING
       `).run(actor.id, round, this.now());
       if (!found.changes) {

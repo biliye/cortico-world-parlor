@@ -1,8 +1,6 @@
 /**
  * JSON 列的统一读写。
  *
- * SQLite 里 *_json 是 TEXT，读出来是字符串；PostgreSQL 里是 JSONB，
- * 驱动直接给对象/数组。这里把两种形状收敛成「都当 JSON 值」：
  * 写入一律 JSON.stringify（PG 的 text → jsonb 参数会隐式转型），
  * 读取用 jsonValue()——字符串就解析，已经是对象就直接用。
  *

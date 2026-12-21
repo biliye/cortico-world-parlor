@@ -176,7 +176,6 @@ export class EventDb {
 
   append(roomId: string, input: AppendEventInput): Promise<RoomEvent> {
     return withTransaction(this.db, async () => {
-      // MAX(a,b) 是 SQLite 的标量写法，PG 没有；CASE 两边都认。
       const updated = await this.db.prepare(
         `UPDATE rooms
             SET seq = seq + 1,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonValue } from '../src/room/storage/json.ts';
-import { pgServerStorage, pgTestEnabled } from './helpers/pg.ts';
+import { pgServerStorage } from './helpers/pg.ts';
 import { ParlorClient } from '../src/room/client.ts';
 import { WorldServer } from '../src/room/world-server.ts';
 
@@ -176,10 +176,6 @@ describe('删除客厅', () => {
     expect((await server!.dbHandle.prepare('SELECT COUNT(*) AS n FROM accounts').get())?.n).toBe(beforeAccounts);
     expect(await server!.dbHandle.prepare('SELECT * FROM ledger_entries ORDER BY id').all()).toEqual(ledger);
     expect(await server!.dbHandle.prepare("SELECT token_hash FROM room_seats WHERE coo_id=? AND released_at IS NULL").get(childId)).toEqual(childSeat);
-    // PRAGMA 只有 SQLite 有；PG 的外键由约束本身保证。
-    if (!pgTestEnabled()) {
-      expect(await server!.dbHandle.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    }
   });
 
   it('未结束的等待、叫地主、打牌桌均阻止删除，拒绝时不改变席位和历史', async () => {

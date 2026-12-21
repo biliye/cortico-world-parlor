@@ -5,13 +5,12 @@ export type ChatChannel = 'room' | 'table' | 'mail';
 /**
  * 聊天栏不显示的事件：
  * - 私聊走浮窗；
- * - 牌桌动作、大富翁过程只留在牌桌，不混进聊天；
+ * - 牌桌动作只留在牌桌，不混进聊天；
  * - 摘要不进聊天（由唤醒层处理）。
  */
 export function chatLineVisible(type: string): boolean {
   if (type === 'parlor.whisper' || type === 'parlor.table.turn' || type === 'parlor.digest') return false;
   if (type.startsWith('parlor.table.') && type !== 'parlor.table.say') return false;
-  if (type.startsWith('parlor.monopoly.')) return false;
   return true;
 }
 

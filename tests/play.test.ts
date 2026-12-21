@@ -267,28 +267,6 @@ describe('网页玩家', () => {
     expect(afterBody.tablePrivate).not.toBeNull();
   });
 
-  it('大富翁把 24 格棋盘与规则公开，家长对打时同样隐藏', async () => {
-    const coo = await petJoin('Coo');
-    const papa = await playerJoin('Papa');
-    expect((await act(coo, { type: 'monopoly', action: 'open', size: 4, pace: 'quick' })).status).toBe(200);
-    expect((await act(papa, { type: 'monopoly', action: 'join' })).status).toBe(200);
-    const start = await act(coo, { type: 'monopoly', action: 'start' });
-    expect(start.status, start.text).toBe(200);
-
-    const snapshot = await snap(papa, '?limit=1');
-    const table = snapshot.table as unknown as Json;
-    expect(table.board).toHaveLength(24);
-    expect(table.rules.rounds).toBe(12);
-    expect((table.board as Json[]).find((cell) => cell.kind === 'property')?.price).toBeGreaterThan(0);
-    expect(table.players).toHaveLength(4);
-
-    const owner = await call('/v1/room?limit=50', { headers: { authorization: 'Bearer ' + coo.ownerToken } });
-    expect((owner.body as RoomSnapshot).ownerPrivateHidden).toBe(true);
-    expect((owner.body as RoomSnapshot).tablePrivate).toBeNull();
-    const mail = await call('/v1/mail?recent=1&limit=5', { headers: { authorization: 'Bearer ' + coo.ownerToken } });
-    expect(mail.body.ownerPrivateHidden).toBe(true);
-  });
-
   it('斗地主提示与可过判断来自服务器，提示的牌真能出', async () => {
     const a = await playerJoin('A');
     const b = await playerJoin('B');
@@ -353,10 +331,9 @@ describe('网页玩家', () => {
     // 旧文案只改显示，不改事件本身：三个词都在 readable() 里换掉。
     expect(readable('底池 10，底注 2，今晚净胜 3')).toBe('彩头 10，每局 2，今晚的小收获 3');
 
-    // 聊天栏的过滤规则：私聊走浮窗，牌桌动作与大富翁过程不进聊天栏。
+    // 聊天栏的过滤规则：私聊走浮窗，牌桌动作不进聊天栏。
     expect(chatLineVisible('parlor.whisper')).toBe(false);
     expect(chatLineVisible('parlor.table.turn')).toBe(false);
-    expect(chatLineVisible('parlor.monopoly.roll')).toBe(false);
     expect(chatLineVisible('parlor.table.say')).toBe(true);
     expect(chatLineVisible('parlor.say')).toBe(true);
 
@@ -500,18 +477,16 @@ describe('网页玩家', () => {
     expect(css).toContain('.dm-msg.is-me');
   });
 
-  it('网页的游戏入口来自注册表：只露斗地主与狼人杀，骰子和大富翁收起', () => {
+  it('网页的游戏入口来自注册表：隐藏未启用的游戏', () => {
     expect(GAMES.ddz.enabled).toBe(true);
     expect(GAMES.werewolf.enabled).toBe(true);
     expect(GAMES.dice.enabled).toBe(false);
-    expect(GAMES.monopoly.enabled).toBe(false);
     expect(ENABLED_GAMES).toContain('ddz');
     expect(ENABLED_GAMES).toContain('werewolf');
     expect(ENABLED_GAMES).not.toContain('dice');
     expect(ENABLED_GAMES).not.toContain('monopoly');
     expect(GAMES.ddz.label).toBe('斗地主');
     expect(GAMES.werewolf.guide?.length).toBeGreaterThan(0);
-    expect(GAMES.monopoly.blurb).toContain('先收起来了');
     const css = readFileSync(new URL('../src/web/play.css', import.meta.url), 'utf8');
     expect(css).toContain('.ddz-end-seats');
     expect(css).toContain('.ddz-guide');

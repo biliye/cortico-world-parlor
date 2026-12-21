@@ -6,13 +6,13 @@
  * - `room` 只是来源/筛选，先读 B 厅不会吞掉 A 厅更早的未读。
  * - 对外只给 MailView，不带收件人 cooId。
  *
- * 表结构见 schema.ts；写入沿用 db.ts 的 withTransaction。
+ * 表结构见 storage/pg-schema.ts；写入沿用 db.ts 的 withTransaction。
  * 外层已经开了事务时（例如私聊 + 账本 + 信箱要一个事务），这里直接并入，
  * 不再套一层 BEGIN。
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { migrate, withTransaction, type Db } from './db.ts';
+import { withTransaction, type Db } from './db.ts';
 import { registeredHandle } from './global-identity.ts';
 import { visibleDmRoom } from './room-access-db.ts';
 import { jsonObject, jsonText } from './storage/json.ts';
@@ -175,14 +175,6 @@ export class MailDb {
     this.now = options.now ?? Date.now;
   }
 
-  /** 开库并建表；路径/权限问题会在这里抛出，不吞。 */
-  static async open(file = ':memory:', options: MailDbOptions = {}): Promise<MailDb> {
-    const { openDb } = await import('./storage/sqlite.ts');
-    const db = openDb(file);
-    await migrate(db);
-    return new MailDb(db, options);
-  }
-
   /** 关掉这个 store 用的库；只有自己用 MailDb.open 开的时候才调。 */
   async close(): Promise<void> {
     await this.db.close();
@@ -206,7 +198,7 @@ export class MailDb {
   }
 
   private async insert(input: MailInput, key: string | null): Promise<MailView> {
-    if (this.db.kind === 'postgres' && input.kind === 'whisper' && input.fromCooId) {
+    if (input.kind === 'whisper' && input.fromCooId) {
       // 增量读取按 seq 推进。两个方向必须在分配 seq 前串行，直到前一笔事务提交。
       const pair = JSON.stringify([input.fromCooId, input.to].sort());
       await this.db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get('parlor.dm:' + pair);
@@ -217,8 +209,6 @@ export class MailDb {
     const entryId = input.entryId ?? null;
     const fromCooId = input.fromCooId ?? null;
     const invitationId = input.invitationId ?? null;
-    // seq 在 SQLite 是 AUTOINCREMENT、在 PG 是 IDENTITY；lastInsertRowid 在 PG 恒为 0，
-    // 两边都认的取法是 RETURNING seq。
     const result = await this.db.prepare(
       `INSERT INTO mail(id, ts, coo_id, from_coo_id, room_id, kind, action, from_name, text, entry_id, invitation_id, key,
         dm_request_json)
@@ -352,7 +342,6 @@ export class MailDb {
 
   /** 身份级补档可以跨会话读信，只推进到写入事务已落定的序号。 */
   async historyAfter(cooId: string, after: number): Promise<{ items: ParentMailView[]; deferred?: true }> {
-    if (this.db.kind !== 'postgres') return { items: await this.parentRecent(cooId, 200, after) };
     // 同批补档共用一次探测。短暂复用安全上界，避免翻页时反复查询 pg_locks。
     if (!this.historyFence && performance.now() >= this.historyFenceRetryAt) {
       this.historyFence = this.refreshHistoryThrough().finally(() => { this.historyFence = undefined; });

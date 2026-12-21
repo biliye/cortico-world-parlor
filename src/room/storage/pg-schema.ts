@@ -1,21 +1,22 @@
 /**
  * PostgreSQL 的库结构。
  *
- * 与 SQLite 的 schema.ts 是同一批表、同一批业务约束，差别只在类型与方言：
  * - 毫秒时间戳一律 BIGINT（INTEGER 装不下 1970 年之后的毫秒）；
  * - 计数/序号/筹码用 INTEGER；布尔位（is_refill/is_bot/auto）用 SMALLINT + CHECK，
  *   不换成 BOOLEAN——客户端与 JSON 输出一直是 0/1，换类型要改三百多处比较；
  * - *_json 用 JSONB：查询里从不按字段过滤，只整块读写，JSONB 能校验且不丢数组顺序；
  * - 自增列用 identity（BY DEFAULT，迁移时要能带旧 id 导入），导入后统一校准序列；
- * - 名字的大小写不敏感比较改成 `lower(名字)` 表达式索引（SQLite 用 COLLATE NOCASE）。
+ * - 名字的大小写不敏感比较改成 `lower(名字)` 表达式索引。
  *
- * 迁移按版本号走：PG 有自己的一套编号，不沿用来源 SQLite 的 schema_version。
  */
 
 import { NEWS_SCHEMA_SQL, SUPPORT_ADMIN_SCHEMA_SQL, SUPPORT_SCHEMA_SQL } from '../support-db.ts';
 import { TABLE_DISCOVERY_SCHEMA_SQL } from '../table-discovery-db.ts';
 import { SEAT_RESULTS_SCHEMA_SQL } from '../table-results.ts';
 import { STORY_SCHEMA_SQL } from './story-schema.ts';
+
+export const MAX_USER_ROOM_CAPACITY = 30;
+export const HALL_CAPACITY = 1500;
 
 export const PG_SCHEMA_VERSION = 32;
 

@@ -33,7 +33,7 @@ export interface TableRow {
   game: string;
   status: string;
   host_seat_id: string | null;
-  /** SQLite 的 TEXT 是字符串，PostgreSQL 的 JSONB 读出来是对象；统一走 jsonValue。 */
+  /** TEXT 是字符串，PostgreSQL 的 JSONB 读出来是对象；统一走 jsonValue。 */
   state_json: unknown;
   engine_version: string | null;
   revision: number;
@@ -156,10 +156,8 @@ export async function settleTable(
     deps.db.afterCommit(() => console.error('parlor: 等级分赛果缺失或不一致', table.game, table.id));
   }
   if (rankedSeats || activityPlayers.length) deps.db.afterCommit(() => deps.onTableResult?.(table.game));
-  if (deps.db.kind === 'postgres') {
-    await deps.db.prepare(`UPDATE room_seats SET business_active_at=? WHERE room_id=? AND coo_id IN
-      (SELECT coo_id FROM table_seats WHERE table_id=? AND coo_id IS NOT NULL) AND released_at IS NULL`).run(now, deps.roomId, table.id);
-  }
+  await deps.db.prepare(`UPDATE room_seats SET business_active_at=? WHERE room_id=? AND coo_id IN
+    (SELECT coo_id FROM table_seats WHERE table_id=? AND coo_id IS NOT NULL) AND released_at IS NULL`).run(now, deps.roomId, table.id);
   if (table.engine.offlineReminder) await deps.mail.readAllTableReminders(deps.roomId, table.id, now);
   await deps.markTableSeatsLeft(table.id, now);
   await deps.clearActivePlayers(table.id);

@@ -14,8 +14,6 @@ const assetPrefixes = ['/play/assets/', '/parent/assets/', '/welcome/assets/'];
 const localServerScript = 'node --experimental-strip-types scripts/serve.ts';
 const cliProbes = [
   { command: 'parlor-gateway', args: ['--database-url', ''], status: 2, message: '必须配 PARLOR_DATABASE_URL' },
-  { command: 'parlor-migrate-json', args: [], status: 2, message: '用法：parlor-migrate-json' },
-  { command: 'parlor-migrate-pg', args: ['--help'], status: 0, message: '用法: --source' },
   { command: 'parlor-table-doctor', args: ['--list'], status: 1, message: '必须配 PARLOR_DATABASE_URL' },
 ];
 
@@ -127,8 +125,8 @@ function checkRelease(packageDir) {
       throw new Error('World 包脚本应只保留本机单厅 serve');
     }
     for (const path of [
-      'src/room/world-server.ts', 'src/room/global-identity.ts', 'src/room/storage', 'src/room/migration',
-      'scripts/serve-world.ts', 'scripts/migrate-json.ts', 'scripts/migrate-sqlite-to-pg.ts', 'scripts/table-doctor.ts',
+      'src/room/world-server.ts', 'src/room/global-identity.ts', 'src/room/storage',
+      'scripts/serve-world.ts', 'scripts/table-doctor.ts',
       'src/web/parent.html', 'src/web/support.html', 'src/web/identity.html',
     ]) {
       if (existsSync(join(root, path))) throw new Error('World 发布包含网关文件：' + path);

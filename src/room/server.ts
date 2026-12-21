@@ -36,8 +36,6 @@ export interface ParlorServerOptions {
   mailFile?: string;
   /** 回放文件；不填时与 dataFile 同目录的 replay.jsonl。 */
   replayFile?: string;
-  /** 大富翁活动存档；不填时与 dataFile 同目录的 activity.json。 */
-  activityFile?: string;
 }
 
 export interface ParlorAddress {
@@ -243,8 +241,6 @@ export class ParlorServer {
       ledger: this.ledger,
       mail: this.mail,
       replay: this.replay,
-      activityFile: options.activityFile
-        ?? (options.dataFile ? join(dirname(options.dataFile), 'activity.json') : undefined),
     };
     const file = options.dataFile;
     if (!file || !existsSync(file)) return new RoomKernel(common);
@@ -555,14 +551,6 @@ export class ParlorServer {
         turn = receipt.turn;
         break;
       }
-      case 'monopoly': {
-        const receipt = this.kernel.monopolyAction(seat, body);
-        seats = receipt.seats;
-        deadline = receipt.deadline;
-        turn = receipt.turn;
-        text = receipt.text;
-        break;
-      }
       default: throw new HttpError(400, '未知动作');
     }
     const ts = this.kernel.nowMs();
@@ -783,7 +771,7 @@ const ownerHtml = (room: string, seatName: string): string => `<!doctype html>
       log.append(line(event));
       while (log.children.length > 300) log.firstElementChild.remove();
     }
-    if (event.type.startsWith('parlor.table.') || event.type.startsWith('parlor.monopoly.')) refreshTable();
+    if (event.type.startsWith('parlor.table.')) refreshTable();
     if (event.type === 'parlor.table.turn') refreshMail();
     if (event.type === 'parlor.table.end' || event.type === 'parlor.ledger' || event.type === 'parlor.whisper') {
       refreshLedger();
@@ -881,17 +869,9 @@ const ownerHtml = (room: string, seatName: string): string => `<!doctype html>
     tableBox.textContent = '';
     privateHidden = snapshot.ownerPrivateHidden === true;
     const names = new Map((snapshot.seats || []).map((seat) => [seat.id, seat.name]));
-    const info = snapshot.monopoly || {};
-    if (info.fault) tableBox.append(ledgerRow('大富翁故障：' + info.fault, 'note bad'));
-    if (info.signup) {
-      const signup = info.signup;
-      tableBox.append(ledgerRow('大富翁报名 ' + signup.seats.length + '/' + signup.size + '：' + signup.seats.join('、'), 'entry'));
-      tableBox.append(ledgerRow((signup.pace === 'quick' ? '试玩 5 分钟/回合' : '标准 30 分钟/回合')
-        + '；还差 ' + signup.missing + ' 个真人（脚本最多补 2 个）；报名截止 ' + dateTimeOf(signup.deadlineAt), 'tier'));
-    }
     const table = snapshot.table;
     if (!table) {
-      if (!info.signup) tableBox.append(ledgerRow('现在没有牌桌。', 'tier'));
+      tableBox.append(ledgerRow('现在没有牌桌。', 'tier'));
       return;
     }
     for (const seat of (table.seats || [])) {
@@ -903,19 +883,7 @@ const ownerHtml = (room: string, seatName: string): string => `<!doctype html>
     if (table.turn) head += ' · 轮到 ' + (names.get(table.turn) || table.turn);
     tableBox.append(ledgerRow(head, 'title'));
     if (table.deadline) tableBox.append(ledgerRow('本回合截止 ' + clockOf(table.deadline), 'tier'));
-    if (table.game === 'monopoly') {
-      const props = Array.isArray(table.properties) ? table.properties : [];
-      for (const player of (table.players || [])) {
-        const owned = props.filter((property) => property.owner === player.id);
-        const tags = [];
-        if (player.id === table.turn) tags.push('轮到');
-        if (player.auto) tags.push('托管');
-        if (player.bankrupt) tags.push('破产');
-        tableBox.append(ledgerRow(player.name + '：' + player.cash + ' 金 · ' + player.position + ' · ' + owned.length + ' 块地'
-          + (owned.length ? '（' + owned.map((property) => property.name + (property.level ? ' L' + property.level : '')).join('、') + '）' : '')
-          + (tags.length ? ' · ' + tags.join('·') : '')));
-      }
-    } else if (table.game === 'ddz') {
+    if (table.game === 'ddz') {
       for (const seat of (table.seats || [])) {
         tableBox.append(ledgerRow(seat.name + (seat.bot ? '（脚本）' : '') + '：' + seat.cardsLeft + ' 张'
           + (seat.role === 'landlord' ? ' · 地主' : seat.role === 'farmer' ? ' · 农民' : '')));

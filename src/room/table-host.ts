@@ -4,7 +4,7 @@ import { touchActivity } from './activity.ts';
  *
  * 一房多桌（默认最多 10 张未结束）；每个真人同一时刻只参与一张（`active_table_players`）。
  * 内存里的引擎只是「已提交状态」的缓存：每个动作先在恢复出的临时副本上执行，
- * 再把新快照、事件、账本、席位、回执放进同一个 SQLite 事务提交；提交成功才替换缓存。
+ * 再把新快照、事件、账本、席位、回执放进同一个 PostgreSQL 事务提交；提交成功才替换缓存。
  * 事务失败时内存不前进，临时副本丢掉。
  *
  * 恢复：进程启动时按 `meta.last_healthy_at` 算停机时长。短停机把截止时刻搬到现在续局，
@@ -1613,7 +1613,6 @@ export class TableHost {
     let position = await this.nextPosition(table.id);
     for (const seat of view.seats ?? []) {
       if (seat.bot !== true || typeof seat.id !== 'string') continue;
-      // 原先的 INSERT OR IGNORE 是 SQLite 方言；ON CONFLICT DO NOTHING 两边都认。
       await this.db.prepare(
         `INSERT INTO table_seats(table_id, room_id, seat_id, coo_id, position, is_bot, joined_at)
          VALUES (?, ?, ?, NULL, ?, 1, ?)

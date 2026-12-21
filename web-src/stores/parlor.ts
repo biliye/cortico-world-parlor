@@ -812,7 +812,7 @@ let acting = false;
 
 /** 需要幂等键的动作；与旧 play.js 的 IDEMPOTENT_ACTIONS 一致。 */
 const IDEMPOTENT = new Set([
-  'table_open', 'table_join', 'table_leave', 'table_start', 'table_rematch', 'table_action', 'ddz_action', 'werewolf_action', 'monopoly',
+  'table_open', 'table_join', 'table_leave', 'table_start', 'table_rematch', 'table_action', 'ddz_action', 'werewolf_action',
   'monopoly2d_action', 'gomoku_action', 'xiangqi_action', 'go_action', 'aeroplane_action', 'table_discovery',
   'mahjong-sichuan_action', 'mahjong-guangdong_action',
   'four-colour_action',

@@ -1,9 +1,4 @@
-/**
- * 并发正确性：同一份测试跑 SQLite 与 PostgreSQL。
- *
- * SQLite 靠单写者 + BEGIN IMMEDIATE 串行；PostgreSQL 靠行锁 + 唯一索引 + 容量触发器。
- * 两边都要满足这些不变量，所以断言只写结果，不写实现细节。
- */
+/** PostgreSQL 行锁、唯一索引与容量触发器的并发不变量。 */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/room/db.ts';
 import { EventDb } from '../src/room/event-db.ts';

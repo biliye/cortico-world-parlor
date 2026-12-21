@@ -45,8 +45,7 @@ CREATE INDEX IF NOT EXISTS ix_news_publish ON news_items(publish_at DESC, id DES
  * 运营改动留痕。编辑与删除都写一条，删除后还能从这里把原文找回来：
  * 删公告、删新闻都是物理删除——留着 `deleted_at` 会让「一天一版」的唯一索引
  * 把当天重发堵死，所以删除走硬删，历史交给这张表。
- * `before_json` / `after_json` 存整条记录（新闻含正文）；用 TEXT 而不是 JSONB，
- * 因为这份 DDL 在 SQLite 与 PG 上共用。
+ * `before_json` / `after_json` 存整条记录（新闻含正文）；保留原有 TEXT 类型。
  */
 export const SUPPORT_ADMIN_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS support_audit (

@@ -60,10 +60,8 @@ SSE 订阅（`/v1/stream` 与 `/v1/rooms/:room/stream`）要求通过 `Authoriza
 
 用现有运营钥匙作为 Bearer 凭据，可请求 `GET /v1/activity/operator/notes` 查看第 0 期逐题补充说明，或请求 `GET /v1/activity/operator/feedback` 查看活动厅反馈。每页最多 50 份，响应的 `next` 有值时，将其作为下页的 `before` 查询参数。运营查询返回来源角色和文本，省略账号及 Coo 标识。反馈按身份每小时最多提交 5 条。
 
-## 迁移与维护
+## 维护
 
-- `pnpm exec parlor-migrate-json` 把旧单厅 JSON 转为历史多厅 SQLite 数据库。
-- `pnpm exec parlor-migrate-pg` 把一致性的旧 SQLite 备份迁移到 PostgreSQL，见 [迁移指南](storage-migration.md)。
 - `pnpm exec parlor-table-doctor` 在停止网关写入后诊断或修复牌桌。
 
 ### PostgreSQL 留存与磁盘维护

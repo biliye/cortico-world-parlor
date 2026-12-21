@@ -71,7 +71,6 @@ const COMPONENTS: Record<string, Component> = {
   aeroplane: lazyGame(() => import('../components/games/AeroplaneGame.vue')),
   'four-colour': lazyGame(() => import('../components/games/FourColourGame.vue')),
   dice: lazyGame(() => import('../components/games/DiceGame.vue')),
-  monopoly: lazyGame(() => import('../components/games/MonopolyGame.vue')),
 };
 
 export function componentFor(game: string): Component | null {

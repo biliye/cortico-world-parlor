@@ -479,7 +479,7 @@ export class RoomHost {
         text: `${joined.name} 进了${await this.placeOf(targetRoomId)}。`,
         data: { seatId: joined.id, name: joined.name, from: source.id },
       });
-      if (this.db.kind === 'postgres') await this.db.prepare('UPDATE coo_sessions SET return_room_id=? WHERE coo_id=?')
+      await this.db.prepare('UPDATE coo_sessions SET return_room_id=? WHERE coo_id=?')
         .run(input.preserveToken ? targetRoomId : null, cooId);
       return { released, seat: joined, token, leaveEvent, joinEvent };
     });

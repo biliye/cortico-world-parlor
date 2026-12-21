@@ -18,7 +18,7 @@ import { AccountCreationRateError, AccountLimitError, CooAccountDb, parentAccoun
 import { migrate, withTransaction, type Db } from './db.ts';
 import { cooSeatName, customSeatName, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { openStorage, type StorageKind } from './storage/open.ts';
-import { HALL_CAPACITY } from './schema.ts';
+import { HALL_CAPACITY } from './storage/pg-schema.ts';
 import { LedgerDb } from './ledger-db.ts';
 import { MailDb } from './mail-db.ts';
 import { GAME_LIST, gameByActionType, gameById } from './games/registry.ts';
@@ -2658,8 +2658,6 @@ export class WorldServer {
           deadline = receipt.deadline;
           turn = receipt.turn;
           touchedTable = receipt.tableId;
-        } else if (type === 'monopoly') {
-          throw new HttpError(400, '这台服务器只跑骰子与斗地主；大富翁请用旧服务器');
         } else {
           throw new HttpError(400, '未知动作');
         }
@@ -2810,7 +2808,6 @@ export class WorldServer {
   private async resolveInviteTarget(to: string): Promise<{ cooId: string; name: string; roomId: string | null; kind: string }> {
     const handle = parseHandleQuery(to);
     const key = handle !== null ? await this.dm.cooByHandle(handle) : to;
-    // COLLATE NOCASE 只有 SQLite 有：改成 lower() 两边都对得上。
     const rows = await this.db.prepare(
       `SELECT room_id, id, coo_id, name, kind FROM room_seats
         WHERE released_at IS NULL AND (coo_id = ? OR lower(name) = lower(?))`,

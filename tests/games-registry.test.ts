@@ -49,14 +49,12 @@ describe('牌桌注册表', () => {
       '../web-src/lib/game-components.ts',
     );
     expect(Object.keys(GAME_PRESENTATION).sort()).toEqual(gameIds().sort());
-    expect(Object.keys(GAMES).sort()).toEqual([...gameIds(), 'monopoly'].sort());
+    expect(Object.keys(GAMES).sort()).toEqual([...gameIds()].sort());
     for (const { id, label, icon } of GAME_LIST) {
       expect(GAMES[id], id).toMatchObject({ label, icon });
       expect(historyGameLabelOf(id), id).toBe(label);
       expect(Boolean(componentFor(id)), id).toBe(true);
     }
-    expect(GAMES.monopoly.enabled).toBe(false);
-    expect(Boolean(componentFor('monopoly'))).toBe(true);
   });
 
   it('每个玩法图标都能引用到牌桌页的 SVG symbol', () => {

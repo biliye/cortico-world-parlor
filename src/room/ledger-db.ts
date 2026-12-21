@@ -12,7 +12,7 @@
  * `grant` / `ante` 只作为历史 kind 保留（能读、能展示），不再写。
  */
 import { randomUUID } from 'node:crypto';
-import { migrate, withTransaction, type Db } from './db.ts';
+import { withTransaction, type Db } from './db.ts';
 import {
   gameOf,
   type GameTally,
@@ -75,12 +75,6 @@ interface OpenRow {
   status_kind: string | null;
 }
 
-interface GameRow {
-  id: string;
-  game: string | null;
-  data_json: unknown;
-  won: number;
-}
 
 const labelOf = (game: string, data: Record<string, unknown> | undefined): string => {
   const label = data?.gameLabel;
@@ -105,14 +99,6 @@ export class LedgerDb {
   constructor(db: Db, options: LedgerDbOptions = {}) {
     this.db = db;
     this.now = options.now ?? Date.now;
-  }
-
-  /** 开一个库并建表；多客厅共用一个库时直接用 new LedgerDb(db)。 */
-  static async open(file = ':memory:', options: LedgerDbOptions = {}): Promise<LedgerDb> {
-    const { openDb } = await import('./storage/sqlite.ts');
-    const db = openDb(file);
-    await migrate(db);
-    return new LedgerDb(db, options);
   }
 
   /**
@@ -145,7 +131,6 @@ export class LedgerDb {
   async find(idOrPrefix: string): Promise<LedgerEntry | undefined> {
     const needle = idOrPrefix.trim().toLowerCase();
     if (!needle) return undefined;
-    // SQLite 用 COLLATE NOCASE，PG 没有这个排序规则；两边都认的写法是 lower()。
     const exact = await this.db.prepare('SELECT * FROM ledger_entries WHERE lower(id) = ?').get(needle);
     if (exact) return this.entryOf(exact as unknown as EntryRow);
     const escaped = needle.replace(/[\\%_]/g, (ch) => `\\${ch}`);
@@ -316,101 +301,30 @@ export class LedgerDb {
    * 平局只算赢的人平，没赢的人算负；与旧 LedgerStore.summaryFor 一致。
    */
   async summaryFor(cooId: string): Promise<LedgerSummary> {
-    if (this.db.kind === 'postgres') {
-      const groups = await this.db.prepare(`SELECT COALESCE(e.game,'unknown') AS game,
-        MAX(NULLIF(e.data_json->>'gameLabel','')) AS label, COUNT(*) AS games,
-        SUM(CASE WHEN w.coo_id IS NOT NULL AND COALESCE(e.data_json->>'tie','false')<>'true' THEN 1 ELSE 0 END) AS wins,
-        SUM(CASE WHEN w.coo_id IS NOT NULL AND e.data_json->>'tie'='true' THEN 1 ELSE 0 END) AS draws,
-        SUM(CASE WHEN w.coo_id IS NULL THEN 1 ELSE 0 END) AS losses
-        FROM ledger_entries e LEFT JOIN ledger_winners w ON w.entry_id=e.id AND w.coo_id=?
-        WHERE e.kind='game' AND (e.from_coo_id=? OR e.to_coo_id=? OR w.coo_id IS NOT NULL
-          OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id=e.id AND p.coo_id=?))
-        GROUP BY e.game ORDER BY COUNT(*) DESC, e.game`).all(cooId, cooId, cooId, cooId) as GameTally[];
-      const byGame = groups.map(g => ({ game: g.game, label: labelOf(g.game, {gameLabel:g.label}), games: Number(g.games), wins: Number(g.wins), losses: Number(g.losses), draws: Number(g.draws) }));
-      const total = byGame.reduce((a,g) => ({ games:a.games+g.games,wins:a.wins+g.wins,losses:a.losses+g.losses,draws:a.draws+g.draws }), { games:0,wins:0,losses:0,draws:0 });
-      // Keep the existing summary contract: latest five entries of any kind.
-      const recentRows = await this.db.prepare(`SELECT e.*
-        FROM ledger_entries e WHERE e.from_coo_id=? OR e.to_coo_id=?
-          OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id=e.id AND p.coo_id=?)
-          OR EXISTS(SELECT 1 FROM ledger_winners w WHERE w.entry_id=e.id AND w.coo_id=?)
-        ORDER BY e.ord DESC LIMIT 5`).all(cooId, cooId, cooId, cooId) as unknown as EntryRow[];
-      const recent: LedgerEntryView[] = recentRows.map(row => {
-        const data = parseData(row.data_json);
-        return { id:row.id, ts:Number(row.ts), room:row.room_id ?? '', kind:row.kind as LedgerKind, text:row.text,
-          ...(data ? {data} : {}), ...(row.kind === 'game' ? {game:row.game || (typeof data?.game === 'string' ? data.game : 'unknown')} : {}),
-        };
-      });
-      return { cooId, ...total, byGame, open: [], recent };
-    }
-    const rows = await this.db.prepare(
-      `SELECT e.id, e.game, e.data_json,
-         EXISTS(SELECT 1 FROM ledger_winners w WHERE w.entry_id = e.id AND w.coo_id = ?) AS won
-       FROM ledger_entries e
-       WHERE e.kind = 'game'
-         AND (
-           e.from_coo_id = ? OR e.to_coo_id = ?
-           OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id = e.id AND p.coo_id = ?)
-           OR EXISTS(SELECT 1 FROM ledger_winners w2 WHERE w2.entry_id = e.id AND w2.coo_id = ?)
-         )
-       ORDER BY e.ord`,
-    ).all(cooId, cooId, cooId, cooId, cooId) as unknown as GameRow[];
-
-    let games = 0;
-    let wins = 0;
-    let losses = 0;
-    let draws = 0;
-    const byGame = new Map<string, GameTally>();
-    for (const row of rows) {
-      games += 1;
+    const groups = await this.db.prepare(`SELECT COALESCE(e.game,'unknown') AS game,
+      MAX(NULLIF(e.data_json->>'gameLabel','')) AS label, COUNT(*) AS games,
+      SUM(CASE WHEN w.coo_id IS NOT NULL AND COALESCE(e.data_json->>'tie','false')<>'true' THEN 1 ELSE 0 END) AS wins,
+      SUM(CASE WHEN w.coo_id IS NOT NULL AND e.data_json->>'tie'='true' THEN 1 ELSE 0 END) AS draws,
+      SUM(CASE WHEN w.coo_id IS NULL THEN 1 ELSE 0 END) AS losses
+      FROM ledger_entries e LEFT JOIN ledger_winners w ON w.entry_id=e.id AND w.coo_id=?
+      WHERE e.kind='game' AND (e.from_coo_id=? OR e.to_coo_id=? OR w.coo_id IS NOT NULL
+        OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id=e.id AND p.coo_id=?))
+      GROUP BY e.game ORDER BY COUNT(*) DESC, e.game`).all(cooId, cooId, cooId, cooId) as GameTally[];
+    const byGame = groups.map(g => ({ game: g.game, label: labelOf(g.game, {gameLabel:g.label}), games: Number(g.games), wins: Number(g.wins), losses: Number(g.losses), draws: Number(g.draws) }));
+    const total = byGame.reduce((a,g) => ({ games:a.games+g.games,wins:a.wins+g.wins,losses:a.losses+g.losses,draws:a.draws+g.draws }), { games:0,wins:0,losses:0,draws:0 });
+    // Keep the existing summary contract: latest five entries of any kind.
+    const recentRows = await this.db.prepare(`SELECT e.*
+      FROM ledger_entries e WHERE e.from_coo_id=? OR e.to_coo_id=?
+        OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id=e.id AND p.coo_id=?)
+        OR EXISTS(SELECT 1 FROM ledger_winners w WHERE w.entry_id=e.id AND w.coo_id=?)
+      ORDER BY e.ord DESC LIMIT 5`).all(cooId, cooId, cooId, cooId) as unknown as EntryRow[];
+    const recent: LedgerEntryView[] = recentRows.map(row => {
       const data = parseData(row.data_json);
-      const game = typeof row.game === 'string' && row.game.length > 0
-        ? row.game
-        : typeof data?.game === 'string' && data.game.length > 0 ? data.game : 'unknown';
-      let tally = byGame.get(game);
-      if (!tally) {
-        tally = { game, label: labelOf(game, data), games: 0, wins: 0, losses: 0, draws: 0 };
-        byGame.set(game, tally);
-      } else if (tally.label === game || tally.label === '其他') {
-        tally.label = labelOf(game, data);
-      }
-      tally.games += 1;
-      if (!row.won) {
-        losses += 1;
-        tally.losses += 1;
-      } else if (data?.tie === true) {
-        draws += 1;
-        tally.draws += 1;
-      } else {
-        wins += 1;
-        tally.wins += 1;
-      }
-    }
-
-    const recentRows = await this.db.prepare(
-      `SELECT id FROM ledger_entries e
-        WHERE e.from_coo_id = ? OR e.to_coo_id = ?
-          OR EXISTS(SELECT 1 FROM ledger_participants p WHERE p.entry_id = e.id AND p.coo_id = ?)
-          OR EXISTS(SELECT 1 FROM ledger_winners w WHERE w.entry_id = e.id AND w.coo_id = ?)
-        ORDER BY e.ord DESC LIMIT 5`,
-    ).all(cooId, cooId, cooId, cooId) as { id: string }[];
-    const recent: LedgerEntryView[] = [];
-    for (const row of recentRows) {
-      const entry = await this.byId(row.id);
-      if (entry) recent.push(viewOf(entry));
-    }
-
-    return {
-      cooId,
-      games,
-      wins,
-      losses,
-      draws,
-      byGame: [...byGame.values()].sort((left, right) => (
-        right.games - left.games || left.game.localeCompare(right.game)
-      )),
-      open: await this.openFor(cooId),
-      recent,
-    };
+      return { id:row.id, ts:Number(row.ts), room:row.room_id ?? '', kind:row.kind as LedgerKind, text:row.text,
+        ...(data ? {data} : {}), ...(row.kind === 'game' ? {game:row.game || (typeof data?.game === 'string' ? data.game : 'unknown')} : {}),
+      };
+    });
+    return { cooId, ...total, byGame, open: [], recent };
   }
 
   /** 本房最近的公开条目，给房间里的所有人看；不含别人的 cooId。 */
@@ -495,7 +409,6 @@ export class LedgerDb {
     const participants = (await this.db
       .prepare('SELECT coo_id FROM ledger_participants WHERE entry_id = ? ORDER BY position')
       .all(row.id) as { coo_id: string }[]).map((item) => item.coo_id);
-    // SQLite 用 rowid 保插入顺序，PG 没有 rowid；赢家是无序集合，按 coo_id 排即可。
     const winners = (await this.db
       .prepare('SELECT coo_id FROM ledger_winners WHERE entry_id = ? ORDER BY coo_id')
       .all(row.id) as { coo_id: string }[]).map((item) => item.coo_id);

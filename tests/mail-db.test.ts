@@ -44,7 +44,7 @@ afterEach(async () => {
   await closeTestDb(db);
 });
 
-describe('SQLite 全局信箱', () => {
+describe('PostgreSQL 全局信箱', () => {
   it('投递后视图带 room/read，不带收件人 cooId', async () => {
     const item = await mail.append(letter(A, '在吗'));
     expect(item).toMatchObject({ room: 'lobby', kind: 'whisper', read: false, seq: 1 });

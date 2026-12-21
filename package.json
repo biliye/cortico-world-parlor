@@ -85,7 +85,6 @@
   "files": [
     "src/*.ts",
     "src/ENV_PROMPT.md",
-    "src/room/activity-store.ts",
     "src/room/client.ts",
     "src/room/clock.ts",
     "src/room/error-message.ts",
@@ -144,8 +143,6 @@
     "prepack": "pnpm build:web && pnpm build:webui && pnpm check:webui",
     "serve": "node --experimental-strip-types scripts/serve.ts",
     "serve:world": "node --experimental-strip-types scripts/serve-world.ts",
-    "migrate:json": "node --experimental-strip-types scripts/migrate-json.ts",
-    "migrate:pg": "node --experimental-transform-types scripts/migrate-sqlite-to-pg.ts",
     "test:pg": "node scripts/test.mjs pg"
   },
   "devDependencies": {

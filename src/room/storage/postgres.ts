@@ -8,7 +8,7 @@
  * 结果归一化：
  * - int8（COUNT/SUM/BIGINT 列）默认返回字符串，这里转成安全整数；
  * - numeric 转数字（只用于 AVG/SUM 这类计数，不用于金额）；
- * - 布尔表达式压回 0/1，与 SQLite 的形状一致。
+ * - 布尔表达式压回 0/1。
  *
  * 这里不做 SQL 方言改写，只把 `?` 换成 `$n`。`INSERT OR IGNORE`、标量
  * `MAX(a,b)`、`COLLATE NOCASE` 这类写法统一改成两种后端都认的写法，
@@ -67,7 +67,7 @@ class PgPrepared implements PreparedStatement {
   private readonly owner: PgDb;
   private readonly text: string;
 
-  // 同 sqlite.ts：不用参数属性，strip-only 的 TypeScript 解析器不认。
+  // 不用参数属性，strip-only 的 TypeScript 解析器不认。
   constructor(owner: PgDb, sql: string) {
     this.owner = owner;
     this.text = toPgPlaceholders(sql);
@@ -86,7 +86,7 @@ class PgPrepared implements PreparedStatement {
 
   async run(...params: SqlParam[]): Promise<RunResult> {
     const result = await this.execute(() => this.owner.query(this.text, normalizeParams(params)));
-    return { changes: result.rowCount ?? 0, lastInsertRowid: 0 };
+    return { changes: result.rowCount ?? 0 };
   }
 
   /** 出 SQL 错误时，带 `PARLOR_PG_DEBUG_SQL=1` 跑会把出错位置附近打出来（不含参数值）。 */

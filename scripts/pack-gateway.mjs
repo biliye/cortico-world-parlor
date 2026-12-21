@@ -29,17 +29,15 @@ try {
     recursive: true,
     filter: (source) => !excluded.has(relative(web, source).split(sep).join('/')),
   });
-  for (const file of ['LICENSE', 'docs/storage-migration.md', 'src/room/ratings/LICENSE']) {
+  for (const file of ['LICENSE', 'src/room/ratings/LICENSE']) {
     cpSync(join(root, file), join(stage, file));
   }
   const readme = readFileSync(join(root, 'docs/gateway.md'), 'utf8');
-  writeFileSync(join(stage, 'README.md'), readme.replace('(storage-migration.md)', '(docs/storage-migration.md)'));
+  writeFileSync(join(stage, 'README.md'), readme);
 
   const world = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const commands = {
     'parlor-gateway': 'scripts/serve-world.js',
-    'parlor-migrate-json': 'scripts/migrate-json.js',
-    'parlor-migrate-pg': 'scripts/migrate-sqlite-to-pg.js',
     'parlor-table-doctor': 'scripts/table-doctor.js',
   };
   const manifest = {
@@ -55,10 +53,8 @@ try {
     bin: commands,
     scripts: {
       'serve:world': 'node ' + commands['parlor-gateway'],
-      'migrate:json': 'node ' + commands['parlor-migrate-json'],
-      'migrate:pg': 'node ' + commands['parlor-migrate-pg'],
     },
-    files: ['src', 'scripts', 'docs/storage-migration.md'],
+    files: ['src', 'scripts'],
     dependencies: { pg: world.devDependencies.pg, sharp: world.devDependencies.sharp },
   };
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');

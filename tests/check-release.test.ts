@@ -9,8 +9,6 @@ const scratch = fileURLToPath(new URL('../.task-tmp/', import.meta.url));
 const { version, scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const gatewayProbes = [
   { command: 'parlor-gateway', status: 2, message: '必须配 PARLOR_DATABASE_URL' },
-  { command: 'parlor-migrate-json', status: 2, message: '用法：parlor-migrate-json' },
-  { command: 'parlor-migrate-pg', status: 0, message: '用法: --source' },
   { command: 'parlor-table-doctor', status: 1, message: '必须配 PARLOR_DATABASE_URL' },
 ];
 
@@ -100,10 +98,10 @@ it.each([
       expect(missingSitemap.status, missingSitemap.stderr).toBe(1);
       expect(missingSitemap.stderr).toContain('网关发布缺少对外页文件：src/web/sitemap.xml');
       writeFileSync(join(root, 'src/web/sitemap.xml'), '');
-      writeFileSync(join(root, 'scripts/parlor-migrate-json.js'), "#!/usr/bin/env node\nimport './missing.js';\n");
+      writeFileSync(join(root, 'scripts/parlor-table-doctor.js'), "#!/usr/bin/env node\nimport './missing.js';\n");
       const missingImport = check(`${asset}?v=${version}`);
       expect(missingImport.status, missingImport.stderr).toBe(1);
-      expect(missingImport.stderr).toContain('网关命令 parlor-migrate-json 装载检查失败');
+      expect(missingImport.stderr).toContain('网关命令 parlor-table-doctor 装载检查失败');
       expect(missingImport.stderr).toContain('ERR_MODULE_NOT_FOUND');
     }
   } finally {

@@ -1,28 +1,19 @@
 /**
  * 数据访问的公共接口。
  *
- * 接口是异步的：PostgreSQL 驱动只有异步一条路。SQLite 适配器把同步调用包成
- * 已完成的 Promise，所以老的 `:memory:` 测试与本地单厅模式照旧能跑，
- * 只是调用方要多一个 await。
- *
  * 事务上下文不通过参数层层传：适配器用 AsyncLocalStorage 记住「这条异步链上
  * 开着哪个事务」，`withTransaction` 内再调用 store 自然拿到同一个连接。
  * 这不是全局深度计数——两条并发请求各自有各自的链。
  */
 
-export type DbKind = 'sqlite' | 'postgres';
+export type DbKind = 'postgres';
 
-/** 能直接绑进 SQL 的值。undefined 在两种后端都当 NULL。 */
+/** 能直接绑进 SQL 的值。undefined 都当 NULL。 */
 export type SqlParam = string | number | bigint | boolean | null | undefined;
 
 export interface RunResult {
-  /** 影响行数。PG 用 rowCount；SQLite 用 changes。 */
+  /** 影响行数。PG 用 rowCount。 */
   changes: number;
-  /**
-   * SQLite 的 last_insert_rowid；PG 路径恒为 0。
-   * PG 要拿新插入的列值请在 SQL 里写 RETURNING，用 get() 取。
-   */
-  lastInsertRowid: number;
 }
 
 export interface PreparedStatement {

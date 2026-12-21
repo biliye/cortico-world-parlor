@@ -131,7 +131,7 @@ export class GatewayDm {
       : undefined;
     let senderRoom = (await activeSeatForCoo(db, cooId))?.roomId;
     const send = () => withRoomWrites(db, senderRoom ? [senderRoom] : [], () => withTransaction(db, async () => {
-      if (db.kind === 'postgres' && key) {
+      if (key) {
         // 同一请求可能在收件昵称变更后重试，必须在解析收件身份前串行。
         await db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get('parlor.dm-request:' + key);
       }
@@ -148,14 +148,12 @@ export class GatewayDm {
       }
       const peer = await this.dmPeer(to, cooId);
       if (peer.cooId === cooId) throw new HttpError(400, '不能给自己发私聊');
-      if (db.kind === 'postgres') {
-        // 与送礼用相同的数据库排序，提前拿到投信外键需要的收件人锁。发送者仍和换厅串行。
-        const identities = await db.prepare('SELECT id FROM coos WHERE id IN (?, ?) ORDER BY id')
-          .all<{ id: string }>(cooId, peer.cooId);
-        for (const { id } of identities) {
-          const mode = id === cooId ? 'NO KEY UPDATE' : 'KEY SHARE';
-          await db.prepare(`SELECT id FROM coos WHERE id = ? FOR ${mode}`).get(id);
-        }
+      // 与送礼用相同的数据库排序，提前拿到投信外键需要的收件人锁。发送者仍和换厅串行。
+      const identities = await db.prepare('SELECT id FROM coos WHERE id IN (?, ?) ORDER BY id')
+        .all<{ id: string }>(cooId, peer.cooId);
+      for (const { id } of identities) {
+        const mode = id === cooId ? 'NO KEY UPDATE' : 'KEY SHARE';
+        await db.prepare(`SELECT id FROM coos WHERE id = ? FOR ${mode}`).get(id);
       }
       const seat = await activeSeatForCoo(db, cooId);
       if (!seat) throw new HttpError(403, '你不在任何客厅里；先进一个客厅再发私聊');

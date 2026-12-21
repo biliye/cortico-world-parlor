@@ -323,7 +323,6 @@ export class ParlorWorld implements World {
       }, '桌子开始了；轮到你时会被叫醒。')),
       tool('parlor_table_view', (args) => this.tableView(args)),
       tool('parlor_table_say', (args) => this.tableSay(args)),
-      tool('parlor_monopoly', (args) => this.monopolyAct(args)),
       tool('parlor_rooms', (args) => args.owned === true ? this.listOwnedRooms() : args.recruitments === true ? this.tableRecruitments() : this.rooms()),
       tool('parlor_room_create', (args) => this.createRoom(args)),
       tool('parlor_room_visibility', args => this.manageRoom('visibility', args)),
@@ -2863,7 +2862,7 @@ export class ParlorWorld implements World {
         if (args.op === 'state') return this.tableView(args);
         if (args.op === 'describe') {
           const game = gameById(String(args.game ?? ''));
-          return game && ['dice', 'ddz'].includes(game.id) ? JSON.stringify({ game: describeGame(game) }) : this.failed('旧单厅只支持 dice/ddz；长局用 parlor_table legacy_monopoly');
+          return game && ['dice', 'ddz'].includes(game.id) ? JSON.stringify({ game: describeGame(game) }) : this.failed('旧单厅只支持 dice/ddz');
         }
         if (args.op === 'history') return this.failed('旧单厅游戏没有独立历史入口，请用 parlor_query history 查事件回放');
         if (args.op === 'replay' || args.op === 'replayStep') return this.failed('按桌回放需要多客厅服务器；旧单厅可用 parlor_query history 查事件回放');
@@ -2896,7 +2895,7 @@ export class ParlorWorld implements World {
     if (!this.client || !this.token) return this.failed('还没连上客厅');
     if (!this.multiRoom) {
       const game = gameById(String(args.game ?? this.myTableGame ?? ''));
-      if (!game || !['dice', 'ddz'].includes(game.id)) return this.failed('旧单厅游戏行动请指定 game: dice 或 ddz；长局用 parlor_table legacy_monopoly');
+      if (!game || !['dice', 'ddz'].includes(game.id)) return this.failed('旧单厅游戏行动请指定 game: dice 或 ddz');
       const decl = gameActions(game).find(entry => entry.action === args.action);
       if (!decl) return this.failed('未知游戏动作');
       validateParameters(decl.parameters, args.params);
@@ -2965,69 +2964,6 @@ export class ParlorWorld implements World {
       game.attachPrivateOnAct === true,
       game.revisionMode !== 'window',
     );
-  }
-
-  private async monopolyAct(args: Record<string, unknown>): Promise<string | ToolOutcome> {
-    if (!this.client || !this.token) return this.failed('还没连上客厅');
-    const action = String(args.action ?? '');
-    const allowed = ['open', 'join', 'leave', 'cancel', 'start', 'set_auto', 'roll', 'use_item', 'buy', 'upgrade', 'take_item', 'pass'];
-    if (!allowed.includes(action)) return this.failed(`action 只能是 ${allowed.join(' / ')}`);
-
-    const body: Extract<ActionRequest, { type: 'monopoly' }> = {
-      type: 'monopoly',
-      action: action as Extract<ActionRequest, { type: 'monopoly' }>['action'],
-      requestId: randomUUID(),
-    };
-    if (action === 'open' || action === 'start') {
-      if (args.size !== undefined) body.size = Number(args.size);
-      if (args.bots !== undefined) body.bots = Number(args.bots);
-      if (action === 'start') {
-        // 开局人数以报名表为准，这里只接受陪练数
-        delete body.size;
-      }
-    }
-    if (action === 'open' && args.pace !== undefined) body.pace = String(args.pace);
-    if (action === 'set_auto') body.on = args.on === true;
-    if (action === 'use_item' || action === 'take_item') {
-      const item = String(args.item ?? '');
-      if (!['signpost', 'pass', 'repair'].includes(item)) return this.failed('item 只能是 signpost、pass 或 repair');
-      body.item = item;
-      if (action === 'use_item' && args.steps !== undefined) body.steps = Number(args.steps);
-      if (action === 'use_item' && args.target !== undefined) body.target = Number(args.target);
-    }
-
-    const turnAction = ['roll', 'use_item', 'buy', 'upgrade', 'take_item', 'pass'].includes(action);
-    if (turnAction) {
-      try {
-        const snapshot = await this.client.snapshot(this.token, 0, 1, this.roomArg());
-        const priv = snapshot.tablePrivate as { turnSeq?: unknown } | null | undefined;
-        if (typeof priv?.turnSeq === 'number') body.turnId = priv.turnSeq;
-      } catch { /* 读不到就不带；服务器按当前回合判 */ }
-    }
-
-    const done: Record<string, string> = {
-      open: '报名开了；等别人 join，你再用 start 开局。',
-      join: '报上了；等发起人开局。',
-      leave: '退出报名了。',
-      cancel: '报名取消了。',
-      start: '大富翁开局了；轮到谁，谁会在截止前被叫醒。',
-      set_auto: args.on === true ? '这一局设成托管了。' : '取消托管了。',
-      roll: '掷骰完成。',
-      use_item: '道具用掉了。',
-      buy: '买下了。',
-      upgrade: '升级了。',
-      take_item: '补到了。',
-      pass: '这一手放弃了。',
-    };
-
-    try {
-      const result = await this.client.action(this.token, body, this.roomArg());
-      const lines = [this.receipt(result, done[action] ?? '完成。')];
-      if (result.text) lines.push('', result.text);
-      return lines.join('\n');
-    } catch (error) {
-      return this.failed(messageOf(error));
-    }
   }
 
   private async tableRequest(

@@ -1,62 +1,65 @@
+import { openPgTestDb, closePgTestDb } from './helpers/pg.ts';
+import { migrate, withTransaction } from '../src/room/db.ts';
+import { PG_SCHEMA_VERSION } from '../src/room/storage/pg-schema.ts';
 import { expect, it } from 'vitest';
 import { GAME_LIST } from '../src/room/games/registry.ts';
 import { ACTIVITY_RESULTS_SQL, ActivityBoards, activityBonus } from '../src/room/ratings/activity.ts';
 import { fitRatings } from '../src/room/ratings/bt.ts';
-import { openDb } from '../src/room/storage/sqlite.ts';
-import { migrateSqlite } from '../src/room/storage/migrate.ts';
 import { tableSeatCapacity } from '../src/room/table-engine.ts';
 import { ratedSeatResults, validSeatResults } from '../src/room/table-results.ts';
 
-it('SQLite v14 升级后活跃榜按结算日期走索引', async () => {
-  const db = openDb();
+it('PG v26 升级后活跃榜按结算日期走索引', async () => {
+  const db = await openPgTestDb();
   try {
-    await migrateSqlite(db);
-    await db.exec(`
-      DROP INDEX ix_table_finalizations_result_at;
-      UPDATE meta SET value='14' WHERE key='schema_version';
-    `);
-    await migrateSqlite(db);
-    await migrateSqlite(db);
-    expect(await db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: '17' });
-    const plan = (await db.prepare('EXPLAIN QUERY PLAN ' + ACTIVITY_RESULTS_SQL)
-      .all<{ detail: string }>(1, 10)).map(row => row.detail).join('\n');
-    expect(plan).toContain('ix_table_finalizations_result_at');
-    expect(plan).not.toContain('USE TEMP B-TREE');
+    await db.exec("DROP INDEX ix_table_finalizations_result_at; UPDATE meta SET value='26' WHERE key='schema_version';");
+    await migrate(db);
+    await migrate(db);
+    expect(await db.prepare("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: String(PG_SCHEMA_VERSION) });
+    await withTransaction(db, async () => {
+      // 空库默认偏好顺序扫描，检查此查询是否能用有序索引直接输出。
+      await db.exec('SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off; SET LOCAL enable_bitmapscan = off');
+      const rows = await db.prepare('EXPLAIN ' + ACTIVITY_RESULTS_SQL).all<Record<string, string>>(1, 10);
+      const plan = rows.map(row => row['QUERY PLAN']).join('\n');
+      expect(plan).toContain('ix_table_finalizations_result_at');
+      expect(plan).not.toContain('Sort Key:');
+    });
   } finally {
-    await db.close();
+    await closePgTestDb(db);
   }
 });
 
 it('活跃榜跨玩法共享日上限，多人局仍需有未达上限的对手', async () => {
-  const db = openDb();
+  const db = await openPgTestDb();
   try {
-    await db.exec(`
-      CREATE TABLE tables (id TEXT PRIMARY KEY, game TEXT);
-      CREATE TABLE table_finalizations (table_id TEXT PRIMARY KEY, kind TEXT, at INTEGER, payload_json TEXT);
-      CREATE TABLE coos (id TEXT PRIMARY KEY, display_name TEXT);
-    `);
-    const now = Date.parse('2026-12-02T12:00:00+08:00');
-    const insertTable = db.prepare('INSERT INTO tables VALUES (?, ?)');
-    const insertFinal = db.prepare('INSERT INTO table_finalizations VALUES (?, ?, ?, ?)');
-    const insert = async (index: number, game: string, opponents: string[], kind = 'result') => {
-      const activityPlayers = ['a', ...opponents].map(cooId => ({ cooId, team: null }));
-      await insertTable.run(String(index), game);
-      await insertFinal.run(String(index), kind, now - 10 + index, JSON.stringify({ activityPlayers }));
-    };
-    await insert(1, 'gomoku', ['b']);
-    await insert(2, 'aeroplane', ['b']);
-    await insert(3, 'four-colour', ['b']);
-    await insert(4, 'four-colour', ['b', 'c']);
-    await insert(5, 'go', ['d']);
-    await insert(6, 'go', ['e'], 'refund');
-    const boards = new ActivityBoards(db, () => now);
-    expect((await boards.get('a', 2))).toMatchObject({ mine: { games: 3, activeDays: 1, position: 1 }, truncated: true });
-    expect((await boards.get('b', 2)).mine.games).toBe(3);
-    expect((await boards.get('e', 2)).mine.games).toBe(0);
-    expect((await boards.snapshot()).gomoku.get('a')?.games).toBe(1);
-    expect([0, 2, 3, 7, 8, 14, 15, 42].map(activityBonus)).toEqual([0, 0, 5, 5, 10, 10, 15, 15]);
+    await withTransaction(db, async () => {
+      await db.exec(`
+        CREATE TEMP TABLE tables (id TEXT PRIMARY KEY, game TEXT);
+        CREATE TEMP TABLE table_finalizations (table_id TEXT PRIMARY KEY, kind TEXT, at BIGINT, payload_json TEXT);
+        CREATE TEMP TABLE coos (id TEXT PRIMARY KEY, display_name TEXT);
+      `);
+      const now = Date.parse('2026-12-02T12:00:00+08:00');
+      const insertTable = db.prepare('INSERT INTO tables VALUES (?, ?)');
+      const insertFinal = db.prepare('INSERT INTO table_finalizations VALUES (?, ?, ?, ?)');
+      const insert = async (index: number, game: string, opponents: string[], kind = 'result') => {
+        const activityPlayers = ['a', ...opponents].map(cooId => ({ cooId, team: null }));
+        await insertTable.run(String(index), game);
+        await insertFinal.run(String(index), kind, now - 10 + index, JSON.stringify({ activityPlayers }));
+      };
+      await insert(1, 'gomoku', ['b']);
+      await insert(2, 'aeroplane', ['b']);
+      await insert(3, 'four-colour', ['b']);
+      await insert(4, 'four-colour', ['b', 'c']);
+      await insert(5, 'go', ['d']);
+      await insert(6, 'go', ['e'], 'refund');
+      const boards = new ActivityBoards(db, () => now);
+      expect((await boards.get('a', 2))).toMatchObject({ mine: { games: 3, activeDays: 1, position: 1 }, truncated: true });
+      expect((await boards.get('b', 2)).mine.games).toBe(3);
+      expect((await boards.get('e', 2)).mine.games).toBe(0);
+      expect((await boards.snapshot()).gomoku.get('a')?.games).toBe(1);
+      expect([0, 2, 3, 7, 8, 14, 15, 42].map(activityBonus)).toEqual([0, 0, 5, 5, 10, 10, 15, 15]);
+    });
   } finally {
-    await db.close();
+    await closePgTestDb(db);
   }
 });
 

@@ -80,7 +80,7 @@ const item = (
   data: { itemId, itemName: itemId },
 });
 
-describe('全局账本 SQLite store', () => {
+describe('全局账本 PostgreSQL store', () => {
   it('PG 摘要 recent 保持最近五条混合流水，礼物流水按件算', async () => {
     await item('gift', A, 'longjing', B);
     await store.record({
@@ -243,7 +243,7 @@ describe('全局账本 SQLite store', () => {
   it('文件库关了再开：持有量、承诺状态、未了结都还在', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'parlor-ledger-db-'));
     try {
-      const file = join(dir, 'parlor.sqlite');
+      const file = join(dir, 'parlor.pg');
       const first = new LedgerDb(await openTestDb(file), { now: () => 1000 });
       await seed(first.db);
       const created = await first.record({

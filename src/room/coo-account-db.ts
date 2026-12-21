@@ -1,5 +1,5 @@
 /**
- * 全局 Coo 身份 + 家长账户的 SQLite store。
+ * 全局 Coo 身份 + 家长账户的 PostgreSQL store。
  *
  * 一个 Coo 一个家长账户（1:1）：Coo 第一次注册身份时自动建账户，服务器生成一把
  * 全局 ownerKey，明文只在创建/轮换时交给调用方一次；库里只存 SHA-256 哈希。
@@ -11,7 +11,7 @@
  * - session_version 在轮换 key / 退出所有设备时 +1，旧会话按版本失效。
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { migrate, withTransaction, type Db } from './db.ts';
+import { withTransaction, type Db } from './db.ts';
 import { hasInvalidNameCharacters, MAX_DISPLAY_NAME, normalizeDisplayName, truncateDisplayName } from './display-name.ts';
 import { isCooId, isCooSecret, type ClaimResult } from './ledger.ts';
 import { withAccountCreation } from './room-write-queue.ts';
@@ -388,9 +388,7 @@ export class CooAccountDb {
 
     return withAccountCreation(this.db, () => withTransaction(this.db, async () => {
       // 不同身份共享容量。串行核对并写入，以免并发创建超过上限。
-      if (this.db.kind === 'postgres') {
-        await this.db.prepare("SELECT pg_advisory_xact_lock(hashtext('cortico-parlor-account-capacity'))").get();
-      }
+      await this.db.prepare("SELECT pg_advisory_xact_lock(hashtext('cortico-parlor-account-capacity'))").get();
       const existing = await this.byCooId(cooId);
       if (existing) return { account: existing, created: false };
       const now = this.now();
@@ -552,16 +550,15 @@ export class CooAccountDb {
   } | null> {
     if (typeof token !== 'string' || token.length < 16 || token.length > 128) return null;
     const now = this.now();
-    const postgres = this.db.kind === 'postgres';
-    const webSessionCheck = postgres ? `
+    const webSessionCheck = `
           AND (s.web_session_hash IS NULL OR EXISTS (
             SELECT 1 FROM web_player_sessions w JOIN coos p ON p.id=w.coo_id AND p.status='active'
             WHERE w.token_hash=s.web_session_hash AND w.account_id=a.id AND p.id=a.player_coo_id
               AND w.account_version=a.session_version AND w.expires_at>?
-          ))` : '';
+          ))`;
     const row = await this.db.prepare(
       `SELECT s.id AS session_id, s.expires_at AS expires_at,
-              ${postgres ? 's.web_session_hash,' : ''}
+              s.web_session_hash,
               ${ACCOUNT_COLUMNS_A}
          FROM account_sessions s
          JOIN accounts a ON a.id = s.account_id
@@ -569,7 +566,7 @@ export class CooAccountDb {
         WHERE s.token_hash = ? AND s.revoked_at IS NULL
           AND s.expires_at > ? AND s.session_version = a.session_version
           AND a.status = 'active' AND c.status = 'active'${webSessionCheck}`,
-    ).get(hashKey(token), now, ...(postgres ? [now] : [])) as (AccountRow & {
+    ).get(hashKey(token), now, now) as (AccountRow & {
       session_id: string; expires_at: number; web_session_hash?: string;
     }) | undefined;
     if (!row) return null;
@@ -622,17 +619,6 @@ export class CooAccountDb {
     );
   }
 }
-
-/** 打开（或新建）一个库并建表，返回 store；用完由调用方关闭 `store.db`。 */
-export const openCooAccountDb = async (
-  file = ':memory:',
-  options: CooAccountDbOptions = {},
-): Promise<CooAccountDb> => {
-    const { openDb } = await import('./storage/sqlite.ts');
-    const db = openDb(file);
-  await migrate(db);
-  return new CooAccountDb(db, options);
-};
 
 /** 只给测试/诊断用：判断字符串是不是本模块生成的 ownerKey 形状。 */
 export const isOwnerKeyShape = (value: unknown): value is string => (

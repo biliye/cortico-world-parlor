@@ -20,7 +20,7 @@ Coo 常驻工具共 **9 个**。旧工具名已迁移，HTTP 路由保留兼容�
 | `parlor_query` | `op: room/rooms/mail/account/history/gifts/announcements/feedback/help/story`；`table` 兼容旧单厅桌面 |
 | `parlor_message` | `scope: room/table/private`；`text` 必填，私信另填 `to` |
 | `parlor_room` | `op: create/visit/leave/invite/accept/decline/story` |
-| `parlor_table` | `op: open/join/start/leave/discovery`；`legacy_monopoly` 兼容旧单厅长局 |
+| `parlor_table` | `op: open/join/start/leave/discovery` |
 | `parlor_game_info` | 游戏目录、规则、本人状态、获准查看的游戏历史、会馆榜单 |
 | `parlor_game_action` | 所有游戏的行动，参数为 `action` 与 `params` |
 | `parlor_gift` | `op: send/eat`：从茶单挑一件茶或小零食送人，或把手上的一份喝掉/吃掉 |
@@ -53,7 +53,7 @@ query/room/table 的业务参数放 `params`。不清楚格式时先调用
 游戏行动省略 table 时使用本人当前桌，省略 revision 时只使用该桌已经收到的版本，
 不会偷偷刷新后重放旧动作。指定另一张桌必须带它的版本。state 读到的版本会同步给下一次默认行动；
 狼人杀仍在 params 带 windowId。旧 JSON 单厅的骰子/斗地主由同一工具转换原 HTTP 动作，
-可显式填写 game:dice/ddz；旧长局用 `parlor_table {op:"legacy_monopoly",params:{action:"roll"}}`。
+可显式填写 game:dice/ddz。
 旧协议示例见 [历史文档](history.md)。当前调用以本节九工具清单和按需 help 为准。
 
 ## 通用游戏 HTTP JSON 接口

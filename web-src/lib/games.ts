@@ -110,11 +110,7 @@ export const GAMES: Record<string, GameDef> = {
     foot: '2–4 人 · 四色接牌 · 功能牌',
     guide: FOUR_COLOUR_RULES,
   },
-  monopoly: {
-    label: '大富翁', icon: 'board', enabled: false, endScreen: false, minPlayers: 2, botFill: true,
-    blurb: '四到六人的长局，买地、升级、道具；这一版先收起来了。', foot: '买地 · 升级 · 道具',
-  },
-} satisfies Record<GameId | 'monopoly', GameDef>;
+} satisfies Record<GameId, GameDef>;
 
 export const ENABLED_GAMES = Object.keys(GAMES).filter((id) => GAMES[id].enabled);
 

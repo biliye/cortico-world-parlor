@@ -37,7 +37,7 @@ async function withQueuedWrite<T>(
   } = {},
 ): Promise<T> {
   signal?.throwIfAborted();
-  if (db.kind !== 'postgres' || db.isTransaction || keys.length === 0) return write();
+  if (db.isTransaction || keys.length === 0) return write();
 
   let queue = queues.get(db);
   if (!queue) {

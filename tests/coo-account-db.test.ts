@@ -14,8 +14,6 @@ import { closeTestDb, openTestDb } from './helpers/test-db.ts';
 import { pgTestEnabled } from './helpers/pg.ts';
 import { withAccountCreation, withRoomWrites } from '../src/room/room-write-queue.ts';
 
-const itSqlite = pgTestEnabled() ? it.skip : it;
-
 const COO = 'd3953d2f-0000-4000-8000-000000000001';
 const COO_B = 'd3953d2f-0000-4000-8000-000000000002';
 const COO_C = 'd3953d2f-0000-4000-8000-000000000003';
@@ -232,13 +230,18 @@ describe('持久化、事务与上限', () => {
     expect((await store.verifyOwnerKey(ownerKey))?.id).toBe(created.account.id);
   });
 
-  itSqlite('建账户中途失败整段回滚，不留占位 coo', async () => {
-    await db.exec("CREATE TRIGGER t_fail_account BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'boom'); END");
+  it('建账户中途失败整段回滚，不留占位 coo', async () => {
+    await db.exec(`
+      CREATE FUNCTION fail_account() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'boom'; END;
+      $$;
+      CREATE TRIGGER t_fail_account BEFORE INSERT ON accounts FOR EACH ROW EXECUTE FUNCTION fail_account();
+    `);
     await expect(store.ensureAccount(COO)).rejects.toThrow(/boom/);
     expect(await store.count()).toBe(0);
     expect(await store.findCoo(COO)).toBeUndefined();
 
-    await db.exec('DROP TRIGGER t_fail_account');
+    await db.exec('DROP TRIGGER t_fail_account ON accounts');
     expect((await store.ensureAccount(COO)).created).toBe(true);
     expect(await store.count()).toBe(1);
   });
