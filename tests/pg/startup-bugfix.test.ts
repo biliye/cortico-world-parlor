@@ -129,8 +129,12 @@ describe('换服务器与启动时改名', () => {
     await world!.stop();
     await owner.setRoomVisibility(room.id, 'private', keep ? [identity.cooId] : [], token);
 
+    const savedRoom = () => JSON.parse(readFileSync(join(ctx.dataDir, 'parlor-cursor.json'), 'utf8')).current;
+    expect(savedRoom()).toBe(room.id);
     const joins = vi.spyOn(ParlorClient.prototype, 'join');
     const host = await start(ctx);
+    // stop() 也会写游标，启动返回时就要确认回退位置已经落盘。
+    expect(savedRoom()).toBe(keep ? room.id : 'hall');
     if (keep) {
       expect(await currentRoom()).toBe(room.id);
       expect((await snapshot()).seat.id).toBe(before.seat.id);
