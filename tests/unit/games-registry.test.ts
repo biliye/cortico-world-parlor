@@ -9,7 +9,7 @@ import {
 } from '../../src/gateway/games/registry.ts';
 import { PARLOR_TOOL_DECLS } from '../../src/world.ts';
 import { operationHelp } from '../../src/tool-contract.ts';
-import { GAMES } from '../../web-src/lib/games.ts';
+import { capacityOf, ENABLED_GAMES, GAMES } from '../../web-src/lib/games.ts';
 
 // 检查真实组件注册表的接线，SFC 的编译由 build:web 验证。
 vi.mock('../../web-src/components/games/DdzGame.vue', () => ({ default: {} }));
@@ -45,7 +45,7 @@ describe('牌桌注册表', () => {
     }
   });
 
-  it('服务端登记、网页目录和桌面渲染一一对应，旧长局可查看', async () => {
+  it('服务端登记、网页目录和桌面渲染一一对应', async () => {
     // 网页模块在 Vitest 中加载，服务端 tsc 仍使用无 DOM 的配置。
     const { componentFor } = await vi.importActual<{ componentFor(game: string): unknown }>(
       '../../web-src/lib/game-components.ts',
@@ -129,7 +129,17 @@ it('客户端玩法规格与引擎、网页和动作索引一一对应', () => {
     const { create, ...metadata } = gameById(spec.id)!;
     expect(metadata).toEqual(spec);
     expect(typeof create).toBe('function');
+    expect(capacityOf({ game: spec.id })).toBe(spec.capacity);
     expect(tableCapacity(spec.id)).toBe(spec.capacity);
     expect(GAMES[spec.id]).toMatchObject({ enabled: spec.enabled, minPlayers: spec.minPlayers, botFill: spec.botFill });
   }
+});
+
+it('匹配与开桌共用已启用玩法，人数以桌面快照为先', () => {
+  expect(ENABLED_GAMES).toEqual(GAME_SPECS.filter(game => game.enabled).map(game => game.id));
+  expect(ENABLED_GAMES).toContain('mahjong-sichuan');
+  expect(ENABLED_GAMES).toContain('mahjong-guangdong');
+  expect(ENABLED_GAMES).not.toContain('dice');
+  for (const capacity of [6, 9, 12]) expect(capacityOf({ game: 'werewolf', capacity })).toBe(capacity);
+  expect(capacityOf({ game: 'old-unknown' })).toBe(4);
 });

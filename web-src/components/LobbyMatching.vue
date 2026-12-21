@@ -7,10 +7,11 @@
  * 不撑开首屏、也不会因为展开按钮把下面的客厅条推下去。
  */
 import { computed, ref } from 'vue';
+import { ENABLED_GAMES, gameLabel, heroGame } from '../lib/games.ts';
 import { enterDiscoveredTable, loadHall, myTable, recruitments } from '../stores/parlor.ts';
 import type { TableRecruitment } from '../../src/protocol/table-discovery-protocol.ts';
 
-const game = ref('ddz');
+const game = ref(heroGame());
 const busy = ref(false);
 const notice = ref('');
 /* 首屏这块牌子只是「顺手坐一桌」的入口，默认露一条就够；其余的在牌子内滚。 */
@@ -40,10 +41,7 @@ function tableNote(): string {
       <div class="board-quick">
         <label class="board-select">想玩
           <select v-model="game" aria-label="快速匹配游戏" :disabled="busy">
-            <option value="ddz">斗地主</option><option value="werewolf">狼人杀</option><option value="dice">骰子</option>
-            <option value="gomoku">五子棋</option><option value="xiangqi">中国象棋</option><option value="go">围棋</option><option value="monopoly2d">快局大富翁</option>
-            <option value="aeroplane">飞行棋</option>
-            <option value="four-colour">四彩牌</option>
+            <option v-for="id in ENABLED_GAMES" :key="id" :value="id">{{ gameLabel(id) }}</option>
           </select>
         </label>
         <button class="btn ghost" type="button" :disabled="busy || !!myTable" @click="join({ game })">{{ busy ? '正在加入…' : '快速匹配' }}</button>

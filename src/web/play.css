@@ -2123,7 +2123,7 @@ html.vue-app .sheet-backdrop.is-show {
   border-right: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(255, 255, 255, .02), transparent 46%), var(--bg-soft);
 }
-.rail-mark {
+html.vue-app .rail-mark {
   display: grid;
   place-items: center;
   width: 44px;
@@ -2155,7 +2155,7 @@ html.vue-app .rail-btn.is-on {
 }
 .rail-sep { width: 24px; height: 1px; background: var(--line); margin: 10px 0; }
 .rail-spacer { flex: 1; }
-.rail-parent {
+html.vue-app .rail-parent {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2165,7 +2165,7 @@ html.vue-app .rail-btn.is-on {
   padding: 6px 0;
 }
 html.vue-app .rail-parent .icon { width: 16px; height: 16px; }
-.rail-parent:hover { color: var(--muted); }
+html.vue-app .rail-parent:hover { color: var(--muted); }
 .rail-me {
   width: 36px;
   height: 36px;
@@ -2179,10 +2179,10 @@ html.vue-app .rail-parent .icon { width: 16px; height: 16px; }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
 }
 .rail-me-link,
-.directory-game-select,
-.view-lobby .room-open-shortcut,
+html.vue-app .directory-game-select,
+html.vue-app .view-lobby .room-open-shortcut,
 .room-games-heading,
-.members .members-toggle { display: none; }
+html.vue-app .members .members-toggle { display: none; }
 
 /* 中：舞台 */
 .stage { position: relative; min-width: 0; height: 100vh; overflow: hidden; }
@@ -2280,7 +2280,7 @@ html.vue-app .extra-tools-list :is(.tool, .theme-picker) {
   padding: 0 var(--space-3);
   border-radius: var(--r-2);
 }
-.tool {
+html.vue-app .tool {
   position: relative;
   height: var(--control-icon);
   padding: 0 var(--space-3);
@@ -2292,9 +2292,9 @@ html.vue-app .extra-tools-list :is(.tool, .theme-picker) {
   color: var(--muted);
   border: 1px solid transparent;
 }
-.tool:hover { color: var(--text); border-color: var(--line-2); background: rgba(255, 255, 255, .03); }
+html.vue-app .tool:hover { color: var(--text); border-color: var(--line-2); background: rgba(255, 255, 255, .03); }
 html.vue-app .tool .icon { width: 16px; height: 16px; }
-.tool.dock { border-color: var(--line-2); color: var(--text); background: rgba(255, 255, 255, .045); }
+html.vue-app .tool.dock { border-color: var(--line-2); color: var(--text); background: rgba(255, 255, 255, .045); }
 .tool-badge {
   position: absolute;
   top: 1px;
@@ -2553,7 +2553,7 @@ html.vue-app .hero-sub > span { display: inline-block; }
   -webkit-backdrop-filter: blur(14px);
 }
 .hero-now .hero-actions-inline { margin-top: 14px; }
-.cta {
+html.vue-app .cta {
   height: var(--control-large);
   padding: 0 var(--space-4);
   border-radius: var(--r-2);
@@ -2568,15 +2568,15 @@ html.vue-app .hero-sub > span { display: inline-block; }
   box-shadow: 0 14px 36px rgba(240, 185, 94, .16);
   transition: transform .18s, box-shadow .18s;
 }
-.cta:hover { transform: translateY(-1px); box-shadow: 0 18px 42px rgba(240, 185, 94, .24); }
+html.vue-app .cta:hover { transform: translateY(-1px); box-shadow: 0 18px 42px rgba(240, 185, 94, .24); }
 /* 箭头只是字形，不再套圆底：主按钮里不再出现「胶囊套正圆」。 */
 .cta-arrow {
   font-style: normal;
   font-size: 16px;
   line-height: 1;
 }
-.ghost-link { font-size: 13px; color: var(--muted); padding: 4px 0; }
-.ghost-link:hover { color: var(--lime); }
+html.vue-app .ghost-link { font-size: 13px; color: var(--muted); padding: 4px 0; }
+html.vue-app .ghost-link:hover { color: var(--lime); }
 
 .hero-now-kicker {
   display: flex;
@@ -2596,7 +2596,7 @@ html.vue-app .hero-now-main > p { margin: 6px 0 0; font-size: 13px; line-height:
 .hero-now-meta { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px !important; color: var(--dim) !important; }
 html.vue-app .hero-now-meta b { color: var(--text); font-family: var(--num); font-size: 13.5px; }
 .hero-carousel { display: flex; align-items: center; gap: 7px; flex: none; padding-bottom: 4px; }
-:is(.car-btn, .car-pause) {
+html.vue-app :is(.car-btn, .car-pause) {
   width: var(--control-icon);
   height: var(--control-icon);
   border-radius: var(--r-2);
@@ -2606,14 +2606,14 @@ html.vue-app .hero-now-meta b { color: var(--text); font-family: var(--num); fon
   place-items: center;
   font-size: 11px;
 }
-.car-btn:hover { color: var(--text); border-color: rgba(240, 185, 94, .5); }
+html.vue-app .car-btn:hover { color: var(--text); border-color: rgba(240, 185, 94, .5); }
 .car-count { font-family: var(--num); font-size: 10.5px; color: var(--dim); letter-spacing: .08em; }
 .car-dots { display: flex; align-items: center; }
 html.vue-app .car-dot { width: var(--space-4); height: var(--control-small); display: grid; place-items: center; padding: 0; }
 .car-dot::before { content: ''; width: 5px; height: 5px; border-radius: var(--r-round); background: var(--line-2); }
 html.vue-app .car-dot.is-on::before { background: var(--lime); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lime) 28%, transparent); }
-.car-pause { color: var(--dim); border-color: transparent; }
-.car-pause:hover { color: var(--muted); border-color: var(--line-2); }
+html.vue-app .car-pause { color: var(--dim); border-color: transparent; }
+html.vue-app .car-pause:hover { color: var(--muted); border-color: var(--line-2); }
 html.vue-app .scard {
   width: 56px;
   height: 78px;
@@ -2734,7 +2734,7 @@ html.vue-app .paper-col-head h3 { margin: 0; font-size: 15px; font-weight: 700; 
 }
 html.vue-app .news-body p { margin: 0 0 .8em; }
 html.vue-app .news-body p:last-child { margin-bottom: 0; }
-.news-retry {
+html.vue-app .news-retry {
   margin-left: 6px;
   color: var(--lime);
   font-size: 12.5px;
@@ -2777,8 +2777,8 @@ html.vue-app .news-body p:last-child { margin-bottom: 0; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.paper-more { display: inline-block; margin-top: 16px; font-size: 12px; color: var(--lime); }
-.paper-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+html.vue-app .paper-more { display: inline-block; margin-top: 16px; font-size: 12px; color: var(--lime); }
+html.vue-app .paper-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ——— 客厅目录 ——— */
 .directory { padding-top: 34px; scroll-margin-top: 96px; }
@@ -2786,7 +2786,7 @@ html.vue-app .news-body p:last-child { margin-bottom: 0; }
 html.vue-app .directory-head h2 { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -.015em; }
 .directory-count { font-family: var(--num); font-size: 11.5px; color: var(--dim); letter-spacing: .12em; }
 .directory-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.search {
+html.vue-app .search {
   height: 36px;
   width: 224px;
   border-radius: var(--r-2);
@@ -2798,15 +2798,15 @@ html.vue-app .directory-head h2 { margin: 0; font-size: 27px; font-weight: 700; 
   padding: 0 14px;
   outline: none;
 }
-.search::placeholder { color: var(--dim); }
-.search:focus { border-color: rgba(240, 185, 94, .4); }
+html.vue-app .search::placeholder { color: var(--dim); }
+html.vue-app .search:focus { border-color: rgba(240, 185, 94, .4); }
 /* 五种玩法后会比三个按钮宽，允许在窄屏折行，别把整条筛选挤出目录头。 */
 .filters { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; border-bottom: 1px solid var(--line); }
 html.vue-app .filter { height: var(--control-small); padding: 0 var(--space-3); border-radius: 0; font-size: 12px; color: var(--muted); }
 html.vue-app .filter:hover { color: var(--text); }
 html.vue-app .filter.is-on { box-shadow: inset 0 -2px var(--lime); color: var(--lime); }
-.refresh { font-size: 12px; color: var(--dim); padding: 4px 2px; }
-.refresh:hover { color: var(--lime); }
+html.vue-app .refresh { font-size: 12px; color: var(--dim); padding: 4px 2px; }
+html.vue-app .refresh:hover { color: var(--lime); }
 .directory-pagination {
   display: flex;
   align-items: center;
@@ -2815,7 +2815,7 @@ html.vue-app .filter.is-on { box-shadow: inset 0 -2px var(--lime); color: var(--
   gap: 10px;
   margin-top: 14px;
 }
-.directory-page-select {
+html.vue-app .directory-page-select {
   min-height: 36px;
   border-radius: var(--r-2);
   border: 1px solid var(--line-2);
@@ -2921,7 +2921,7 @@ html.vue-app .poster-motif i:nth-child(3) { left: 55%; top: 40%; transform: rota
 html.vue-app .poster-chip.live { color: var(--lamp); border-color: rgba(243, 214, 160, .35); }
 .poster-chip .dot { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--lime); }
 html.vue-app .poster-chip .dot.live { background: var(--lamp); }
-.poster-fav {
+html.vue-app .poster-fav {
   position: absolute;
   right: 9px;
   top: 9px;
@@ -2936,7 +2936,7 @@ html.vue-app .poster-chip .dot.live { background: var(--lamp); }
   background: rgba(10, 6, 3, .45);
   border: 1px solid rgba(255, 255, 255, .12);
 }
-.poster-fav:hover { color: var(--lime); border-color: rgba(240, 185, 94, .4); }
+html.vue-app .poster-fav:hover { color: var(--lime); border-color: rgba(240, 185, 94, .4); }
 .poster-body { padding: 13px 16px 15px; }
 html.vue-app .poster-body h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
 html.vue-app .poster-body p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); min-height: 38px; }
@@ -2951,8 +2951,8 @@ html.vue-app .poster-body p { margin: 4px 0 0; font-size: 12.5px; line-height: 1
   color: var(--muted);
 }
 html.vue-app .poster-foot b { color: var(--text); font-family: var(--num); font-weight: 600; }
-.poster-go { margin-left: auto; color: var(--muted); font-size: 11.5px; }
-.poster:hover .poster-go { color: var(--lime); }
+html.vue-app .poster-go { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+html.vue-app .poster:hover .poster-go { color: var(--lime); }
 
 html.vue-app .hall-note { margin: 14px 0 0; font-size: 11.5px; color: var(--dim); }
 html.vue-app .club-empty {
@@ -3068,7 +3068,7 @@ html.vue-app .fav-copy p {
 }
 .fav-meta { margin-top: 7px; display: flex; align-items: baseline; gap: 7px; font-size: 11px; color: var(--muted); }
 html.vue-app .fav-meta b { color: var(--text); font-family: var(--num); font-weight: 600; }
-.fav-star {
+html.vue-app .fav-star {
   width: var(--control-icon); height: var(--control-icon); border-radius: var(--r-2); flex: none;
   display: grid; place-items: center;
   border: 1px solid rgba(240, 185, 94, .28);
@@ -3076,7 +3076,7 @@ html.vue-app .fav-meta b { color: var(--text); font-family: var(--num); font-wei
   color: var(--lime);
   font-size: 15px;
 }
-.fav-star:hover { border-color: rgba(240, 185, 94, .55); background: rgba(240, 185, 94, .14); }
+html.vue-app .fav-star:hover { border-color: rgba(240, 185, 94, .55); background: rgba(240, 185, 94, .14); }
 html.vue-app .fav-row > .btn { flex: none; }
 
 /* 空状态（我的 / 收藏各自一张小画） */
@@ -3864,7 +3864,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .hero-now-main > p { font-size: 14px; }
   .hero-now-meta { font-size: 13px !important; }
   html.vue-app .hero-now-meta b { font-size: 14.5px; }
-  .cta { font-size: 15.5px; }
+  html.vue-app .cta { font-size: 15.5px; }
   html.vue-app .scard { width: 64px; height: 90px; }
   /* 宽屏时告示牌铺满右栏、贴齐内容右缘，和左栏文案同一条中轴。 */
   .hero-side > .recruit-board { width: 100%; max-width: none; }
@@ -3924,10 +3924,10 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
     backdrop-filter: blur(14px);
     z-index: 50;
   }
-  .rail-mark,
+  html.vue-app .rail-mark,
   .rail-sep,
   .rail-spacer,
-  .rail-parent,
+  html.vue-app .rail-parent,
   .rail-me-static:not(.is-guest) { display: none; }
   .rail-nav { flex: 1; flex-direction: row; justify-content: flex-start; gap: 8px; min-width: 0; }
   html.vue-app .rail-btn { width: 62px; min-height: 44px; flex: 0 1 62px; padding: 6px 0 5px; white-space: nowrap; }
@@ -3978,14 +3978,14 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .topbar .room-pill { min-width: 0; }
   .room-pill .room-pill-name { min-width: 0; }
   .topbar .presence { display: none; }
-  .top-right .tool { padding: 0 9px; }
+  html.vue-app .top-right .tool { padding: 0 9px; }
   html.vue-app .top-right .theme-picker { padding: 0 8px; }
   .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .mine-grid { grid-template-columns: minmax(0, 1fr); }
   html.vue-app .fav-thumb { width: 104px; height: 68px; }
   html.vue-app .section-head h1 { font-size: clamp(32px, 5.6vw, 44px); }
   .directory-tools { width: 100%; margin-left: 0; flex-wrap: wrap; }
-  .search { flex: 1; width: auto; min-width: 160px; }
+  html.vue-app .search { flex: 1; width: auto; min-width: 160px; }
   html.vue-app .right-rail {
     top: auto;
     left: 0;
@@ -4030,7 +4030,7 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
 @media (max-width: 900px) {
   html.vue-app .topbar .room-pill { min-height: var(--control-touch); padding: 0 var(--space-2); gap: var(--space-1); }
   html.vue-app .top-right { flex: none; gap: 0; }
-  .top-right .tool { width: var(--control-touch); height: var(--control-touch); justify-content: center; padding: 0; }
+  html.vue-app .top-right .tool { width: var(--control-touch); height: var(--control-touch); justify-content: center; padding: 0; }
   .top-right .tool-label { display: none; }
   html.vue-app .top-right .tool .icon { width: 18px; height: 18px; }
   .tool-badge { top: 3px; right: 3px; }
@@ -4085,16 +4085,16 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .hero-sub > span { display: inline; }
   .hero-dock { margin-top: 16px; padding-bottom: 10px; }
   .hero-actions { flex-wrap: wrap; gap: 0 14px; margin-top: 14px; }
-  .hero-actions .ghost-link { min-height: var(--control-touch); }
-  .cta { min-width: 0; height: var(--control-touch); font-size: 13.5px; }
+  html.vue-app .hero-actions .ghost-link { min-height: var(--control-touch); }
+  html.vue-app .cta { min-width: 0; height: var(--control-touch); font-size: 13.5px; }
   .cta-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cta-arrow { flex: none; }
-  .hero-now .cta { width: 100%; justify-content: space-between; }
+  html.vue-app .hero-now .cta { width: 100%; justify-content: space-between; }
   html.vue-app .hero-now-main h2 { font-size: 23px; overflow-wrap: anywhere; }
   /* 手机窄栏里把「人数/桌数」和轮播拆成两行，统计不再被挤断。 */
   .hero-now-main { flex: 1 1 100%; }
   .hero-carousel { justify-content: flex-start; padding-bottom: 0; }
-  .hero-carousel :is(.car-btn, .car-pause) { width: var(--control-touch); height: var(--control-touch); }
+  html.vue-app .hero-carousel :is(.car-btn, .car-pause) { width: var(--control-touch); height: var(--control-touch); }
   .hero-carousel .car-dots { display: none; }
   html.vue-app .scard { width: 48px; height: 68px; font-size: 12px; }
   .posters { grid-template-columns: minmax(0, 1fr); }
@@ -4121,10 +4121,10 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .directory-head h2 { font-size: 23px; }
   .directory { padding-top: 22px; }
   .directory-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  .directory-tools .search { grid-column: 1 / -1; min-width: 0; }
+  html.vue-app .directory-tools .search { grid-column: 1 / -1; min-width: 0; }
   html.vue-app .view-hall :is(.search, .hall-create-row input, .hall-create-row select) { min-height: 44px; font-size: 16px; }
   .directory-tools .filters { display: none; }
-  .directory-game-select {
+  html.vue-app .directory-game-select {
     display: block;
     width: 100%;
     min-width: 0;
@@ -4137,20 +4137,20 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
     font: inherit;
     font-size: 16px;
   }
-  .view-hall .refresh { min-height: 44px; padding: 0 12px; }
+  html.vue-app .view-hall .refresh { min-height: 44px; padding: 0 12px; }
   html.vue-app .hall-rooms-list .poster-art { height: 96px; }
-  .poster-fav { width: var(--control-touch); height: var(--control-touch); font-size: 16px; }
+  html.vue-app .poster-fav { width: var(--control-touch); height: var(--control-touch); font-size: 16px; }
   html.vue-app .poster-body h3 { overflow-wrap: anywhere; }
   html.vue-app .poster-body p { min-height: 0; overflow-wrap: anywhere; }
   .poster-foot { align-items: center; flex-wrap: wrap; gap: 0 8px; padding-top: 2px; }
-  .poster-go { min-height: 44px; }
+  html.vue-app .poster-go { min-height: 44px; }
   html.vue-app .hall-create-row input { min-width: 100%; }
   html.vue-app .join h1 { font-size: 25px; }
   html.vue-app .join .panel { padding: 22px 18px 20px; }
   html.vue-app .join .theme-picker { right: 10px; top: 10px; }
   .section-head { padding: 24px 0 20px; }
   .section-tools { flex-wrap: wrap; }
-  .section-tools .search { flex: 1; width: auto; min-width: 160px; }
+  html.vue-app .section-tools .search { flex: 1; width: auto; min-width: 160px; }
   html.vue-app .mine-card .poster-art { height: 140px; }
   .mine-card.add { min-height: 180px; }
   .fav-row { gap: 10px; padding: 10px; }
@@ -4173,13 +4173,13 @@ html.vue-app[data-theme="light"] .toast.bad { color: #a64347; }
   html.vue-app .view-lobby .club-welcome { display: none; }
   html.vue-app .view-lobby > .members { margin-top: 14px; padding: 2px 12px; }
   html.vue-app .members .panel-head h2 { font-size: 14px; }
-  .members .members-toggle { display: inline-flex; min-height: 44px; padding-inline: 10px; border: 0; }
+  html.vue-app .members .members-toggle { display: inline-flex; min-height: 44px; padding-inline: 10px; border: 0; }
   html.vue-app .members:not(.members-expanded) .member-row { display: none; }
   html.vue-app .members.members-expanded .member-row { margin: 0 0 10px; }
   .room-tables-head { align-items: center; margin-top: 12px; gap: 4px 10px; }
   html.vue-app .room-tables-head h2 { font-size: 19px; }
   .room-tables-head .table-capacity-hint { display: none; }
-  .view-lobby .room-open-shortcut { display: inline-flex; min-height: 44px; margin-left: auto; }
+  html.vue-app .view-lobby .room-open-shortcut { display: inline-flex; min-height: 44px; margin-left: auto; }
   html.vue-app .club-table-grid { gap: 10px; margin: 6px 0 20px; }
   html.vue-app .club-table-card { padding: 0; }
   html.vue-app .club-table-card .club-scene { display: none; }

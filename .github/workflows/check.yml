@@ -29,6 +29,7 @@ jobs:
         if: matrix.node == 24
         run: |
           pnpm build:web
+          pnpm test:layout
           git diff --exit-code -- src/web/vue
           test -z "$(git ls-files --others --exclude-standard -- src/web/vue)"
           pnpm build:webui

@@ -16,6 +16,12 @@
 
 狼人杀网关验收运行 `pnpm test:pg tests/pg/werewolf-gateway.test.ts`。其中 300 毫秒基准用例验证 225 毫秒狼聊、75 毫秒刀票，以及随后进入白天发言。测试入口自动启动并清理隔离 PostgreSQL。
 
+## 网页交互回归
+
+在安装了 Chrome 的机器上运行 `pnpm build:web` 和 `pnpm test:layout`。CI 在 Node 24 下执行。测试加载构建后的页面，拦截网络请求并提供模拟席位与目录，不连接线上网关。覆盖 390、640、641、1440 像素宽度的成员展开、开桌跳转、快速匹配选项与明暗主题大厅按钮。
+
+Windows 上的受管 PG 由 embedded-postgres 初始化，再用同包的 pg_ctl 等待本轮目录启动与快速停库。停止前核对数据目录、端口和 PID。若未确认停止，保留本轮目录、postgres/server.log 和回执，不复用或删除现场。
+
 ## 发布包装载检查
 
 修改 `package.json` 里的版本后运行 `pnpm sync:version`，同步客户端版本和网页资源版本。构建与 CI 会检查同步结果。

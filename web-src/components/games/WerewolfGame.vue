@@ -102,9 +102,6 @@ function onlineOf(no: number): boolean {
 function isMe(seat: WSeat): boolean {
   return seat.id === props.view.me.id;
 }
-function seatInfo(seat: WSeat): { kind?: string } | undefined {
-  return (props.view.seats || []).find((entry) => entry.id === seat.id);
-}
 function canTarget(seatNo: number): boolean {
   const move = myMove.value;
   const own = priv.value;
@@ -226,7 +223,6 @@ function saveDraft(scope: string, text: string): void {
   } catch { /* 存不进去就只留在输入框里 */ }
 }
 const draftScope = computed(() => (canWolfChat.value ? 'wolf' : 'speech'));
-const draftMax = computed(() => (draftScope.value === 'wolf' ? 150 : 300));
 const draftCount = computed(() => Array.from(draftText[draftScope.value] || '').length);
 const speechKindLabel = computed(() => {
   const kind = priv.value?.speechKind;

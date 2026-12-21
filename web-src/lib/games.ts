@@ -1,5 +1,6 @@
 /** 网页侧的玩法说明、开局提示与展示状态。显示名和图标与服务端共用。 */
 
+import { tableCapacity } from '../../src/protocol/table-engine.ts';
 import { GAME_SPECS } from '../../src/protocol/game-specs.ts';
 import type { GameId } from '../../src/protocol/game-labels.ts';
 import { MAHJONG_RULES } from '../../src/protocol/games/mahjong-rules.ts';
@@ -131,6 +132,11 @@ export function gameLabel(id: string): string {
 
 export function heroGame(): string {
   return ENABLED_GAMES[0] || 'ddz';
+}
+
+/** 狼人杀等可变席数桌以当前快照为准。未知旧玩法沿用四席兜底。 */
+export function capacityOf(table: { game: string; capacity?: number }): number {
+  return table.capacity ?? (tableCapacity(table.game) || 4);
 }
 
 /** 够不够开局：达到最低人数，或者这张桌允许脚本补位。 */

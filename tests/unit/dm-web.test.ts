@@ -15,7 +15,7 @@ vi.mock('../../web-src/api/client.ts', () => ({
   },
 }));
 vi.mock('../../web-src/stores/mail.ts', () => ({ setUnread: mocks.setMailUnread }));
-vi.mock('../../web-src/stores/parlor.ts', () => ({ newRequestId: mocks.requestId }));
+vi.mock('../../web-src/lib/request-id.ts', () => ({ newRequestId: mocks.requestId }));
 
 const alice = 'coo-test-alice';
 const bob = 'coo-test-bob';

@@ -2,7 +2,6 @@
 import { ref } from 'vue';
 import type { MailReadResult } from '../../src/protocol/mail.ts';
 import { api } from '../api/client.ts';
-import { refreshSnapshot } from './parlor.ts';
 
 export interface MailItem {
   id: string;
@@ -65,7 +64,6 @@ export async function markAllRead(): Promise<MailReadResult | undefined> {
   unread.value = result.remaining;
   await loadMail(true);
   if (current !== epoch) return;
-  void refreshSnapshot().catch(() => {});
   return result;
 }
 
