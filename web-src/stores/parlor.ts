@@ -1,3 +1,4 @@
+import { GAME_SPECS, gameSpecByActionType } from '../../src/room/game-specs.ts';
 /**
  * 状态层：快照、在线名单、客厅目录、SSE、动作与日志。
  * 并发闸门照旧：同一时刻只允许一次快照刷新、一次目录请求；SSE 断了 3 秒后重连。
@@ -810,19 +811,12 @@ export async function syncRouteRoom(): Promise<boolean> {
 
 let acting = false;
 
-/** 需要幂等键的动作；与旧 play.js 的 IDEMPOTENT_ACTIONS 一致。 */
+/** 牌桌管理写操作和每个玩法的动作都复用同一请求键。 */
 const IDEMPOTENT = new Set([
-  'table_open', 'table_join', 'table_leave', 'table_start', 'table_rematch', 'table_action', 'ddz_action', 'werewolf_action',
-  'monopoly2d_action', 'gomoku_action', 'xiangqi_action', 'go_action', 'aeroplane_action', 'table_discovery',
-  'mahjong-sichuan_action', 'mahjong-guangdong_action',
-  'four-colour_action',
+  'table_open', 'table_join', 'table_leave', 'table_start', 'table_rematch', 'table_discovery',
+  ...GAME_SPECS.map(game => game.actionType),
 ]);
-
-/**
- * 严格版本（整桌 revision 乐观锁）的玩法动作。浏览器不引服务端注册表，
- * 这里维护一份最小清单；新增严格模式游戏时同步加一行，测试会盯住发送行为。
- */
-const STRICT_ACTIONS = new Set(['table_action', 'ddz_action', 'monopoly2d_action', 'gomoku_action', 'xiangqi_action', 'go_action', 'aeroplane_action', 'four-colour_action']);
+const STRICT_ACTIONS = new Set(GAME_SPECS.filter(game => game.revisionMode === 'strict').map(game => game.actionType));
 
 export function newRequestId(): string {
   try {
@@ -922,8 +916,7 @@ function withTableFields(body: Record<string, unknown>): Record<string, unknown>
     }
     return out;
   }
-  if (!type.startsWith('table_') && !STRICT_ACTIONS.has(type) && type !== 'werewolf_action'
-    && type !== 'mahjong-sichuan_action' && type !== 'mahjong-guangdong_action') return out;
+  if (!type.startsWith('table_') && !gameSpecByActionType(type)) return out;
   const mine = tableIdOf(myTable.value);
   if (mine && !out.table) out.table = mine;
   if (STRICT_ACTIONS.has(type)) {

@@ -1,3 +1,4 @@
+import type { FourColourPublic, FourColourPrivate } from './four-colour-views.ts';
 import { randomInt } from 'node:crypto';
 import { GAME_PRESENTATION } from '../game-labels.ts';
 import { TableError, secondsLeft, type TableEngine, type TableEvent, type TableSeat, type TableStep } from '../table-engine.ts';
@@ -163,7 +164,7 @@ export class FourColourTable implements TableEngine {
     if (this.status === 'playing') this.state.deadline = Math.max(this.state.deadline + downtimeMs, now + minHumanMs);
   }
 
-  public() {
+  public(): FourColourPublic {
     const { players, colour, deadline, direction, status, last, stock, callLastCard, pendingCall } = this.state;
     return {
       game: this.game, label: this.label, host: this.host, status,
@@ -175,7 +176,7 @@ export class FourColourTable implements TableEngine {
     };
   }
 
-  view(id: string) {
+  view(id: string): FourColourPrivate | null {
     const player = this.state.players.find(player => player.id === id);
     if (!player) return null;
     const { pendingCall } = this.state;

@@ -1,3 +1,4 @@
+import { WEREWOLF_MIN_CLIENT } from './werewolf.ts';
 /**
  * 狼人杀引擎：6／9／12 人局、真人与 Coo 同桌、窗口制多人行动。
  *
@@ -29,7 +30,6 @@ import {
 } from './werewolf.ts';
 
 /** 狼人杀要每只 Coo 的 World 都带动作能力；旧版坐得上桌但开不了局。 */
-export const WEREWOLF_MIN_CLIENT = '0.29.0';
 
 type SeatKind = 'pet' | 'human';
 

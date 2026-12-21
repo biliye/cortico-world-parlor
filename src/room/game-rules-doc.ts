@@ -20,7 +20,8 @@ import {
 } from './games/werewolf.ts';
 import { DEFAULT_DURATIONS } from './games/werewolf-table.ts';
 import { DEFAULT_BID_MS, DEFAULT_TURN_MS as DDZ_TURN_MS } from './games/doudizhu-table.ts';
-import { GOMOKU_SIZE, GOMOKU_TURN_MS } from './games/gomoku-table.ts';
+import { GOMOKU_SIZE } from './games/gomoku-rules.ts';
+import { GOMOKU_TURN_MS } from './games/gomoku-table.ts';
 import { XIANGQI_COO_MS, XIANGQI_HUMAN_MS } from './games/xiangqi-table.ts';
 import { XIANGQI_COLS, XIANGQI_ROWS } from './games/xiangqi.ts';
 import { GO_COO_MS, GO_HUMAN_MS, GO_KOMI, GO_RULES, GO_SIZE } from './games/go-rules.ts';

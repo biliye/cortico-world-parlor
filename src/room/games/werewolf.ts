@@ -196,3 +196,5 @@ export function versionAtLeast(version: string | undefined | null, minimum: stri
   }
   return true;
 }
+
+export const WEREWOLF_MIN_CLIENT = '0.29.0';

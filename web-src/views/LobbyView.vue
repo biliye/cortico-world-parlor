@@ -8,7 +8,7 @@ import LobbyScene from '../components/LobbyScene.vue';
 import RoomPagination from '../components/RoomPagination.vue';
 import { api } from '../api/client.ts';
 import { createRoomCarousel, type CarouselModel } from '../lib/room-carousel.ts';
-import { gameLabel } from '../lib/games.ts';
+import { ENABLED_GAMES, gameLabel } from '../lib/games.ts';
 import { ROOM_CAPACITY, createRoomBody } from '../lib/rooms.ts';
 import { isFavorite, toggleFavorite } from '../stores/club.ts';
 import { sheetOpen } from '../stores/chat.ts';
@@ -25,7 +25,7 @@ const hallPeopleOpen = ref(false);
 const filter = ref('all');
 const gameFilters = [
   { id: 'all', label: '全部' },
-  ...['ddz', 'werewolf', 'gomoku', 'xiangqi', 'go', 'monopoly2d', 'aeroplane', 'mahjong-sichuan', 'mahjong-guangdong', 'four-colour'].map(id => ({ id, label: gameLabel(id) })),
+  ...ENABLED_GAMES.map(id => ({ id, label: gameLabel(id) })),
 ];
 const query = ref('');
 const createName = ref('');

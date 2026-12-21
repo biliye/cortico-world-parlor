@@ -1,3 +1,4 @@
+import { gameSpecById } from '../../../src/room/game-specs.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ParlorClient, ParlorHttpError, readStory } from '../../../src/room/client.ts';
 import type { ActivitySurveyFlow } from '../../../src/activity-survey-session.ts';
@@ -303,7 +304,7 @@ export class ParlorSession {
         const joinable = table.status === 'open' && !table.frozen
           && (openDeadline === undefined || openDeadline > view.now)
           && (capacity === undefined || occupied === undefined || occupied < capacity);
-        return { id, game: table.game, label: table.label, status: table.status, host: table.host,
+        return { id, game: table.game, label: table.label ?? gameSpecById(table.game)?.label, status: table.status, host: table.host,
           occupied, capacity, joinable, mine: id !== undefined && id === view.tablePrivate?.tableId,
           deadline: openDeadline ?? table.deadline };
       });

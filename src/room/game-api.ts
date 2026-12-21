@@ -1,5 +1,5 @@
 /** 通用游戏协议 v1。只处理协议与参数，行动合法性仍由事务里的游戏引擎决定。 */
-import { GAME_LIST, type GameDefinition } from './games/registry.ts';
+import { GAME_SPECS, type GameSpec } from './game-specs.ts';
 import type { TableLogQuery, TablePrivateSummary, TableSummary } from './table-engine.ts';
 
 type Schema = Record<string, unknown>;
@@ -67,7 +67,7 @@ export function validateParameters(schema: Schema, value: unknown, path = 'param
 }
 
 /** 动作名从注册表里的判别字段取；单动作游戏显式命名，不需要工具名。 */
-export function gameActions(game: GameDefinition) {
+export function gameActions(game: GameSpec) {
   const schema = game.action.parameters;
   const properties = { ...(schema.properties as Record<string, Schema>) };
   const names = game.actionKey
@@ -84,7 +84,7 @@ export function gameActions(game: GameDefinition) {
   return names.map(action => ({ action, description: game.action.description, parameters }));
 }
 
-export function describeGame(game: GameDefinition) {
+export function describeGame(game: GameSpec) {
   return {
     id: game.id, label: game.label, icon: game.icon,
     rules: game.rules, openHint: game.openHint,
@@ -93,13 +93,13 @@ export function describeGame(game: GameDefinition) {
   };
 }
 
-export const gameCatalog = () => GAME_LIST.map(game => ({
+export const gameCatalog = () => GAME_SPECS.map(game => ({
   id: game.id, label: game.label, icon: game.icon,
 }));
 
 /** 只接收调用者自己的私视图；查询其他桌时不夹带本人另一桌的秘密。 */
 export function gameState(
-  game: GameDefinition,
+  game: GameSpec,
   table: TableSummary,
   ownView: TablePrivateSummary | null,
 ) {
@@ -155,7 +155,7 @@ export function compactGameState(state: Record<string, unknown>): Record<string,
   return output;
 }
 
-export function gameActionBody(game: GameDefinition, action: string, params: unknown): Record<string, unknown> {
+export function gameActionBody(game: GameSpec, action: string, params: unknown): Record<string, unknown> {
   const decl = gameActions(game).find(entry => entry.action === action);
   if (!decl) throw new Error(`未知动作 ${action}；先查询游戏动作说明`);
   validateParameters(decl.parameters, params);

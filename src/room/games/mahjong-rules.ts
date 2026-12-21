@@ -79,3 +79,5 @@ export function canHu(game: MahjongGame, hand: readonly number[], melds: number,
     return (count >= 2 && consume([tile, tile], wild)) || consume([tile], wild - 1);
   });
 }
+
+export const MAHJONG_ACTIONS = ['exchange', 'missing', 'discard', 'pung', 'kong', 'hu', 'pass'] as const;

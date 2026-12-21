@@ -2,6 +2,7 @@ node_modules/
 dist/*
 !dist/webui.js
 !dist/webui.css
+adapters/dsh/dist/
 .task-tmp/
 *.log
 *.tgz

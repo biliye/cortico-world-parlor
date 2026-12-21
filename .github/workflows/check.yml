@@ -54,15 +54,15 @@ jobs:
           - suite: core
             filter: ''
           - suite: web-player
-            filter: tests/web-player.test.ts
+            filter: tests/pg/web-player.test.ts
           - suite: owner-key
-            filter: tests/owner-key-recovery.test.ts
+            filter: tests/pg/owner-key-recovery.test.ts
           - suite: divination
-            filter: tests/divination.test.ts
+            filter: tests/pg/divination.test.ts
           - suite: activity-hall
-            filter: tests/activity-hall.test.ts
+            filter: tests/pg/activity-hall.test.ts
           - suite: dm
-            filter: tests/dm.test.ts
+            filter: tests/pg/dm.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

@@ -4,17 +4,17 @@
 
 | 命令 | 范围 | 何时用 |
 |---|---|---|
-| `pnpm test` | 固定的无PG快测：游戏规则、界面状态、本机档案、旧协议等 | 日常改动后的基础检查；不是完整发布门禁 |
-| `pnpm test tests/doudizhu.test.ts` | 指定快测文件 | 只修改对应规则时 |
+| `pnpm test` | 自动发现 tests/unit 下的无 PG 快测：游戏规则、界面状态、本机档案、旧协议等 | 日常改动后的基础检查；不是完整发布门禁 |
+| `pnpm test tests/unit/doudizhu.test.ts` | 指定快测文件 | 只修改对应规则时 |
 | `pnpm test:pg` | 真实PG核心五文件：schema升级、生命周期/账户、牌桌事务、账本与资源回收 | 改服务端/存储时日常检查 |
-| `pnpm test:pg tests/ledger-db.test.ts` | 只跑指定PG文件 | 改账本时，不顺带全量 |
-| `pnpm test tests/room-host.test.ts` | 识别显式PG文件后使用受管PG入口 | 同上，省去切命令 |
+| `pnpm test:pg tests/pg/ledger-db.test.ts` | 只跑指定PG文件 | 改账本时，不顺带全量 |
+| `pnpm test tests/pg/room-host.test.ts` | 识别显式PG文件后使用受管PG入口 | 同上，省去切命令 |
 | `pnpm test:all` | 所有测试文件，单进程、一轮隔离PG | 发布前或涉及广泛存储/协议变更时显式执行 |
 | `pnpm test:pg --plan` | 只显示模式和文件清单，不创建目录或PG | 让审查工具先确认范围 |
 
-仍应跑与改动直接相关、未纳入五文件核心集的权限、信箱、迁移、身份或重连用例。**快测通过、核心PG通过都不能写成全量通过。** 新增测试默认只进入完整回归，确认无PG后再加入 `scripts/test-profiles.mjs` 的快测清单。
+仍应跑与改动直接相关、未纳入五文件核心集的权限、信箱、迁移、身份或重连用例。**快测通过、核心PG通过都不能写成全量通过。** 新增测试按是否依赖 PG 放入 `tests/pg/` 或 `tests/unit/`，完整回归覆盖两者。
 
-狼人杀网关验收运行 `pnpm test:pg tests/werewolf-gateway.test.ts`。其中 300 毫秒基准用例验证 225 毫秒狼聊、75 毫秒刀票，以及随后进入白天发言。测试入口自动启动并清理隔离 PostgreSQL。
+狼人杀网关验收运行 `pnpm test:pg tests/pg/werewolf-gateway.test.ts`。其中 300 毫秒基准用例验证 225 毫秒狼聊、75 毫秒刀票，以及随后进入白天发言。测试入口自动启动并清理隔离 PostgreSQL。
 
 ## 发布包装载检查
 
@@ -42,7 +42,7 @@ World 检查依赖清单、扩展入口和单厅脚本引用的文件、客户�
 
 `play.html` 和 `parent.html` 中指向 `/play/assets/` 或 `/parent/assets/` 的 `src`、`href` 引用都应带一个与包版本相同的 `v`。兼容样式 `/play/assets/play.css` 沿用无版本链接，按静态资源的 300 秒缓存有效期更新。
 
-涉及服务端或存储时，按日常范围跑核心 PG，再按改动补定向 PG。例如飞行棋 HTTP 协议改动跑 `pnpm test:pg tests/aeroplane-gateway.test.ts`，说书厅入场和归档权限改动跑 `pnpm test:pg tests/storyteller.test.ts`。
+涉及服务端或存储时，按日常范围跑核心 PG，再按改动补定向 PG。例如飞行棋 HTTP 协议改动跑 `pnpm test:pg tests/pg/aeroplane-gateway.test.ts`，说书厅入场和归档权限改动跑 `pnpm test:pg tests/pg/storyteller.test.ts`。
 
 ## 磁盘与清理
 

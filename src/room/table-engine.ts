@@ -1,17 +1,16 @@
+import { gameSpecById } from './game-specs.ts';
+
 /**
  * 牌桌的通用契约：一房一桌。规则、发牌与隐藏信息都由各游戏实现，内核只管
  * 开桌/坐下/开始/动作/超时，以及把每个席位的私视图变成一段只给它看的话。
  */
 
 export type TableStatus = 'open' | 'bidding' | 'playing' | 'ended';
-/** 游戏 id 是注册表里的字符串（见 `games/registry.ts`）；旧单厅服务器只认 dice/ddz。 */
+/** 游戏 id 是注册表里的字符串（见 `game-specs.ts`）；旧单厅服务器只认 dice/ddz。 */
 export type TableGame = string;
 
-/** 各玩法默认席数。旧长局大富翁使用独立报名表。 */
-export const tableCapacity = (game: string): number => ({
-  dice: 4, ddz: 3, werewolf: 9, monopoly2d: 4, gomoku: 2, xiangqi: 2, go: 2, aeroplane: 4,
-  'mahjong-sichuan': 4, 'mahjong-guangdong': 4, 'four-colour': 4,
-}[game] ?? 0);
+/** 各玩法的默认席数。 */
+export const tableCapacity = (game: string): number => gameSpecById(game)?.capacity ?? 0;
 
 export type TableEventScope = { kind: 'room' } | { kind: 'seat'; seatId: string };
 

@@ -30,7 +30,7 @@ import {
   type ActionRequest, type ActionResponse, type HallView, type InboxNews, type JoinRequest, type JoinResponse, type MeView,
   type RecruitTableHint, type RoomEvent, type RoomSnapshot, type RoomSummary, type Seat, type SelfTableState, type WakeTier,
 } from './room/protocol.ts';
-import { gameById, type GameDefinition } from './room/games/registry.ts';
+import { gameSpecById, type GameSpec } from './room/game-specs.ts';
 import { GAME_ACTION_SCHEMA, compactGameState, describeGame, gameActions, gameCatalog, validateParameters, type GameQuery } from './room/game-api.ts';
 import type { Point } from './room/games/xiangqi.ts';
 import { isWerewolfSeatCount, WEREWOLF_SEAT_COUNT } from './room/games/werewolf.ts';
@@ -2715,7 +2715,7 @@ export class ParlorWorld implements World {
 
   private async openTable(args: Record<string, unknown>): Promise<string | ToolOutcome> {
     const id = args.game === undefined || args.game === '' ? 'dice' : String(args.game);
-    const def = gameById(id);
+    const def = gameSpecById(id);
     const stake = args.stake === undefined ? 0 : Number(args.stake);
     if (!Number.isSafeInteger(stake) || stake < 0) return this.failed('stake 要是 0 或正整数（每人押多少筹码）');
     if (args.requireHuman !== undefined && (id !== 'werewolf' || typeof args.requireHuman !== 'boolean')) {
@@ -2861,7 +2861,7 @@ export class ParlorWorld implements World {
       if (!this.multiRoom) {
         if (args.op === 'state') return this.tableView(args);
         if (args.op === 'describe') {
-          const game = gameById(String(args.game ?? ''));
+          const game = gameSpecById(String(args.game ?? ''));
           return game && ['dice', 'ddz'].includes(game.id) ? JSON.stringify({ game: describeGame(game) }) : this.failed('旧单厅只支持 dice/ddz');
         }
         if (args.op === 'history') return this.failed('旧单厅游戏没有独立历史入口，请用 parlor_query history 查事件回放');
@@ -2894,7 +2894,7 @@ export class ParlorWorld implements World {
   private async genericGameAct(args: Record<string, unknown>): Promise<string | ToolOutcome> {
     if (!this.client || !this.token) return this.failed('还没连上客厅');
     if (!this.multiRoom) {
-      const game = gameById(String(args.game ?? this.myTableGame ?? ''));
+      const game = gameSpecById(String(args.game ?? this.myTableGame ?? ''));
       if (!game || !['dice', 'ddz'].includes(game.id)) return this.failed('旧单厅游戏行动请指定 game: dice 或 ddz');
       const decl = gameActions(game).find(entry => entry.action === args.action);
       if (!decl) return this.failed('未知游戏动作');
@@ -2947,7 +2947,7 @@ export class ParlorWorld implements World {
   }
 
   /** 旧动作工具兼容入口；复用游戏协议定义。 */
-  private async gameAct(game: GameDefinition, args: Record<string, unknown>): Promise<string | ToolOutcome> {
+  private async gameAct(game: GameSpec, args: Record<string, unknown>): Promise<string | ToolOutcome> {
     let body: Record<string, unknown>;
     try {
       body = game.action.toBody(args);

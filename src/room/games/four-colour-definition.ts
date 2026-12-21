@@ -1,17 +1,16 @@
 import { GAME_PRESENTATION } from '../game-labels.ts';
-import type { GameDefinition } from './registry.ts';
+import type { GameSpec } from '../game-specs.ts';
 import { FOUR_COLOURS, FOUR_COLOUR_RULES, isFourColour } from './four-colour-rules.ts';
-import { FourColourTable } from './four-colour-table.ts';
 
 const actionType = 'four-colour_action';
 
-export const FOUR_COLOUR_DEFINITION: GameDefinition = {
+export const FOUR_COLOUR_DEFINITION: GameSpec = {
   id: 'four-colour',
   ...GAME_PRESENTATION['four-colour'],
   rating: 'off',
   openHint: '2–4 人，由桌主开局。按颜色或点数接牌，先出完手牌者赢。',
   rules: FOUR_COLOUR_RULES,
-  create: ({ host, turnMs }) => new FourColourTable(host, turnMs),
+  enabled: true, minPlayers: 2, capacity: 4, botFill: false, tableChat: true,
   actionType,
   actionKey: 'action',
   revisionMode: 'strict',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { SUITS, TILES, suitOf } from '../../../src/room/games/mahjong-rules.ts';
-import type { MahjongTable } from '../../../src/room/games/mahjong-table.ts';
+import type { MahjongPublic as PublicTable, MahjongPrivate as PrivateTable } from '../../../src/room/games/mahjong-views.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
 import { mahjongArt, preloadMahjongArt } from '../../lib/mahjong-art.ts';
 import MahjongTileFace from './MahjongTileFace.vue';
@@ -10,8 +10,6 @@ import TableSpeech from './TableSpeech.vue';
 preloadMahjongArt(true);
 
 const props = defineProps<{ view: GameView; ctx: GameCtx }>();
-type PublicTable = ReturnType<MahjongTable['public']>;
-type PrivateTable = NonNullable<ReturnType<MahjongTable['view']>>;
 type Seat = PublicTable['seats'][number];
 
 const table = computed(() => props.view.table as unknown as PublicTable);

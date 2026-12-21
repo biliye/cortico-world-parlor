@@ -1,3 +1,4 @@
+import { GAME_SPECS } from '../../src/room/game-specs.ts';
 /**
  * 聊天栏的界面状态：开合、当前频道、未读与草稿。
  * 只放浏览器侧状态；消息本身在 parlor 的 log 里，发送走 /v1/action。
@@ -13,7 +14,7 @@ export const tab = ref<ChatTab>('room');
 export const unread = reactive({ room: 0, table: 0 });
 export const sheetOpen = ref(false);
 const SPEECH_MS = 4_000;
-export const TABLE_SOCIAL_GAMES = ['ddz', 'mahjong-sichuan', 'mahjong-guangdong', 'four-colour'];
+export const TABLE_SOCIAL_GAMES = GAME_SPECS.filter(game => game.tableChat).map(game => game.id);
 export const TABLE_QUICK_PHRASES = ['大家好', '好牌！', '稍等一下', '谢谢'];
 
 interface TableSpeech {

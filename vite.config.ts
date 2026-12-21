@@ -16,6 +16,13 @@ export default defineConfig({
       componentIdGenerator: (path, source, production, hash) => hash(path + (production ? source.replace(/\r\n/g, '\n') : '')),
     },
   }), {
+    name: 'parlor-client-boundary',
+    moduleParsed({ id }) {
+      if (/\/(?:src\/gateway\/|[^/]+-table\.ts$|doudizhu-bot\.ts$)/.test(id.replaceAll('\\', '/'))) {
+        this.error('网页意外依赖服务端模块 ' + id);
+      }
+    },
+  }, {
     name: 'parlor-versioned-entry',
     // 分包与 vue-loader.js 要引用同一入口 URL，否则浏览器会执行两次 main.js。
     renderChunk(code, chunk) {

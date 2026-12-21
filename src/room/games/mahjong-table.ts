@@ -1,3 +1,5 @@
+import { MAHJONG_ACTIONS } from './mahjong-rules.ts';
+import type { MahjongPublic, MahjongPrivate, Phase } from './mahjong-views.ts';
 import { randomInt } from 'node:crypto';
 import { GAME_PRESENTATION } from '../game-labels.ts';
 import { TableError, type TableEngine, type TableEvent, type TableSeat, type TableStatus, type TableStep } from '../table-engine.ts';
@@ -7,10 +9,8 @@ const CAPACITY = 4;
 /** 碰杠胡的响应窗口与出牌时长；对外页的规则页直接引用这一份。 */
 export const MAHJONG_REPLY_MS = 20_000;
 export const MAHJONG_TURN_MS = 60_000;
-export const MAHJONG_ACTIONS = ['exchange', 'missing', 'discard', 'pung', 'kong', 'hu', 'pass'] as const;
 type ActionName = typeof MAHJONG_ACTIONS[number];
 type Choice = 'pung' | 'kong' | 'hu' | 'pass';
-type Phase = 'waiting' | 'exchange' | 'missing' | 'discard' | 'claim' | 'result';
 type Meld = { kind: 'pung' | 'kong'; tile: number; from: number | null };
 type Discard = { tile: number; order: number; taken?: 'pung' | 'kong' | 'hu'; by?: number[] };
 type Win = { tile: number; from: number | null };
@@ -446,7 +446,7 @@ export class MahjongTable implements TableEngine {
       .slice(0, 3).map(({ support: _support, ...hint }) => hint);
   }
 
-  public() {
+  public(): MahjongPublic {
     const s = this.state;
     return {
       game: this.game, status: this.status, host: this.host, capacity: CAPACITY, phase: s.phase,
@@ -468,7 +468,7 @@ export class MahjongTable implements TableEngine {
     };
   }
 
-  view(id: string) {
+  view(id: string): MahjongPrivate | null {
     const index = this.seatIds().indexOf(id);
     if (index < 0) return null;
     const p = this.players[index];

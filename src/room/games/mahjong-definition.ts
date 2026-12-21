@@ -1,9 +1,8 @@
 import { GAME_PRESENTATION } from '../game-labels.ts';
-import type { GameDefinition } from './registry.ts';
-import { MAHJONG_GAMES, MAHJONG_RULES, isTile, tileKinds, type MahjongGame } from './mahjong-rules.ts';
-import { MAHJONG_ACTIONS, MahjongTable } from './mahjong-table.ts';
+import type { GameSpec } from '../game-specs.ts';
+import { MAHJONG_ACTIONS, MAHJONG_GAMES, MAHJONG_RULES, isTile, tileKinds, type MahjongGame } from './mahjong-rules.ts';
 
-function definition(game: MahjongGame): GameDefinition {
+function definition(game: MahjongGame): GameSpec {
   const type = game + '_action';
   const kinds = tileKinds(game);
   const actions = MAHJONG_ACTIONS.filter(action => game === 'mahjong-sichuan'
@@ -31,7 +30,7 @@ function definition(game: MahjongGame): GameDefinition {
     id: game, rating: 'score', ...GAME_PRESENTATION[game],
     openHint: '四席坐满开局。牌河公开，手牌、可用动作和提示见本人桌面。',
     rules: MAHJONG_RULES[game],
-    create: ({ host, turnMs, firstSeat }) => new MahjongTable(game, host, turnMs, firstSeat),
+    enabled: true, minPlayers: 4, capacity: 4, botFill: false, tableChat: true,
     randomizeFirstSeat: true,
     actionType: type,
     actionKey: 'action',

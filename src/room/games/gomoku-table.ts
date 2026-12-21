@@ -1,6 +1,6 @@
+import { GOMOKU_SIZE } from './gomoku-rules.ts';
 import { TableError, type TableEngine, type TableEvent, type TableSeat, type TableStatus, type TableStep } from '../table-engine.ts';
 
-export const GOMOKU_SIZE = 15;
 /** 每手时长；对外页的规则页直接引用这一份。 */
 export const GOMOKU_TURN_MS = 60_000;
 const SIZE = GOMOKU_SIZE;

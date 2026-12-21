@@ -6,7 +6,7 @@ import { roomEntryRefusal } from './room-access-db.ts';
 import { lockCooRows, lockRoomRow } from './storage/locks.ts';
 import { jsonValue } from './storage/json.ts';
 import { versionAtLeast } from './games/werewolf.ts';
-import { WEREWOLF_MIN_CLIENT } from './games/werewolf-table.ts';
+import { WEREWOLF_MIN_CLIENT } from './games/werewolf.ts';
 import { tableCapacity } from './table-engine.ts';
 import type { TableEntryInput, TableEntryResponse, TableEntryResult, TableRecruitment } from './table-discovery-protocol.ts';
 

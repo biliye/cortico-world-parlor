@@ -89,6 +89,7 @@
     "src/room/clock.ts",
     "src/room/error-message.ts",
     "src/room/game-api.ts",
+    "src/room/game-specs.ts",
     "src/room/game-labels.ts",
     "src/room/games",
     "src/room/gifts",
