@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
+import { LocalHistory } from '../../src/local-history.ts';
 import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
 import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
@@ -110,6 +111,64 @@ describe('换服务器与启动时改名', () => {
     joinRequest.mockClear().mockRejectedValueOnce(new ParlorHttpError(403, '邀请码不对'));
     await expect(start(ctx)).rejects.toThrow('邀请码不对');
     expect(joinRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('离线期间原厅转私密，按准入恢复原席或回大厅（保留访客=%s）', async keep => {
+    const ctx = context();
+    await start(ctx);
+    const owner = new ParlorClient(server.url, { cooId: 'coo-ffffffff', cooSecret: 'friend-secret-0123456789' });
+    const { token } = await owner.join('inv', { name: '房主' }, 'hall');
+    const { room } = await owner.createRoom({ name: '串门厅', visibility: 'public' }, token);
+    const visit = () => toolForOperation(world!, 'parlor_room_visit').handler({ room: room.id }, {} as ToolCallContext);
+    await visit();
+    expect(await currentRoom()).toBe(room.id);
+    await toolForOperation(world!, 'parlor_say').handler({ text: '转私密前的消息' }, {} as ToolCallContext);
+    const before = await snapshot();
+    const identityFile = join(ctx.dataDir, 'parlor-identity.json');
+    const identity = JSON.parse(readFileSync(identityFile, 'utf8'));
+    await world!.stop();
+    await owner.setRoomVisibility(room.id, 'private', keep ? [identity.cooId] : [], token);
+
+    const joins = vi.spyOn(ParlorClient.prototype, 'join');
+    const host = await start(ctx);
+    if (keep) {
+      expect(await currentRoom()).toBe(room.id);
+      expect((await snapshot()).seat.id).toBe(before.seat.id);
+      return;
+    }
+    expect(joins.mock.calls.map(call => call[2])).toEqual([room.id, 'hall']);
+    expect(await currentRoom()).toBe('hall');
+    expect(host.events.some(e => e.type === 'parlor.link' && e.text.includes('私密') && e.text.includes('已回到大厅'))).toBe(true);
+    expect(JSON.parse(readFileSync(identityFile, 'utf8'))).toMatchObject(identity);
+    const history = new LocalHistory(ctx.dataDir, server.url, identity.cooId);
+    try {
+      expect(history.query({ room: room.id }).messages.some(m => m.text === '转私密前的消息')).toBe(true);
+    } finally { history.close(); }
+    await world!.stop();
+    // 令牌无法掩盖错误的落盘位置。
+    delete secrets.PARLOR_SEAT_TOKEN;
+    joins.mockClear();
+    await start(ctx);
+    expect(joins.mock.calls.map(call => call[2])).toEqual(['hall']);
+    expect(await visit()).toMatchObject({ failed: true, text: expect.stringContaining('私密客厅') });
+    expect(await currentRoom()).toBe('hall');
+  });
+
+  it('显式指定私密厅时保留拒绝原因，不改去大厅', async () => {
+    const ctx = context();
+    ctx.cfg.room = 'r-private';
+    const joins = vi.spyOn(ParlorClient.prototype, 'join')
+      .mockRejectedValueOnce(new ParlorHttpError(403, '这是私密客厅：要房主邀请并接受之后才能进'));
+    await expect(start(ctx)).rejects.toThrow('这是私密客厅');
+    expect(joins.mock.calls.map(call => call[2])).toEqual([ctx.cfg.room]);
+  });
+
+  it('自动恢复时其他 403 不回大厅', async () => {
+    secrets.PARLOR_CURRENT_ROOM = 'r-old';
+    const error = new ParlorHttpError(403, '这是私密客厅：只有房主能邀请人');
+    const joins = vi.spyOn(ParlorClient.prototype, 'join').mockRejectedValueOnce(error);
+    await expect(start()).rejects.toBe(error);
+    expect(joins).toHaveBeenCalledTimes(1);
   });
 
   it('正常串门后重启仍回原厅并保留席位', async () => {
