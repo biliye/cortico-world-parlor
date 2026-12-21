@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
-import { GO_COO_MS, GO_MAX_PLIES, GO_POINTS, GO_SIZE, indexOf, opposite, positionKey, scoreGo, suggestGo, tryPlace, type GoColor } from '../../src/room/games/go-rules.ts';
-import { GoTable } from '../../src/room/games/go-table.ts';
-import { gameById } from '../../src/room/games/registry.ts';
-import { gameActionBody, gameActions } from '../../src/room/game-api.ts';
+import { GO_COO_MS, GO_MAX_PLIES, GO_POINTS, GO_SIZE, indexOf, opposite, positionKey, scoreGo, suggestGo, tryPlace, type GoColor } from '../../src/protocol/games/go-rules.ts';
+import { GoTable } from '../../src/gateway/games/go-table.ts';
+import { gameById } from '../../src/gateway/games/registry.ts';
+import { gameActionBody, gameActions } from '../../src/protocol/game-api.ts';
 import { compactGameResult } from '../../src/world-render.ts';
 import { gameComponent } from '../helpers/game-component.ts';
 

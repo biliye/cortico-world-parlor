@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withTransaction, type Db } from '../../src/room/db.ts';
-import { jsonValue } from '../../src/room/storage/json.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { createRoom, getRoom, renameSeat } from '../../src/room/room-seat-db.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
+import { withTransaction, type Db } from '../../src/gateway/db/db.ts';
+import { jsonValue } from '../../src/gateway/storage/json.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { createRoom, getRoom, renameSeat } from '../../src/gateway/db/room-seat-db.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const OWNER = 'coo-00000000';

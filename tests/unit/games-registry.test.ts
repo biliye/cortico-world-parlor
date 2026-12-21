@@ -1,12 +1,12 @@
-import { GAME_SPECS, gameSpecByActionType, gameSpecById, gameSpecIds } from '../../src/room/game-specs.ts';
-import { tableCapacity } from '../../src/room/table-engine.ts';
+import { GAME_SPECS, gameSpecByActionType, gameSpecById, gameSpecIds } from '../../src/protocol/game-specs.ts';
+import { tableCapacity } from '../../src/protocol/table-engine.ts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { GAME_PRESENTATION, gameLabelOf as historyGameLabelOf } from '../../src/room/game-labels.ts';
-import { describeGame } from '../../src/room/game-api.ts';
+import { GAME_PRESENTATION, gameLabelOf as historyGameLabelOf } from '../../src/protocol/game-labels.ts';
+import { describeGame } from '../../src/protocol/game-api.ts';
 import {
   GAME_LIST, gameByActionType, gameById, gameIds, gameLabelOf,
-} from '../../src/room/games/registry.ts';
+} from '../../src/gateway/games/registry.ts';
 import { PARLOR_TOOL_DECLS } from '../../src/world.ts';
 import { operationHelp } from '../../src/tool-contract.ts';
 import { GAMES } from '../../web-src/lib/games.ts';

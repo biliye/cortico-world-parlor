@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { DIVINATION_TOSS_LIMIT, type CoinToss, type DivinationCoinDraw } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_TOSS_LIMIT, type CoinToss, type DivinationCoinDraw } from '../../src/protocol/divination-protocol.ts';
 
 const props = defineProps<{ tosses: CoinToss[]; busy?: boolean; result?: DivinationCoinDraw['coins'] }>();
 defineEmits<{ toss: [] }>();

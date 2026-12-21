@@ -1,7 +1,7 @@
 /** 大厅 / 客厅 / 牌桌三层：当前在哪一层、看的是哪张桌。URL 与它保持同步。 */
 import { ref } from 'vue';
 import { seat } from './session.ts';
-import { DIVINATION_ROOM } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_ROOM } from '../../src/protocol/divination-protocol.ts';
 
 export type ViewName = 'hall' | 'lobby' | 'table' | 'story' | 'divination' | 'activity';
 

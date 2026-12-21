@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ROLE_COUNTS, WEREWOLF_SEAT_COUNT, cleanSpeech, dealRoles, factionOf, judgeOutcome,
   tallyVotes, versionAtLeast,
-} from '../../src/room/games/werewolf.ts';
+} from '../../src/protocol/games/werewolf.ts';
 
 const seqRng = (values: number[]): { rng: () => number } => {
   let index = 0;

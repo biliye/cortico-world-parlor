@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { historySyncEvent, type HistorySyncEvent } from '../../src/room/history-sync.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { historySyncEvent, type HistorySyncEvent } from '../../src/protocol/history-sync.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { openTestDb, closeTestDb } from '../helpers/test-db.ts';
-import type { Db } from '../../src/room/db.ts';
+import type { Db } from '../../src/gateway/db/db.ts';
 
 let dir: string;
 let server: WorldServer | undefined;

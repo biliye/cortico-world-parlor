@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Client } from 'pg';
-import { PgDb } from '../../src/room/storage/postgres.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
 import { cleanupClosedPgTestDbs, pgServerStorage } from '../helpers/pg.ts';
 
 it('测试库只在连接池关闭后回收，活跃库不被清理；库名归本轮所有',async()=>{

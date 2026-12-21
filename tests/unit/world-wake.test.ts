@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
 import { LocalHistory } from '../../src/local-history.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { DIVINATION_REQUEST } from '../../src/room/divination-protocol.ts';
-import type { RoomEvent, RoomSnapshot, WakeTier } from '../../src/room/protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { DIVINATION_REQUEST } from '../../src/protocol/divination-protocol.ts';
+import type { RoomEvent, RoomSnapshot, WakeTier } from '../../src/protocol/protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { toolForOperation } from '../helpers/tool-operations.ts';
 

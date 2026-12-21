@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { REPLAY_RETENTION_MS } from '../../src/room/replay.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
-import { GAME_RESPONSE_MAX_BYTES } from '../../src/room/table-engine.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { REPLAY_RETENTION_MS } from '../../src/protocol/replay.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
+import { GAME_RESPONSE_MAX_BYTES } from '../../src/protocol/table-engine.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 

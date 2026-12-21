@@ -1,17 +1,17 @@
 /** 客厅 World 的消息队列、招募去重、事件渲染、快照与回执格式化工具。 */
-import { serverClock, serverClockShort } from './room/clock.ts';
-import { gameLabelOf } from './room/game-labels.ts';
-import { formatGomokuAdvice, formatGomokuBoard, gomokuTurnAction } from './room/games/gomoku-table.ts';
-import { GO_SIZE } from './room/games/go-rules.ts';
+import { serverClockShort } from './protocol/clock.ts';
+import { gameLabelOf } from './protocol/game-labels.ts';
+import { formatGomokuAdvice, formatGomokuBoard, gomokuTurnAction } from './protocol/games/gomoku-rules.ts';
+import { GO_SIZE } from './protocol/games/go-rules.ts';
 import {
   formatXiangqiAdvice, formatXiangqiBoard, isMove as isXiangqiMove,
   type Point, type XiangqiHint, type XiangqiMove,
-} from './room/games/xiangqi.ts';
+} from './protocol/games/xiangqi.ts';
 import {
   WAKE_TIER_LABELS,
   type ActionResponse, type RecruitTableHint, type RoomEvent, type RoomSnapshot,
-} from './room/protocol.ts';
-import type { TablePrivateSummary, TableSummary } from './room/table-engine.ts';
+} from './protocol/protocol.ts';
+import type { TablePrivateSummary, TableSummary } from './protocol/table-engine.ts';
 
 export const PENDING_MAX = 50;
 export const PENDING_TEXT_MAX = 12_000;

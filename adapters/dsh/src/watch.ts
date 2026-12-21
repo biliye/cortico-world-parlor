@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ParlorHttpError } from '../../../src/room/client.ts';
-import { serverClockShort } from '../../../src/room/clock.ts';
-import { colorName, GO_MAX_PLIES, isPoint } from '../../../src/room/games/go-rules.ts';
-import { scopeVisibleTo, type RoomEvent } from '../../../src/room/protocol.ts';
+import { ParlorHttpError } from '../../../src/client/client.ts';
+import { serverClockShort } from '../../../src/protocol/clock.ts';
+import { colorName, GO_MAX_PLIES, isPoint } from '../../../src/protocol/games/go-rules.ts';
+import { scopeVisibleTo, type RoomEvent } from '../../../src/protocol/protocol.ts';
 import type { ParlorSession } from './session.ts';
 
 interface Cursor {

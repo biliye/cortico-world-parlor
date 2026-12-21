@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { GAME_RESPONSE_MAX_BYTES } from '../../src/room/table-engine.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { GAME_RESPONSE_MAX_BYTES } from '../../src/protocol/table-engine.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 let app: WorldServer | undefined;

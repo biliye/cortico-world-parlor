@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MahjongTable } from '../../src/room/games/mahjong-table.ts';
-import { MAHJONG_GAMES, RED, canHu, suitOf, tileCounts, tileKinds, type MahjongGame } from '../../src/room/games/mahjong-rules.ts';
+import { MahjongTable } from '../../src/gateway/games/mahjong-table.ts';
+import { MAHJONG_GAMES, RED, canHu, suitOf, tileCounts, tileKinds, type MahjongGame } from '../../src/protocol/games/mahjong-rules.ts';
 
 const seat = (index: number) => ({ id: 's' + index, name: '玩家' + index });
 const ids = [0, 1, 2, 3].map(index => seat(index).id);

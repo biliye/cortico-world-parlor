@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { migrate, withTransaction, type Db } from '../../src/room/db.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { lockCooRows } from '../../src/room/storage/locks.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
+import { migrate, withTransaction, type Db } from '../../src/gateway/db/db.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { lockCooRows } from '../../src/gateway/storage/locks.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 let db: Db;
 

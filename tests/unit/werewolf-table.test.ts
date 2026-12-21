@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { WEREWOLF_MIN_CLIENT } from '../../src/room/games/werewolf.ts';
-import { WerewolfTable } from '../../src/room/games/werewolf-table.ts';
-import { compactGameState } from '../../src/room/game-api.ts';
-import { GAME_RESPONSE_MAX_BYTES, type TableEvent, type TableStep } from '../../src/room/table-engine.ts';
+import { WEREWOLF_MIN_CLIENT } from '../../src/protocol/games/werewolf.ts';
+import { WerewolfTable } from '../../src/gateway/games/werewolf-table.ts';
+import { compactGameState } from '../../src/protocol/game-api.ts';
+import { GAME_RESPONSE_MAX_BYTES, type TableEvent, type TableStep } from '../../src/protocol/table-engine.ts';
 
 /** 测试基准毫秒。各窗口按比例缩（真人发言 = 3T、Coo 发言 = T、阅读 = T/3）。 */
 const T = 40;

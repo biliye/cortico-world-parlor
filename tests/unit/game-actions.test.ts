@@ -29,7 +29,7 @@ function logic(component: typeof werewolf, view: any, ctx: any) {
 describe('W1/E1：未发出或失败的动作保留输入', () => {
   it('store 忙闸门返回 null 并明确提示未发送', async () => {
     const toast = vi.fn();
-    const act = sourceFunction('web-src/stores/parlor.ts', 'act', { acting: true, switching: false, roomTransition: { value: null }, state: { busy: true }, showToast: toast });
+    const act = sourceFunction('web-src/stores/parlor-table.ts', 'act', { flow: { acting: true, switching: false }, roomTransition: { value: null }, state: { busy: true }, showToast: toast });
     expect(await act({ type: 'werewolf_action', move: 'speak' })).toBeNull();
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('尚未发送'), 'bad');
   });

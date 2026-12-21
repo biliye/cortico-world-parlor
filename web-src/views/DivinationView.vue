@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { DIVINATION_BOARD_LIMIT, type DivinationCast, type DivinationView } from '../../src/room/divination-protocol.ts';
+import { DIVINATION_BOARD_LIMIT, type DivinationCast, type DivinationView } from '../../src/protocol/divination-protocol.ts';
 import { api } from '../api/client.ts';
 import DivinationCoins from '../components/DivinationCoins.vue';
 import Icon from '../components/Icon.vue';

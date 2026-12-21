@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { AeroplaneTable } from '../../src/room/games/aeroplane-table.ts';
-import { gameById } from '../../src/room/games/registry.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { AeroplaneTable } from '../../src/gateway/games/aeroplane-table.ts';
+import { gameById } from '../../src/gateway/games/registry.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 let app: WorldServer | undefined;

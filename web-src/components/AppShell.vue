@@ -9,7 +9,7 @@ import DmWindow from './DmWindow.vue';
 import Icon from './Icon.vue';
 import RoomSwitcher from './RoomSwitcher.vue';
 import ThemePicker from './ThemePicker.vue';
-import { MAHJONG_GAMES } from '../../src/room/games/mahjong-rules.ts';
+import { MAHJONG_GAMES } from '../../src/protocol/games/mahjong-rules.ts';
 import RatingsPanel from './RatingsPanel.vue';
 import GiftPanel from './GiftPanel.vue';
 import { initialOf } from '../lib/text.ts';

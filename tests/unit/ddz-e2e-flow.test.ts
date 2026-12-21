@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TableError, type TableStep } from '../../src/room/table-engine.ts';
-import { DoudizhuTable } from '../../src/room/games/doudizhu-table.ts';
+import { TableError, type TableStep } from '../../src/protocol/table-engine.ts';
+import { DoudizhuTable } from '../../src/shared-games/doudizhu-table.ts';
 import {
   canBeat, DECK, moveLabel, parseMove, PHYSICAL_DECK, RANKS, sortCards, sortPhys, suggestMove,
   type Card, type PhysCard,
-} from '../../src/room/games/doudizhu.ts';
-import { chooseBid, chooseMove } from '../../src/room/games/doudizhu-bot.ts';
+} from '../../src/protocol/games/doudizhu.ts';
+import { chooseBid, chooseMove } from '../../src/shared-games/doudizhu-bot.ts';
 
 /**
  * 斗地主端到端对局流：重上桌到打到结束，14 种牌形一个不漏。

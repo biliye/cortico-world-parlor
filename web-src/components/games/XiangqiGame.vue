@@ -4,7 +4,7 @@ import type { GameCtx, GameView } from '../../lib/game-types.ts';
 import {
   colorName, indexOf, moveText, pieceName, XIANGQI_COLS, XIANGQI_ROWS,
   type Color, type Point, type XiangqiHint, type XiangqiMove,
-} from '../../../src/room/games/xiangqi.ts';
+} from '../../../src/protocol/games/xiangqi.ts';
 
 interface BoardView {
   board: number[];

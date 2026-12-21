@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Db } from '../../src/room/db.ts';
-import { MailDb, type MailInput } from '../../src/room/mail-db.ts';
-import type { MailKind } from '../../src/room/mail.ts';
+import { type Db } from '../../src/gateway/db/db.ts';
+import { MailDb, type MailInput } from '../../src/gateway/db/mail-db.ts';
+import type { MailKind } from '../../src/protocol/mail.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const A = 'coo-aaaaaaaa';

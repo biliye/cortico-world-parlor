@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ParlorClient } from '../../src/room/client.ts';
-import { ParlorServer } from '../../src/room/server.ts';
-import { REPLAY_RETENTION_MS, ReplayStore } from '../../src/room/replay.ts';
-import type { RoomEvent } from '../../src/room/protocol.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { ParlorServer } from '../../src/local-server/server.ts';
+import { REPLAY_RETENTION_MS, ReplayStore } from '../../src/protocol/replay.ts';
+import type { RoomEvent } from '../../src/protocol/protocol.ts';
 
 const dirs: string[] = [];
 

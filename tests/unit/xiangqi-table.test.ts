@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { XiangqiTable, XiangqiMoveError } from '../../src/room/games/xiangqi-table.ts';
+import { XiangqiTable, XiangqiMoveError } from '../../src/gateway/games/xiangqi-table.ts';
 import {
   afterMove, formatXiangqiAdvice, indexOf, initialBoard, isInCheck, isLegalMove, legalMoves, rejectedMoveReason, suggestMoves,
   type XiangqiMove,
-} from '../../src/room/games/xiangqi.ts';
+} from '../../src/protocol/games/xiangqi.ts';
 
 const red = { id: 'red', name: '红方' };
 const black = { id: 'black', name: '黑方' };

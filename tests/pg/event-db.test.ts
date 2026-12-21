@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type Db } from '../../src/room/db.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { pruneGatewayData } from '../../src/room/storage-retention.ts';
-import { readTableReplay } from '../../src/room/table-replay.ts';
+import { type Db } from '../../src/gateway/db/db.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { pruneGatewayData } from '../../src/gateway/db/storage-retention.ts';
+import { readTableReplay } from '../../src/gateway/hosts/table-replay.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
-import { withTransaction } from '../../src/room/db.ts';
+import { withTransaction } from '../../src/gateway/db/db.ts';
 
 const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';

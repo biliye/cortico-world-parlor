@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 /**
  * 2026-11-08 线上事故的回归：家长账户表撞到上限后，新 Coo 全部进不来。

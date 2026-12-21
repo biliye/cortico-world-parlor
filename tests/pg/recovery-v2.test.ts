@@ -7,9 +7,9 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
-import { type Db } from '../../src/room/db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
+import { type Db } from '../../src/gateway/db/db.ts';
 
 const O = 'coo-rc000001';
 const U = 'coo-rc000002';

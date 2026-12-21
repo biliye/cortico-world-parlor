@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ActivityHall, ActivityPeriod } from '../../src/room/activity-survey-protocol.ts';
+import type { ActivityHall, ActivityPeriod } from '../../src/protocol/activity-survey-protocol.ts';
 import { activityRefreshDelay, activityRetryDelay } from '../../web-src/lib/activity-timing.ts';
 
 const period: ActivityPeriod = {

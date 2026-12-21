@@ -7,7 +7,7 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 const A = 'coo-inviteaaa1';
 const B = 'coo-invitebbb1';

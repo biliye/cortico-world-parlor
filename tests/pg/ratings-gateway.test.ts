@@ -3,13 +3,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { ParlorClient } from '../../src/room/client.ts';
-import { MAHJONG_GAMES, tileCounts, tileKinds } from '../../src/room/games/mahjong-rules.ts';
-import { MahjongTable } from '../../src/room/games/mahjong-table.ts';
-import { GAME_LIST } from '../../src/room/games/registry.ts';
-import type { ActivityBoard, RatedGame, RatingBoard, RecentRatingBoard } from '../../src/room/ratings/types.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { MAHJONG_GAMES, tileCounts, tileKinds } from '../../src/protocol/games/mahjong-rules.ts';
+import { MahjongTable } from '../../src/gateway/games/mahjong-table.ts';
+import { GAME_LIST } from '../../src/gateway/games/registry.ts';
+import type { ActivityBoard, RatedGame, RatingBoard, RecentRatingBoard } from '../../src/gateway/ratings/types.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 type TableAction = Extract<Parameters<ParlorClient['action']>[1], {

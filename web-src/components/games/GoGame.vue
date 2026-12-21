@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { GO_KOMI, GO_SIZE, indexOf, type GoColor, type GoHint, type GoMove } from '../../../src/room/games/go-rules.ts';
+import { GO_KOMI, GO_SIZE, indexOf, type GoColor, type GoHint, type GoMove } from '../../../src/protocol/games/go-rules.ts';
 import type { TableSummary } from '../../api/types.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
 import ClockText from './ClockText.vue';

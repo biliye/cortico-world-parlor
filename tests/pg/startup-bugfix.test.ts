@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 

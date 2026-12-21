@@ -1,8 +1,8 @@
 /** 操作参数按需发现；只有 PARLOR_TOOL_DECLS 中的九个工具进入模型上下文。 */
 import type { ToolDef } from 'cortico/core/types.ts';
-import { ACTIVITY_TOOL_PARAMETERS } from './activity-survey-session.ts';
-import { XIANGQI_COLS, XIANGQI_ROWS } from './room/games/xiangqi.ts';
-import { STORY_BLOCK_SCHEMA, STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './room/story-protocol.ts';
+import { ACTIVITY_TOOL_PARAMETERS } from './client/activity-survey-session.ts';
+import { XIANGQI_COLS, XIANGQI_ROWS } from './protocol/games/xiangqi.ts';
+import { STORY_BLOCK_SCHEMA, STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './protocol/story-protocol.ts';
 
 /** 内部操作参数，用于校验和按需帮助，不会注册为模型工具。 */
 export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WerewolfTable } from '../../src/room/games/werewolf-table.ts';
-import type { TableEvent, TableStep } from '../../src/room/table-engine.ts';
+import { WerewolfTable } from '../../src/gateway/games/werewolf-table.ts';
+import type { TableEvent, TableStep } from '../../src/protocol/table-engine.ts';
 
 /**
  * 狼人杀随机对局模拟：不是测某一条规则，而是让几百局完整对局在受控随机下

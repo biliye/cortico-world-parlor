@@ -4,8 +4,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
 
 const snapshotHost: Pick<RoomHost, 'snapshot'> = RoomHost.prototype;
 

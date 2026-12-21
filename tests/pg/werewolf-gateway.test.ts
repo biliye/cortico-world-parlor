@@ -3,11 +3,11 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gameById } from '../../src/room/games/registry.ts';
-import { WEREWOLF_MIN_CLIENT } from '../../src/room/games/werewolf.ts';
-import { ParlorClient, PARLOR_CLIENT_VERSION } from '../../src/room/client.ts';
-import type { RoomEvent } from '../../src/room/protocol.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { gameById } from '../../src/gateway/games/registry.ts';
+import { WEREWOLF_MIN_CLIENT } from '../../src/protocol/games/werewolf.ts';
+import { ParlorClient, PARLOR_CLIENT_VERSION } from '../../src/client/client.ts';
+import type { RoomEvent } from '../../src/protocol/protocol.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 const CHILD = 'coo-parenttest1';
 const PETS = [

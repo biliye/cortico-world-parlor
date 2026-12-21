@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { RoomKernel } from '../../src/room/kernel.ts';
-import { TableError } from '../../src/room/table-engine.ts';
-import { DoudizhuTable } from '../../src/room/games/doudizhu-table.ts';
-import { PHYSICAL_DECK, parseMove, suggestMove } from '../../src/room/games/doudizhu.ts';
+import { RoomKernel } from '../../src/local-server/kernel.ts';
+import { TableError } from '../../src/protocol/table-engine.ts';
+import { DoudizhuTable } from '../../src/shared-games/doudizhu-table.ts';
+import { PHYSICAL_DECK, parseMove, suggestMove } from '../../src/protocol/games/doudizhu.ts';
 
 const seeded = (seed: number): (() => number) => () => {
   seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;

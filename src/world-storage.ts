@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { rmSync, statSync } from 'node:fs';
 import type { StoragePart } from 'cortico/core/types.ts';
-import { messageOf } from './room/error-message.ts';
+import { messageOf } from './protocol/error-message.ts';
 
 export function ownerKeyBinding(issuer: string, key: string): string {
   return `${issuer}|${createHash('sha256').update(key).digest('base64url')}`;

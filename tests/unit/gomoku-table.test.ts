@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { GOMOKU_SIZE } from '../../src/room/games/gomoku-rules.ts';
-import { GomokuTable } from '../../src/room/games/gomoku-table.ts';
-import { gameActionBody } from '../../src/room/game-api.ts';
-import { gameById } from '../../src/room/games/registry.ts';
+import { GOMOKU_SIZE } from '../../src/protocol/games/gomoku-rules.ts';
+import { GomokuTable } from '../../src/gateway/games/gomoku-table.ts';
+import { gameActionBody } from '../../src/protocol/game-api.ts';
+import { gameById } from '../../src/gateway/games/registry.ts';
 
 const black = { id: 'black', name: '黑方' };
 const white = { id: 'white', name: '白方' };

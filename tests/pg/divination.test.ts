@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { ParlorClient } from '../../src/room/client.ts';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { migrate } from '../../src/room/db.ts';
-import { resolveCoins } from '../../src/room/divination-coins.ts';
-import { DivinationDb } from '../../src/room/divination-db.ts';
-import { divinationDay } from '../../src/room/divination-lots.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { migrate } from '../../src/gateway/db/db.ts';
+import { resolveCoins } from '../../src/gateway/divination/divination-coins.ts';
+import { DivinationDb } from '../../src/gateway/db/divination-db.ts';
+import { divinationDay } from '../../src/gateway/divination/divination-lots.ts';
 import { DIVINATION_BOARD_LIMIT, DIVINATION_COINS_REQUEST, DIVINATION_REQUEST, DIVINATION_ROOM,
   type CoinToss, type DivinationDay, type DivinationDraw, type DivinationLotDraw, type DivinationView,
-} from '../../src/room/divination-protocol.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { MailDb } from '../../src/room/mail-db.ts';
-import { createRoom, getRoom } from '../../src/room/room-seat-db.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+} from '../../src/protocol/divination-protocol.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { MailDb } from '../../src/gateway/db/mail-db.ts';
+import { createRoom, getRoom } from '../../src/gateway/db/room-seat-db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 

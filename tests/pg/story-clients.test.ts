@@ -7,8 +7,8 @@ import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
 import { apply } from '../../adapters/dsh/src/host.ts';
-import { storyImagePath, type StoryImage, type StoryState } from '../../src/room/story-protocol.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { storyImagePath, type StoryImage, type StoryState } from '../../src/protocol/story-protocol.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 

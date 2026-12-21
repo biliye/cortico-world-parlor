@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { activeSeatForCoo } from '../../src/room/room-seat-db.ts';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { activeSeatForCoo } from '../../src/gateway/db/room-seat-db.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
 import { parseGuestInvite } from '../../web-src/lib/entry.ts';
 
 const PASSWORD = 'a local fixture password';

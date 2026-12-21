@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DECK, PHYSICAL_DECK, RANKS, canBeat, deal, formatCards, handStrength, moveLabel, parseMove, scoreRound,
   sortCards, suggestMove,
-} from '../../src/room/games/doudizhu.ts';
+} from '../../src/protocol/games/doudizhu.ts';
 
 const seeded = (seed: number): (() => number) => () => {
   seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;

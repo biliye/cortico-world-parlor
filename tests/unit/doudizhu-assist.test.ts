@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildAssist, countCards, legalPlays, subtractCards, type DoudizhuAssist } from '../../src/room/games/doudizhu-assist.ts';
-import { DoudizhuTable } from '../../src/room/games/doudizhu-table.ts';
-import { createHandPlanner } from '../../src/room/games/doudizhu-hand-plan.ts';
-import { RoomKernel } from '../../src/room/kernel.ts';
-import { canBeat, DECK, parseMove, sortCards, type Card, type Move } from '../../src/room/games/doudizhu.ts';
+import { buildAssist, countCards, legalPlays, subtractCards, type DoudizhuAssist } from '../../src/shared-games/doudizhu-assist.ts';
+import { DoudizhuTable } from '../../src/shared-games/doudizhu-table.ts';
+import { createHandPlanner } from '../../src/shared-games/doudizhu-hand-plan.ts';
+import { RoomKernel } from '../../src/local-server/kernel.ts';
+import { canBeat, DECK, parseMove, sortCards, type Card, type Move } from '../../src/protocol/games/doudizhu.ts';
 
 const landlord = { role: 'landlord', minOpponentLeft: 10 } as const;
 const target = (cards: Card[]): Move => parseMove(cards)!;

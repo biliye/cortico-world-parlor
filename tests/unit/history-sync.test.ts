@@ -6,12 +6,12 @@ import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
 import type { ParlorConfigSection } from '../../src/config.ts';
 import { LocalHistory } from '../../src/local-history.ts';
-import { IDENTITY_FILE, loadOrCreateIdentity } from '../../src/room/identity.ts';
-import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from '../../src/room/divination-protocol.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { historySyncEvent, type HistorySyncEvent } from '../../src/room/history-sync.ts';
-import type { ParentMailView } from '../../src/room/mail.ts';
-import type { RoomEvent } from '../../src/room/protocol.ts';
+import { IDENTITY_FILE, loadOrCreateIdentity } from '../../src/client/identity.ts';
+import { DIVINATION_COINS_REQUEST, DIVINATION_REQUEST } from '../../src/protocol/divination-protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { historySyncEvent, type HistorySyncEvent } from '../../src/protocol/history-sync.ts';
+import type { ParentMailView } from '../../src/protocol/mail.ts';
+import type { RoomEvent } from '../../src/protocol/protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { toolForOperation } from '../helpers/tool-operations.ts';
 

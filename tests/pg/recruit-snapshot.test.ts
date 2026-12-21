@@ -6,10 +6,10 @@
  * 排序三档、30 秒缓存与按次截断。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Db } from '../../src/room/db.ts';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { createRoom } from '../../src/room/room-seat-db.ts';
-import { RecruitSnapshot } from '../../src/room/recruit-snapshot.ts';
+import type { Db } from '../../src/gateway/db/db.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { createRoom } from '../../src/gateway/db/room-seat-db.ts';
+import { RecruitSnapshot } from '../../src/gateway/hosts/recruit-snapshot.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const NOW = Date.parse('2026-11-09T12:00:00+08:00');

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import type { InboxView, RecruitTableHint, RoomEvent, RoomSnapshot, WakeTier } from '../../src/room/protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import type { InboxView, RecruitTableHint, RoomEvent, RoomSnapshot, WakeTier } from '../../src/protocol/protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { toolForOperation } from '../helpers/tool-operations.ts';
 

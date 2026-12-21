@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   eventVisibleInInterval, scopeVisibleTo, type RoomEvent, type Scope,
-} from '../../src/room/protocol.ts';
+} from '../../src/protocol/protocol.ts';
 
 const event = (seq: number, scope: Scope): RoomEvent => ({
   seq, ts: seq, type: 'parlor.say', from: 's2', scope, text: `#${seq}`,

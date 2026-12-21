@@ -1,5 +1,5 @@
 /**
- * 把 `src/room/game-rules-doc.ts` 的两块内容写进 `src/web/welcome.html`：
+ * 把 `src/gateway/game-rules-doc.ts` 的两块内容写进 `src/web/welcome.html`：
  *
  *   rules:begin / rules:end                 玩法屏上的按钮
  *   rules-dialog:begin / rules-dialog:end   规则弹层（放在所有屏之后）
@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { renderRuleDialog, renderRulesMarkup } from '../src/room/game-rules-doc.ts';
+import { renderRuleDialog, renderRulesMarkup } from '../src/gateway/game-rules-doc.ts';
 
 export const RULES_BEGIN = '<!-- rules:begin -->';
 export const RULES_END = '<!-- rules:end -->';

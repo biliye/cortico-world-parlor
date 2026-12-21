@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideWake, type RoomEvent, type Scope, type Seat } from '../../src/room/protocol.ts';
+import { decideWake, type RoomEvent, type Scope, type Seat } from '../../src/protocol/protocol.ts';
 
 const seat = (tier: Seat['tier'] = 'full', kind: Seat['kind'] = 'pet'): Seat => ({
   id: 's1', name: '阿岚', kind, tier, joinedAt: 1,

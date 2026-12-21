@@ -8,8 +8,8 @@
  * 第一次打开重建，之后复用——与 SQLite 下「同一个文件」的语义对齐。
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { migrate, type Db } from '../../src/room/db.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
+import { migrate, type Db } from '../../src/gateway/db/db.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
 
 interface TestDbMeta {
   adminUrl: string;

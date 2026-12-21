@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
-import { ImageStore } from '../../src/room/image-store.ts';
-import { StoryDb } from '../../src/room/story-db.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { storyImagePath, STORY_RETENTION_MS } from '../../src/room/story-protocol.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ImageStore } from '../../src/gateway/http/image-store.ts';
+import { StoryDb } from '../../src/gateway/db/story-db.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { storyImagePath, STORY_RETENTION_MS } from '../../src/protocol/story-protocol.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 it('三端共用的插图协议：草稿、格式、幂等、并发、跨场及到期', async () => {

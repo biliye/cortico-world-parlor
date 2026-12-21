@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { expect, it } from 'vitest';
 import { PARLOR } from '../../src/definition.ts';
-import { parseActivitySchedule } from '../../src/room/activity-hall-db.ts';
+import { parseActivitySchedule } from '../../src/gateway/db/activity-hall-db.ts';
 import {
   ACTIVITY_HALL_CAPABILITY, ACTIVITY_SURVEY_ID, type ActivityHall, type ActivitySurveySession,
-} from '../../src/room/activity-survey-protocol.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { migrate } from '../../src/room/db.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+} from '../../src/protocol/activity-survey-protocol.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { migrate } from '../../src/gateway/db/db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';

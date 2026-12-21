@@ -9,7 +9,7 @@
   "files": [
     "scripts/serve-world.ts",
     "scripts/table-doctor.ts",
-    "src/room/ratings/worker.ts"
+    "src/gateway/ratings/worker.ts"
   ],
   "include": []
 }

@@ -60,6 +60,7 @@ function checkWorldModules(root, entry) {
     const { importedFiles } = ts.preProcessFile(readFileSync(file, 'utf8'), true);
     for (const { fileName } of importedFiles) {
       if (fileName.startsWith('./') || fileName.startsWith('../')) pending.push(resolve(dirname(file), fileName));
+      if (fileName === 'sharp' || fileName.startsWith('sharp/')) throw new Error('World 模块引用 sharp：' + relative(root, file));
       if (fileName === 'pg' || fileName.startsWith('pg/')) throw new Error('World 模块引用 pg：' + relative(root, file));
     }
   }
@@ -82,7 +83,7 @@ function checkGatewayCommands(root, bin) {
       throw new Error(`网关命令 ${command} 装载检查失败（退出码 ${result.status}）：${output.trim()}`);
     }
   }
-  if (!existsSync(join(root, 'src/room/ratings/worker.js'))) throw new Error('网关缺少排行榜 worker.js');
+  if (!existsSync(join(root, 'src/gateway/ratings/worker.js'))) throw new Error('网关缺少排行榜 worker.js');
 }
 
 function checkModules(root, entry, ...params) {
@@ -95,7 +96,7 @@ function checkModules(root, entry, ...params) {
       if (entry.PARLOR_CLIENT_VERSION !== version) {
         throw new Error('PARLOR_CLIENT_VERSION 应为 ' + version + '，实际为 ' + entry.PARLOR_CLIENT_VERSION);
       }
-      const { ParlorServer } = await import(new URL('./server.ts', url));
+      const { ParlorServer } = await import(new URL('../local-server/server.ts', url));
       if (typeof ParlorServer !== 'function') throw new Error('缺少本机单厅入口');
     } else if (typeof entry.WorldServer?.create !== 'function') {
       throw new Error('网关缺少 WorldServer.create');
@@ -125,7 +126,7 @@ function checkRelease(packageDir) {
       throw new Error('World 包脚本应只保留本机单厅 serve');
     }
     for (const path of [
-      'src/room/world-server.ts', 'src/room/global-identity.ts', 'src/room/storage',
+      'src/gateway',
       'scripts/serve-world.ts', 'scripts/table-doctor.ts',
       'src/web/parent.html', 'src/web/support.html', 'src/web/identity.html',
     ]) {
@@ -141,7 +142,7 @@ function checkRelease(packageDir) {
     if (typeof manifest.main !== 'string') throw new Error('World 缺少入口 main');
     checkWorldModules(root, manifest.main);
     checkAssetVersions(root, version, ['play']);
-    checkModules(root, 'src/room/client.ts', version);
+    checkModules(root, 'src/client/client.ts', version);
   } else if (name === 'cortico-parlor-gateway') {
     if (!manifest.dependencies?.sharp) throw new Error('网关包清单缺少 sharp');
     if (!manifest.dependencies?.pg || manifest.cortico) throw new Error('网关包清单缺少 pg 或包含 World 注册');
@@ -154,7 +155,7 @@ function checkRelease(packageDir) {
     ]) {
       if (!existsSync(join(root, path))) throw new Error('网关发布缺少对外页文件：' + path);
     }
-    checkModules(root, 'src/room/world-server.js');
+    checkModules(root, 'src/gateway/world-server.js');
     checkGatewayCommands(root, manifest.bin);
   } else {
     throw new Error('未知发布包：' + name);

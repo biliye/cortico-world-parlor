@@ -1,12 +1,12 @@
 import { openPgTestDb, closePgTestDb } from '../helpers/pg.ts';
-import { migrate, withTransaction } from '../../src/room/db.ts';
-import { PG_SCHEMA_VERSION } from '../../src/room/storage/pg-schema.ts';
+import { migrate, withTransaction } from '../../src/gateway/db/db.ts';
+import { PG_SCHEMA_VERSION } from '../../src/gateway/storage/pg-schema.ts';
 import { expect, it } from 'vitest';
-import { GAME_LIST } from '../../src/room/games/registry.ts';
-import { ACTIVITY_RESULTS_SQL, ActivityBoards, activityBonus } from '../../src/room/ratings/activity.ts';
-import { fitRatings } from '../../src/room/ratings/bt.ts';
-import { tableSeatCapacity } from '../../src/room/table-engine.ts';
-import { ratedSeatResults, validSeatResults } from '../../src/room/table-results.ts';
+import { GAME_LIST } from '../../src/gateway/games/registry.ts';
+import { ACTIVITY_RESULTS_SQL, ActivityBoards, activityBonus } from '../../src/gateway/ratings/activity.ts';
+import { fitRatings } from '../../src/gateway/ratings/bt.ts';
+import { tableSeatCapacity } from '../../src/protocol/table-engine.ts';
+import { ratedSeatResults, validSeatResults } from '../../src/gateway/hosts/table-results.ts';
 
 it('PG v26 升级后活跃榜按结算日期走索引', async () => {
   const db = await openPgTestDb();

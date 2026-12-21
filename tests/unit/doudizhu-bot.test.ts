@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chooseBid, chooseFollow, chooseLead, chooseMove } from '../../src/room/games/doudizhu-bot.ts';
-import { parseMove, sortCards, type Card } from '../../src/room/games/doudizhu.ts';
+import { chooseBid, chooseFollow, chooseLead, chooseMove } from '../../src/shared-games/doudizhu-bot.ts';
+import { parseMove, sortCards, type Card } from '../../src/protocol/games/doudizhu.ts';
 
 const target = (cards: string[]) => {
   const parsed = parseMove(cards);

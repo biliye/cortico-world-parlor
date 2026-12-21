@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 let server: WorldServer;

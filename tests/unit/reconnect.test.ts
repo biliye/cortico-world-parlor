@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { STREAM_SINCE_HEADER } from '../../src/room/stream-protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { STREAM_SINCE_HEADER } from '../../src/protocol/stream-protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 
 let world: ReturnType<typeof PARLOR.create> | undefined;

@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 
 const servers: WorldServer[] = [];

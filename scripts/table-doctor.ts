@@ -13,9 +13,9 @@
  * 恢复规则与服务器启动时完全一致（同一个 TableHost）：短停机续局、>30 分钟作废退款、
  * 读不懂的快照只隔离那一桌。
  */
-import { migrate } from '../src/room/db.ts';
-import { openStorage, parseStorageKind } from '../src/room/storage/open.ts';
-import { RoomHost } from '../src/room/room-host.ts';
+import { migrate } from '../src/gateway/db/db.ts';
+import { openStorage, parseStorageKind } from '../src/gateway/storage/open.ts';
+import { RoomHost } from '../src/gateway/hosts/room-host.ts';
 
 const argv = process.argv.slice(2);
 const valueOf = (flag: string): string | undefined => {

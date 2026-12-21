@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FOUR_COLOUR_CALL_MS } from '../../src/room/games/four-colour-rules.ts';
-import { FourColourTable } from '../../src/room/games/four-colour-table.ts';
+import { FOUR_COLOUR_CALL_MS } from '../../src/protocol/games/four-colour-rules.ts';
+import { FourColourTable } from '../../src/gateway/games/four-colour-table.ts';
 
 const a = { id: 'a', name: '阿岚' };
 const b = { id: 'b', name: '小满' };

@@ -6,9 +6,9 @@
  * 时钟固定在 2026-11-09 12:00 北京时间，避免跨日跑测试时结果漂移。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { beijingDate } from '../../src/room/support-db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { beijingDate } from '../../src/gateway/db/support-db.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 const OPERATOR = 'operator-key-for-inbox-tests';

@@ -18,7 +18,7 @@ export default defineConfig({
   }), {
     name: 'parlor-client-boundary',
     moduleParsed({ id }) {
-      if (/\/(?:src\/gateway\/|[^/]+-table\.ts$|doudizhu-bot\.ts$)/.test(id.replaceAll('\\', '/'))) {
+      if (/\/src\/(?:(?:gateway|shared-games|local-server)\/|.*(?:-table|doudizhu-bot)\.ts$)/.test(id.replaceAll('\\', '/'))) {
         this.error('网页意外依赖服务端模块 ' + id);
       }
     },

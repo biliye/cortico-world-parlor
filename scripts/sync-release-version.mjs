@@ -4,7 +4,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const { version } = JSON.parse(read('../package.json'));
 const check = process.argv.includes('--check');
 const targets = [
-  ['../src/room/client.ts', /(?<=PARLOR_CLIENT_VERSION = ')[^']+/g],
+  ['../src/client/client.ts', /(?<=PARLOR_CLIENT_VERSION = ')[^']+/g],
   ['../src/web/play.html', /(?<=[?&]v=)[^"'&\s]+/g],
   ['../src/web/parent.html', /(?<=[?&]v=)[^"'&\s]+/g],
   ['../src/web/support.html', /(?<=[?&]v=)[^"'&\s]+/g],

@@ -3,9 +3,9 @@
  * 客厅里的人和后来的同桌都看不到；家长页（owner 令牌）与回放跟着席位走。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ParlorClient } from '../../src/room/client.ts';
-import { ParlorServer } from '../../src/room/server.ts';
-import { decideWake, scopeVisibleTo, type RoomEvent, type Seat, type WakeTier } from '../../src/room/protocol.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { ParlorServer } from '../../src/local-server/server.ts';
+import { decideWake, scopeVisibleTo, type RoomEvent, type Seat, type WakeTier } from '../../src/protocol/protocol.ts';
 
 let server: ParlorServer;
 let client: ParlorClient;

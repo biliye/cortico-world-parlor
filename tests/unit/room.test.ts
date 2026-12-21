@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { RoomError, RoomKernel } from '../../src/room/kernel.ts';
-import { decideWake, type RoomEvent } from '../../src/room/protocol.ts';
-import { ParlorServer } from '../../src/room/server.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { RoomError, RoomKernel } from '../../src/local-server/kernel.ts';
+import { decideWake, type RoomEvent } from '../../src/protocol/protocol.ts';
+import { ParlorServer } from '../../src/local-server/server.ts';
 
 const until = async (predicate: () => boolean, timeout = 4000): Promise<void> => {
   const start = Date.now();

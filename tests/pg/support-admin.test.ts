@@ -15,9 +15,9 @@
  * 9. 删掉的东西不会凭空消失：原文留在 `support_audit`，能从那儿找回来。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { SupportDb } from '../../src/room/support-db.ts';
-import { HostError } from '../../src/room/host-error.ts';
-import type { Db, SqlParam } from '../../src/room/storage/types.ts';
+import { SupportDb } from '../../src/gateway/db/support-db.ts';
+import { HostError } from '../../src/gateway/http/host-error.ts';
+import type { Db, SqlParam } from '../../src/gateway/storage/types.ts';
 import { closePgTestDb, openPgTestDb } from '../helpers/pg.ts';
 
 const NOW = Date.parse('2026-11-09T12:00:00+08:00');

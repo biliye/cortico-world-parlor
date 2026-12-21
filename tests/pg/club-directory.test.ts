@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 let server: WorldServer | undefined;

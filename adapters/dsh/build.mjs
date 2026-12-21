@@ -23,7 +23,7 @@ const [host, client] = await Promise.all([
 // 即使经过摇树优化，也不允许客户端从服务端引擎取值。
 for (const result of [host, client]) {
   for (const input of Object.keys(result.metafile.inputs)) {
-    if (/\/(?:gateway\/|[^/]+-table\.ts$|doudizhu-bot\.ts$)/.test(input.replaceAll('\\', '/'))) {
+    if (/\/src\/(?:(?:gateway|shared-games|local-server)\/|.*(?:-table|doudizhu-bot)\.ts$)/.test(input.replaceAll('\\', '/'))) {
       throw new Error('DSH 意外依赖服务端模块 ' + input);
     }
   }

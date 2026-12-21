@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LedgerStore, isCooId, type LedgerEntry } from '../../src/room/ledger.ts';
+import { LedgerStore, isCooId, type LedgerEntry } from '../../src/protocol/ledger.ts';
 
 const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';

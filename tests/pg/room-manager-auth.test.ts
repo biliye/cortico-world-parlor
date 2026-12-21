@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { jsonValue } from '../../src/room/storage/json.ts';
+import { jsonValue } from '../../src/gateway/storage/json.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 let server: WorldServer | undefined;
 afterEach(async () => { await server?.close(); server = undefined; });

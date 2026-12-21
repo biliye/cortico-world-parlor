@@ -3,7 +3,7 @@ import test from 'node:test';
 import semver from 'semver';
 import pkg from '../package.json' with { type: 'json' };
 import { apply, inject } from '../src/host.ts';
-import { ACTIVITY_SURVEY_ID, getActivitySurvey } from '../../../src/room/activity-survey-protocol.ts';
+import { ACTIVITY_SURVEY_ID, getActivitySurvey } from '../../../src/protocol/activity-survey-protocol.ts';
 
 const origin = 'http://127.0.0.1:8790';
 const ownerKey = 'test-parent-owner-key';

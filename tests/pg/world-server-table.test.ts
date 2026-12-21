@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withTransaction } from '../../src/gateway/db/db.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';
@@ -376,13 +377,30 @@ describe('WorldServer 社交与回放', () => {
     const c = await enter(app, C, '小柚');
 
     expect((await act(app, a, { type: 'say', text: '大家都在吗' })).status).toBe(200);
-    expect((await act(app, a, { type: 'whisper', to: '小满', text: '只给你看' })).status).toBe(200);
+    // 信箱先提交，席位通知随后异步写入。只挡住通知的受众写入，分别验证两个时刻。
+    await withTransaction(app.dbHandle, async () => {
+      await app.dbHandle.exec('LOCK TABLE event_audience IN SHARE MODE');
+      expect((await act(app, a, { type: 'whisper', to: '小满', text: '只给你看' })).status).toBe(200);
 
-    const bReplay = await get(app.url, '/v1/replay?limit=100', b);
-    expect(bReplay.status).toBe(200);
-    const bTexts = (bReplay.body.events as { text: string }[]).map((event) => event.text);
-    expect(bTexts).toContain('大家都在吗');
-    expect(bTexts).not.toContain('只给你看');
+      const bReplay = await get(app.url, '/v1/replay?limit=100', b);
+      expect(bReplay.status).toBe(200);
+      const bTexts = (bReplay.body.events as { text: string }[]).map((event) => event.text);
+      expect(bTexts).toContain('大家都在吗');
+      expect(bTexts).not.toContain('只给你看');
+      const inbox = await get(app.url, '/v1/dm?peer=' + A, b);
+      expect(inbox.status).toBe(200);
+      expect(inbox.body.messages).toContainEqual(expect.objectContaining({ text: '只给你看' }));
+    });
+
+    // 等私密事件确实进入回放后，再检查旁观者，避免在通知尚未写入时误判隔离通过。
+    await vi.waitFor(async () => {
+      const replay = await get(app.url, '/v1/replay?limit=100', b);
+      expect(replay.status).toBe(200);
+      const events = replay.body.events as { text: string }[];
+      expect(events.filter(event => event.text === '只给你看')).toEqual([
+        expect.objectContaining({ type: 'parlor.whisper', data: expect.objectContaining({ dm: true }) }),
+      ]);
+    }, { timeout: 3000, interval: 20 });
 
     const cReplay = await get(app.url, '/v1/replay?limit=100', c);
     expect(cReplay.status).toBe(200);

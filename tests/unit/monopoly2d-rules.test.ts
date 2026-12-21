@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLASSIC_RULES, DEFAULT_RULES, SEAT_COUNT, cellAt, estateValue, moveOn, propertiesOf,
   rankSeats, validateState, type Monopoly2dSeatState,
-} from '../../src/room/games/monopoly2d-rules.ts';
+} from '../../src/protocol/games/monopoly2d-rules.ts';
 
 const board = DEFAULT_RULES.board;
 

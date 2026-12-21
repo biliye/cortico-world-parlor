@@ -7,7 +7,7 @@ import {
   type ActivityAnswers,
   type ActivityOption,
   type ActivitySurveySession,
-} from '../../src/room/activity-survey-protocol.ts';
+} from '../../src/protocol/activity-survey-protocol.ts';
 
 const props = defineProps<{ session: ActivitySurveySession; busy: boolean; error: string; closed: boolean }>();
 const emit = defineEmits<{ submit: [answers: ActivityAnswers]; back: [] }>();

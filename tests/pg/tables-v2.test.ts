@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 const A = 'coo-t2aaaaaa';
 const B = 'coo-t2bbbbbb';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BINGE_AT, LUCK_WINDOW_MS, rollLuck } from '../../src/room/gifts/luck.ts';
-import { GIFT_KIND_LABEL, GIFTS, giftById, resolveGift } from '../../src/room/gifts/catalog.ts';
+import { BINGE_AT, LUCK_WINDOW_MS, rollLuck } from '../../src/protocol/gifts/luck.ts';
+import { GIFT_KIND_LABEL, GIFTS, giftById, resolveGift } from '../../src/protocol/gifts/catalog.ts';
 
 describe('茶单：只有这一份目录', () => {
   it('二十件：茶十、小零食十，id 与名字都不重', () => {

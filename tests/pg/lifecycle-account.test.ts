@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { createRoom, activeSeatForCoo, getRoom, hashSeatToken, archive, joinSeat } from '../../src/room/room-seat-db.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
-import { personalHistory } from '../../src/room/personal-account.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { createRoom, activeSeatForCoo, getRoom, hashSeatToken, archive, joinSeat } from '../../src/gateway/db/room-seat-db.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
+import { personalHistory } from '../../src/gateway/db/personal-account.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
-import { withTransaction } from '../../src/room/db.ts';
-import { PgDb } from '../../src/room/storage/postgres.ts';
-import { lockRoomRow } from '../../src/room/storage/locks.ts';
-import { touchActivity } from '../../src/room/activity.ts';
+import { withTransaction } from '../../src/gateway/db/db.ts';
+import { PgDb } from '../../src/gateway/storage/postgres.ts';
+import { lockRoomRow } from '../../src/gateway/storage/locks.ts';
+import { touchActivity } from '../../src/gateway/db/activity.ts';
 
 const A = 'coo-lifecycle-a';
 const B = 'coo-lifecycle-b';

@@ -2,9 +2,9 @@ import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, it, vi } from 'vitest';
-import { ParlorClient } from '../../src/room/client.ts';
-import { COO_SECRET_HEADER } from '../../src/room/identity.ts';
-import { GLOBAL_HEADER } from '../../src/room/identity-protocol.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { COO_SECRET_HEADER } from '../../src/client/identity.ts';
+import { GLOBAL_HEADER } from '../../src/protocol/identity-protocol.ts';
 
 it.each(['UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET', 'EPROTO'])('启用茶室显示脱敏探测地址与排查指引 %s', async code => {
   const cause = Object.assign(new Error('internal?secret=hidden'), { code });

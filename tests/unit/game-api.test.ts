@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { gameActionBody, gameActions, gameState } from '../../src/room/game-api.ts';
-import { gameSpecById, type GameSpec } from '../../src/room/game-specs.ts';
-import type { TableSummary } from '../../src/room/table-engine.ts';
+import { gameActionBody, gameActions, gameState } from '../../src/protocol/game-api.ts';
+import { gameSpecById, type GameSpec } from '../../src/protocol/game-specs.ts';
+import type { TableSummary } from '../../src/protocol/table-engine.ts';
 
 describe('通用游戏协议', () => {
   it('新游戏不需要工具名，只用动作协议即可发现和转换参数', () => {

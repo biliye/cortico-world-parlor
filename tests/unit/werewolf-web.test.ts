@@ -2,7 +2,7 @@
  * 狼人杀网页层：角色牌路由、磁盘素材与打包完整性。
  * 不碰浏览器，只走 HTTP 与源码文本；页面本身由浏览器冒烟另行目击。
  *
- * 路径前缀的规则在 src/room/world-server.ts 的 serveWeb：只剥一层 /play/assets/，
+ * 路径前缀的规则在 src/gateway/world-server.ts 的 serveWeb：只剥一层 /play/assets/，
  * 剩下的部分相对 src/web/ 解析。所以角色牌的真实 URL 是
  * /play/assets/assets/werewolf/roles/*.jpg（双层 assets/，与 coo-chip.png 同形）；
  * 少写一层 assets 的 /play/assets/werewolf/... 会落在 src/web/werewolf/ 上，404。
@@ -14,8 +14,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ParlorServer } from '../../src/room/server.ts';
-import { WerewolfTable } from '../../src/room/games/werewolf-table.ts';
+import { ParlorServer } from '../../src/local-server/server.ts';
+import { WerewolfTable } from '../../src/gateway/games/werewolf-table.ts';
 import { gameComponent } from '../helpers/game-component.ts';
 
 const ROLES = ['wolf', 'villager', 'seer', 'witch', 'hunter', 'guard'] as const;

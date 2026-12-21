@@ -7,16 +7,16 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { DivinationDb } from '../../src/room/divination-db.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { GatewayDm } from '../../src/room/gateway-dm.ts';
-import { MailDb } from '../../src/room/mail-db.ts';
-import { RoomHost, type SwitchResult } from '../../src/room/room-host.ts';
-import { withTransaction } from '../../src/room/db.ts';
-import { openStorage } from '../../src/room/storage/open.ts';
-import { WebPlayerDb } from '../../src/room/web-player-db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { DivinationDb } from '../../src/gateway/db/divination-db.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { GatewayDm } from '../../src/gateway/routes/dm.ts';
+import { MailDb } from '../../src/gateway/db/mail-db.ts';
+import { RoomHost, type SwitchResult } from '../../src/gateway/hosts/room-host.ts';
+import { withTransaction } from '../../src/gateway/db/db.ts';
+import { openStorage } from '../../src/gateway/storage/open.ts';
+import { WebPlayerDb } from '../../src/gateway/db/web-player-db.ts';
 
 type Json = Record<string, any>;
 

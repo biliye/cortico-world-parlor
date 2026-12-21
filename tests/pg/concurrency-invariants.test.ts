@@ -1,10 +1,10 @@
 /** PostgreSQL 行锁、唯一索引与容量触发器的并发不变量。 */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Db } from '../../src/room/db.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { joinSeat } from '../../src/room/room-seat-db.ts';
+import type { Db } from '../../src/gateway/db/db.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { joinSeat } from '../../src/gateway/db/room-seat-db.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 let db: Db;

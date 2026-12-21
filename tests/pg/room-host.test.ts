@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { withTransaction, type Db } from '../../src/room/db.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { createRoom } from '../../src/room/room-seat-db.ts';
+import { withTransaction, type Db } from '../../src/gateway/db/db.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { createRoom } from '../../src/gateway/db/room-seat-db.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const A = 'coo-aaaaaaaa';

@@ -1,11 +1,11 @@
 /** 网页侧的玩法说明、开局提示与展示状态。显示名和图标与服务端共用。 */
 
-import { GAME_SPECS } from '../../src/room/game-specs.ts';
-import type { GameId } from '../../src/room/game-labels.ts';
-import { MAHJONG_RULES } from '../../src/room/games/mahjong-rules.ts';
-import { AEROPLANE_RULES } from '../../src/room/games/aeroplane-rules.ts';
-import { FOUR_COLOUR_RULES } from '../../src/room/games/four-colour-rules.ts';
-import { GO_KOMI, GO_RULES } from '../../src/room/games/go-rules.ts';
+import { GAME_SPECS } from '../../src/protocol/game-specs.ts';
+import type { GameId } from '../../src/protocol/game-labels.ts';
+import { MAHJONG_RULES } from '../../src/protocol/games/mahjong-rules.ts';
+import { AEROPLANE_RULES } from '../../src/protocol/games/aeroplane-rules.ts';
+import { FOUR_COLOUR_RULES } from '../../src/protocol/games/four-colour-rules.ts';
+import { GO_KOMI, GO_RULES } from '../../src/protocol/games/go-rules.ts';
 
 export interface GameDef {
   label: string;

@@ -1,16 +1,16 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Db } from '../../src/room/db.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { SseHub } from '../../src/room/gateway-sse.ts';
-import type { RoomEvent } from '../../src/room/protocol.ts';
-import type { RoomHost } from '../../src/room/room-host.ts';
-import { activeSeats, type SeatRow } from '../../src/room/room-seat-db.ts';
-import { STREAM_SINCE_HEADER } from '../../src/room/stream-protocol.ts';
-import type { WebPlayerDb } from '../../src/room/web-player-db.ts';
+import type { Db } from '../../src/gateway/db/db.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { SseHub } from '../../src/gateway/routes/gateway-sse.ts';
+import type { RoomEvent } from '../../src/protocol/protocol.ts';
+import type { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { activeSeats, type SeatRow } from '../../src/gateway/db/room-seat-db.ts';
+import { STREAM_SINCE_HEADER } from '../../src/protocol/stream-protocol.ts';
+import type { WebPlayerDb } from '../../src/gateway/db/web-player-db.ts';
 
-vi.mock('../../src/room/room-seat-db.ts', () => ({ activeSeats: vi.fn(), touchSeatSeen: vi.fn(async () => {}) }));
+vi.mock('../../src/gateway/db/room-seat-db.ts', () => ({ activeSeats: vi.fn(), touchSeatSeen: vi.fn(async () => {}) }));
 
 const seat: SeatRow = {
   roomId: 'lobby', id: 'seat-1', cooId: 'coo-1', name: '茶客', kind: 'pet', tier: 'off', tokenHash: 'hash',

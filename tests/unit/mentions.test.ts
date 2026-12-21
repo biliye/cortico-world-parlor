@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionsInText } from '../../src/room/mentions.ts';
+import { mentionsInText } from '../../src/protocol/mentions.ts';
 
 const seats = [
   { id: 'a', name: 'Coo' },

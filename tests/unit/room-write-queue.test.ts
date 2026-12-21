@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import type { Db } from '../../src/room/db.ts';
-import { withHallJoin, withRoomWrites } from '../../src/room/room-write-queue.ts';
+import type { Db } from '../../src/gateway/db/db.ts';
+import { withHallJoin, withRoomWrites } from '../../src/gateway/hosts/room-write-queue.ts';
 
 it('跨厅预约超时后，空闲厅按原顺序放行，原厅仍在等待', async () => {
   vi.useFakeTimers();

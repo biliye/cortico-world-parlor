@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clientIp, clientIpRateKey } from '../../src/room/http.ts';
-import { MailDb } from '../../src/room/mail-db.ts';
-import { SlidingRateLimit } from '../../src/room/rate-limit.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { STREAM_SINCE_HEADER } from '../../src/room/stream-protocol.ts';
-import { WorldServer, type WorldServerOptions } from '../../src/room/world-server.ts';
+import { clientIp, clientIpRateKey } from '../../src/gateway/http/http.ts';
+import { MailDb } from '../../src/gateway/db/mail-db.ts';
+import { SlidingRateLimit } from '../../src/gateway/http/rate-limit.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { STREAM_SINCE_HEADER } from '../../src/protocol/stream-protocol.ts';
+import { type WorldServerContext, WorldServer, type WorldServerOptions } from '../../src/gateway/world-server.ts';
 
 const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';
@@ -89,7 +89,7 @@ describe('WorldServer 聊天网关', () => {
       return result;
     });
     const disconnected = new Promise<void>(resolve => {
-      app['server']!.once('request', (_req, res) => res.once('close', resolve));
+      (app as WorldServerContext)['server']!.once('request', (_req, res) => res.once('close', resolve));
     });
     const client = fetch(app.url + '/v1/rooms/lobby/stream?since=0', {
       headers: { authorization: 'Bearer ' + joined.body.token }, signal: controller.signal,
@@ -115,7 +115,7 @@ describe('WorldServer 聊天网关', () => {
 
   it('关停停止监听，允许已经开始的入厅请求提交并收到回执，并发 close 等待同一次退出', async () => {
     const app = await start();
-    const listener = app['server']!;
+    const listener = (app as WorldServerContext)['server']!;
     const started = new Promise<void>(resolve => {
       listener.once('request', req => req.once('data', () => resolve()));
     });
@@ -250,7 +250,7 @@ describe('WorldServer 聊天网关', () => {
   it('关停遇到一直不发完的请求体时，超时断开连接并退出', async () => {
     const app = await start();
     const started = new Promise<void>(resolve => {
-      app['server']!.once('request', req => req.once('data', () => resolve()));
+      (app as WorldServerContext)['server']!.once('request', req => req.once('data', () => resolve()));
     });
     const client = request(app.url + '/v1/join', { method: 'POST', headers: cooHeaders(A) });
     client.on('error', () => {});
@@ -272,7 +272,7 @@ describe('WorldServer 聊天网关', () => {
     let closed!: () => void;
     const bodyStarted = new Promise<void>(resolve => { received = resolve; });
     const bodyClosed = new Promise<void>(resolve => { closed = resolve; });
-    app['server']!.once('request', (req: IncomingMessage) => {
+    (app as WorldServerContext)['server']!.once('request', (req: IncomingMessage) => {
       req.once('data', received);
       req.once('close', closed);
     });
@@ -409,7 +409,7 @@ describe('WorldServer 聊天网关', () => {
         preview.mockRestore();
       }
 
-      const queue = app['roomSnapshotWaiters'];
+      const queue = (app as WorldServerContext)['roomSnapshotWaiters'];
       const enqueue = queue.add.bind(queue);
       const enqueueSpy = vi.spyOn(queue, 'add').mockImplementationOnce(waiter => {
         enqueue(waiter);
@@ -860,7 +860,7 @@ describe('网关频控', () => {
     await app.dbHandle.prepare('UPDATE account_sessions SET expires_at = ? WHERE id = ?').run(clock - 1, sessions[0].id);
     await app.dbHandle.prepare('UPDATE account_sessions SET revoked_at = ? WHERE id = ?').run(clock - 8 * 24 * 3_600_000, sessions[2].id);
 
-    const { CooAccountDb } = await import('../../src/room/coo-account-db.ts');
+    const { CooAccountDb } = await import('../../src/gateway/db/coo-account-db.ts');
     const pruned = await new CooAccountDb(app.dbHandle, { now: () => clock }).pruneSessions(clock);
     expect(pruned).toBe(2);
     const remaining = await app.dbHandle.prepare('SELECT id FROM account_sessions').all() as { id: string }[];

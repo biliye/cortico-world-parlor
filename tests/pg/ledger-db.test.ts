@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withTransaction, type Db } from '../../src/room/db.ts';
-import { LedgerDb, type LedgerRecordInput } from '../../src/room/ledger-db.ts';
-import { type LedgerEntry } from '../../src/room/ledger.ts';
+import { withTransaction, type Db } from '../../src/gateway/db/db.ts';
+import { LedgerDb, type LedgerRecordInput } from '../../src/gateway/db/ledger-db.ts';
+import { type LedgerEntry } from '../../src/protocol/ledger.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const A = 'coo-aaaaaaaa';
@@ -92,7 +92,7 @@ describe('全局账本 PostgreSQL store', () => {
     expect(summary.recent.map((row) => row.kind)).toEqual(['note', 'game', 'gift']);
     expect(summary.recent.every((row) => !('transfers' in row))).toBe(true);
 
-    const { personalHistory } = await import('../../src/room/personal-account.ts');
+    const { personalHistory } = await import('../../src/gateway/db/personal-account.ts');
     expect((await personalHistory(db, A, { kind: 'gifts' })).items[0])
       .toMatchObject({ kind: 'gift', itemId: 'longjing', itemName: 'longjing', direction: 'out' });
 

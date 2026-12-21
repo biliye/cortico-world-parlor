@@ -10,10 +10,10 @@ import { createServer } from 'node:http';
 import { readFileSync, statSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fillOrigin, isPublicAsset, ORIGIN_TOKEN, sendWebAsset } from '../../src/room/web-assets.ts';
-import { RULE_PAGES, renderRuleDialog, renderRulesMarkup } from '../../src/room/game-rules-doc.ts';
-import { WEREWOLF_MAX_DAYS } from '../../src/room/games/werewolf.ts';
-import { DEFAULT_TURN_MS as DDZ_TURN_MS } from '../../src/room/games/doudizhu-table.ts';
+import { fillOrigin, isPublicAsset, ORIGIN_TOKEN, sendWebAsset } from '../../src/protocol/web-assets.ts';
+import { RULE_PAGES, renderRuleDialog, renderRulesMarkup } from '../../src/gateway/game-rules-doc.ts';
+import { WEREWOLF_MAX_DAYS } from '../../src/protocol/games/werewolf.ts';
+import { DEFAULT_TURN_MS as DDZ_TURN_MS } from '../../src/shared-games/doudizhu-table.ts';
 import { ENABLED_GAMES, gameLabel } from '../../web-src/lib/games.ts';
 import { GATEWAY_RETRY_DELAYS, gatewayOf, gatewaySettlement, isGatewayServer } from '../../web-src/lib/gateway.ts';
 
@@ -231,7 +231,7 @@ describe('对外页的静态契约', () => {
   });
 
   it('网关的 / 路由指向这一页', () => {
-    const server = readFileSync(new URL('../../src/room/world-server.ts', import.meta.url), 'utf8');
+    const server = readFileSync(new URL('../../src/gateway/routes/web.ts', import.meta.url), 'utf8');
     expect(server).toMatch(/pathname === '\/'\)\s*\{\s*this\.serveOriginFile\('welcome\.html'/);
     expect(server).toMatch(/pathname === '\/robots\.txt' \|\| pathname === '\/sitemap\.xml'/);
     expect(server).toContain("startsWith('/welcome/assets/')");
@@ -248,10 +248,11 @@ describe('对外页的静态契约', () => {
     for (const allowed of ['welcome.css', 'welcome.js', 'welcome-og.png', 'vue/main.js', 'welcome-saira.woff2']) {
       expect(isPublicAsset(allowed), allowed).toBe(true);
     }
-    const server = readFileSync(new URL('../../src/room/world-server.ts', import.meta.url), 'utf8');
+    const server = readFileSync(new URL('../../src/gateway/routes/web.ts', import.meta.url), 'utf8');
     expect(server).toContain("if (!isPublicAsset(rel)) throw new HttpError(404");
     // HEAD 跟 GET 同状态：`curl -I` 不该拿到 404。
-    expect(server).toMatch(/method === 'GET' \|\| method === 'HEAD'\)\s*&&\s*this\.serveWeb/);
+    const router = readFileSync(new URL('../../src/gateway/world-server.ts', import.meta.url), 'utf8');
+    expect(router).toMatch(/method === 'GET' \|\| method === 'HEAD'\)\s*&&\s*this\.serveWeb/);
   });
 
   it('入场页给出账号登录和邀请码试玩的真实入口', () => {
@@ -551,7 +552,7 @@ describe('对外页的静态契约', () => {
 });
 
 /**
- * 规则页由 `src/room/game-rules-doc.ts` 生成：这里核四件事 ——
+ * 规则页由 `src/gateway/game-rules-doc.ts` 生成：这里核四件事 ——
  * 两段生成物都真的写进了页面、按钮与规则一一对上、
  * 没脚本时规则仍读得到、#66 里玩家问到的口径都在。
  */
@@ -691,7 +692,7 @@ describe('子页都能回首页', () => {
  */
 describe('回首页的入口只在多客厅网关出现', () => {
   it('用 healthz 有没有 rooms 认网关，拿不到就留作未确认', () => {
-    // 网关 healthz（src/room/world-server.ts）与单厅 healthz（src/room/server.ts）的真实形状。
+    // 网关 healthz（src/gateway/world-server.ts）与单厅 healthz（src/local-server/server.ts）的真实形状。
     expect(isGatewayServer({ ok: true, room: 'hall', version, protocol: 2, rooms: 3 })).toBe(true);
     expect(isGatewayServer({ ok: true, room: 'lobby', version, seats: 2, maxSeats: 8, latest: 0, replay: 0 })).toBe(false);
     expect(isGatewayServer({})).toBe(false);
@@ -711,11 +712,11 @@ describe('回首页的入口只在多客厅网关出现', () => {
   });
 
   it('家长页与反馈页只有网关会发，所以那两页不用加判断', () => {
-    const world = readFileSync(new URL('../../src/room/world-server.ts', import.meta.url), 'utf8');
+    const world = readFileSync(new URL('../../src/gateway/routes/web.ts', import.meta.url), 'utf8');
     expect(world).toContain("this.sendWeb('parent.html'");
     expect(world).toContain("this.sendWeb('support.html'");
     // 单厅只发 /play 与 /play/assets/**；哪天它开始发这两页，上面两段就得跟着加判断。
-    const room = readFileSync(new URL('../../src/room/server.ts', import.meta.url), 'utf8');
+    const room = readFileSync(new URL('../../src/local-server/server.ts', import.meta.url), 'utf8');
     const serveWeb = room.slice(room.indexOf('private serveWeb'), room.indexOf('private sendWeb'));
     expect(serveWeb).not.toContain('parent.html');
     expect(serveWeb).not.toContain('support.html');

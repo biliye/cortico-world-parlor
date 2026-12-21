@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ParlorClient } from '../../src/room/client.ts';
-import { FourColourTable } from '../../src/room/games/four-colour-table.ts';
-import { gameById } from '../../src/room/games/registry.ts';
-import type { ActionResponse } from '../../src/room/protocol.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { FourColourTable } from '../../src/gateway/games/four-colour-table.ts';
+import { gameById } from '../../src/gateway/games/registry.ts';
+import type { ActionResponse } from '../../src/protocol/protocol.ts';
+import { type WorldServerContext, WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 let app: WorldServer | undefined;
@@ -127,7 +127,7 @@ it('只有本人收到喊牌决策且可以喊，超时由网关罚摸并保护�
   const pending = await read(b);
   clock.now = (pending.table as { deadline: number }).deadline;
   expect((await post(b.token, action('call', 'expired', (pending.table as { revision: number }).revision))).status).toBe(409);
-  await app['tickClock']();
+  await (app as WorldServerContext)['tickClock']();
   const final = await read(a);
   expect(final.table).toMatchObject({ pendingCall: null, seats: [{ count: 1 }, { count: 3 }] });
   expect(final.tablePrivate).toMatchObject({ hand: [{ id: 2 }], yourTurn: true });

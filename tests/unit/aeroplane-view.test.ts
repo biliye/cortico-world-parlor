@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
-import { AeroplaneTable } from '../../src/room/games/aeroplane-table.ts';
-import type { AeroplaneSeat } from '../../src/room/games/aeroplane-rules.ts';
+import { AeroplaneTable } from '../../src/gateway/games/aeroplane-table.ts';
+import type { AeroplaneSeat } from '../../src/protocol/games/aeroplane-rules.ts';
 import { gameComponent } from '../helpers/game-component.ts';
 
 it('飞行棋交棒后标记上一掷并保留行动说明，下一次掷骰更新点数', async () => {

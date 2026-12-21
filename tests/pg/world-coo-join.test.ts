@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { CooAccountDb } from '../../src/room/coo-account-db.ts';
-import { activeSeatForCoo } from '../../src/room/room-seat-db.ts';
-import * as writeQueue from '../../src/room/room-write-queue.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { CooAccountDb } from '../../src/gateway/db/coo-account-db.ts';
+import { activeSeatForCoo } from '../../src/gateway/db/room-seat-db.ts';
+import * as writeQueue from '../../src/gateway/hosts/room-write-queue.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 
 it('大厅新 Coo 候位时尚未开户，旧客户端和主动来访绕过长队，取消不留席位', async () => {

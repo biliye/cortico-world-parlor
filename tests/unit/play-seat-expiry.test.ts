@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STREAM_SINCE_HEADER } from '../../src/room/stream-protocol.ts';
+import { STREAM_SINCE_HEADER } from '../../src/protocol/stream-protocol.ts';
 import { decideExpiredSeat, seatTokenFrom } from '../../web-src/lib/seat-errors.ts';
 
 describe('换厅期间迟到的席位失效响应', () => {

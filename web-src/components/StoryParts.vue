@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { storyImagePath, type StoryPart } from '../../src/room/story-protocol.ts';
+import { storyImagePath, type StoryPart } from '../../src/protocol/story-protocol.ts';
 
 defineProps<{ round: string; parts: StoryPart[] }>();
 const failed = ref(new Set<string>());

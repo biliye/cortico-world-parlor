@@ -19,17 +19,18 @@ it.each([
   mkdirSync(scratch, { recursive: true });
   const root = mkdtempSync(join(scratch, 'parlor-release-'));
   try {
-    mkdirSync(join(root, 'src/room'), { recursive: true });
+    mkdirSync(join(root, 'src/client'), { recursive: true });
+    mkdirSync(join(root, 'src/local-server'));
     mkdirSync(join(root, 'src/web/vue'), { recursive: true });
     mkdirSync(join(root, 'scripts'));
     if (kind === 'world') {
       writeFileSync(join(root, 'package.json'), JSON.stringify({
         name: 'cortico-world-parlor', type: 'module', version, main: './src/index.ts', scripts: { serve: scripts.serve },
       }));
-      writeFileSync(join(root, 'src/index.ts'), "export { PARLOR_CLIENT_VERSION } from './room/client.ts';");
-      writeFileSync(join(root, 'scripts/serve.ts'), "import '../src/room/server.ts';");
-      writeFileSync(join(root, 'src/room/client.ts'), `export const PARLOR_CLIENT_VERSION = ${JSON.stringify(version)};`);
-      writeFileSync(join(root, 'src/room/server.ts'), 'export class ParlorServer {}');
+      writeFileSync(join(root, 'src/index.ts'), "export { PARLOR_CLIENT_VERSION } from './client/client.ts';");
+      writeFileSync(join(root, 'scripts/serve.ts'), "import '../src/local-server/server.ts';");
+      writeFileSync(join(root, 'src/client/client.ts'), `export const PARLOR_CLIENT_VERSION = ${JSON.stringify(version)};`);
+      writeFileSync(join(root, 'src/local-server/server.ts'), 'export class ParlorServer {}');
     } else {
       const bin = Object.fromEntries(gatewayProbes.map(({ command }) => [command, 'scripts/' + command + '.js']));
       writeFileSync(join(root, 'package.json'), JSON.stringify({
@@ -38,9 +39,9 @@ it.each([
       for (const { command, status, message } of gatewayProbes) {
         writeFileSync(join(root, bin[command]), `#!/usr/bin/env node\nconsole.log(${JSON.stringify(message)}); process.exitCode = ${status};\n`);
       }
-      mkdirSync(join(root, 'src/room/ratings'));
-      writeFileSync(join(root, 'src/room/ratings/worker.js'), '');
-      writeFileSync(join(root, 'src/room/world-server.js'), 'export const WorldServer = { create() {} };');
+      mkdirSync(join(root, 'src/gateway/ratings'), { recursive: true });
+      writeFileSync(join(root, 'src/gateway/ratings/worker.js'), '');
+      writeFileSync(join(root, 'src/gateway/world-server.js'), 'export const WorldServer = { create() {} };');
     }
     for (const name of kind === 'world' ? ['play'] : ['play', 'parent', 'support', 'identity', 'welcome']) {
       const html = readFileSync(new URL(`../../src/web/${name}.html`, import.meta.url), 'utf8');
@@ -77,10 +78,10 @@ it.each([
       expect(missingImport.status, missingImport.stderr).toBe(1);
       expect(missingImport.stderr).toMatch(/World 缺少引用文件：src[\\/]missing\.ts/);
 
-      mkdirSync(join(root, 'src/room/storage'));
+      mkdirSync(join(root, 'src/gateway/storage'), { recursive: true });
       const bundledStorage = check(`${asset}?v=${version}`);
       expect(bundledStorage.status, bundledStorage.stderr).toBe(1);
-      expect(bundledStorage.stderr).toContain('World 发布包含网关文件：src/room/storage');
+      expect(bundledStorage.stderr).toContain('World 发布包含网关文件：src/gateway');
     } else {
       unlinkSync(join(root, 'src/web/new-style.css'));
       const missingAsset = check(`${asset}?v=${version}`);

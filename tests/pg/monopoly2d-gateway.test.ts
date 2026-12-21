@@ -15,10 +15,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 import { PARLOR } from '../../src/definition.ts';
 import type { ParlorConfigSection } from '../../src/config.ts';
-import { ParlorClient } from '../../src/room/client.ts';
+import { ParlorClient } from '../../src/client/client.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import type { WorldContext } from 'cortico/world.ts';
 import type { ToolCallContext } from 'cortico/core/types.ts';
@@ -328,7 +328,7 @@ describe('快局大富翁：源码 World 工具走通两段动作', () => {
     }
 
     // 三位 Coo 的回合由脚本代走（掷骰或放弃），到了 Coo 自己那一手改走 World 工具。
-    // 骰子决定落点：一小部分牌局里 Coo 六手都踩不到空地，所以整局最多打两盘。
+    // 骰子决定落点：极少数牌局里 Coo 整局都踩不到空地，所以整局最多打两盘。
     let rolledByTool = false;
     let boughtByTool = false;
     for (let attempt = 0; attempt < 2 && !boughtByTool; attempt += 1) {
@@ -341,7 +341,13 @@ describe('快局大富翁：源码 World 工具走通两段动作', () => {
       }
       expect(await call('parlor_table_open', { game: 'monopoly2d' })).toContain('桌开了');
       const opened = await guests[0].client.snapshot(guestTokens[0]!, 0, 1, 'lobby');
-      const table = opened.table!.id;
+      // 访客尚未入桌。公开目录能找到新桌，本人视图不能指向别人的桌。
+      const waiting = opened.tables?.filter(t => t.game === 'monopoly2d' && t.status === 'open');
+      expect(waiting).toHaveLength(1);
+      const table = waiting![0].id;
+      expect(table).toBeTypeOf('string');
+      expect(opened.table?.id).not.toBe(table);
+      expect(opened.tablePrivate).toBeNull();
       for (const [index, guest] of guests.entries()) {
         await guest.client.action(guestTokens[index]!, {
           type: 'table_join', table, requestId: `m2d-world-join-${attempt}-${index}`,
@@ -349,7 +355,8 @@ describe('快局大富翁：源码 World 工具走通两段动作', () => {
       }
       expect(await call('parlor_table_start')).toContain('开局');
 
-      for (let step = 0; step < 40 && !boughtByTool; step += 1) {
+      // 一局 12 轮 × 4 人，每手至多一次掷骰和一次购买决定。
+      for (let step = 0; step < 12 * 4 * 2 && !boughtByTool; step += 1) {
         const snap = await guests[0].client.snapshot(guestTokens[0]!, 0, 1, 'lobby');
         const tableView = (snap.table ?? {}) as Json;
         if (tableView.status !== 'playing') break;
@@ -385,7 +392,7 @@ describe('快局大富翁：源码 World 工具走通两段动作', () => {
     }
 
     expect(rolledByTool).toBe(true);
-    // 六手之内踩到空地的概率约 99.6%，两盘都没踩到说明回合推进或落点结算有问题。
+    // 两盘都没踩到空地时，检查回合推进或落点结算。
     expect(boughtByTool).toBe(true);
   });
 });

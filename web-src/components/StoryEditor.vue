@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from 'vue';
-import { STORY_PART_LIMIT, STORY_UPLOAD_BYTES, storyImagePath, type StoryImage, type StoryBlock, type StoryState } from '../../src/room/story-protocol.ts';
+import { STORY_PART_LIMIT, STORY_UPLOAD_BYTES, storyImagePath, type StoryImage, type StoryBlock, type StoryState } from '../../src/protocol/story-protocol.ts';
 import { api, ApiError } from '../api/client.ts';
 import { newRequestId } from '../stores/parlor.ts';
 

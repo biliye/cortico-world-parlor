@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FINISH, HANGAR, HOME_START, destination } from '../../src/room/games/aeroplane-rules.ts';
-import { AeroplaneTable } from '../../src/room/games/aeroplane-table.ts';
+import { FINISH, HANGAR, HOME_START, destination } from '../../src/protocol/games/aeroplane-rules.ts';
+import { AeroplaneTable } from '../../src/gateway/games/aeroplane-table.ts';
 
 const host = { id: 'a', name: '阿红' };
 const guest = { id: 'b', name: '阿绿' };

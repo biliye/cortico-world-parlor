@@ -3,16 +3,16 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withTransaction, type Db } from '../../src/room/db.ts';
+import { withTransaction, type Db } from '../../src/gateway/db/db.ts';
 import {
   AccountCreationRateError,
   AccountLimitError,
   CooAccountDb,
   type CooKind,
-} from '../../src/room/coo-account-db.ts';
+} from '../../src/gateway/db/coo-account-db.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 import { pgTestEnabled } from '../helpers/pg.ts';
-import { withAccountCreation, withRoomWrites } from '../../src/room/room-write-queue.ts';
+import { withAccountCreation, withRoomWrites } from '../../src/gateway/hosts/room-write-queue.ts';
 
 const COO = 'd3953d2f-0000-4000-8000-000000000001';
 const COO_B = 'd3953d2f-0000-4000-8000-000000000002';

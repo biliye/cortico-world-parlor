@@ -3,8 +3,8 @@
  * 骰点用固定随机源注入；需要精确局面的用例直接改快照再恢复（顺带覆盖 restore）。
  */
 import { describe, expect, it } from 'vitest';
-import { Monopoly2dTable } from '../../src/room/games/monopoly2d-table.ts';
-import type { Monopoly2dSeatState } from '../../src/room/games/monopoly2d-rules.ts';
+import { Monopoly2dTable } from '../../src/gateway/games/monopoly2d-table.ts';
+import type { Monopoly2dSeatState } from '../../src/protocol/games/monopoly2d-rules.ts';
 
 const T0 = 1_000;
 const TURNS = 48;

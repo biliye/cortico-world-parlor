@@ -7,9 +7,9 @@ import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import type { ParlorConfigSection } from '../../src/config.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import type { RoomSnapshot, Seat, SelfTableState, SwitchResponse } from '../../src/room/protocol.ts';
-import type { TableEntryResult } from '../../src/room/table-discovery-protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import type { RoomSnapshot, Seat, SelfTableState, SwitchResponse } from '../../src/protocol/protocol.ts';
+import type { TableEntryResult } from '../../src/protocol/table-discovery-protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 
 type StreamArgs = Parameters<ParlorClient['stream']>;

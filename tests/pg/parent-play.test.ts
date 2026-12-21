@@ -8,10 +8,10 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { RoomHost } from '../../src/room/room-host.ts';
-import { EventDb } from '../../src/room/event-db.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
+import { EventDb } from '../../src/gateway/db/event-db.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
 
 const COO = 'coo-parenttest1';
 

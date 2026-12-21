@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Db } from '../../src/room/db.ts';
+import { type Db } from '../../src/gateway/db/db.ts';
 import {
   RoomSeatError, activeSeatForCoo, activeSeats, archive, createRoom, getRoom, hashSeatToken,
   joinSeat, listRooms, memberOf, membersOf, releaseSeat, resolveRoom, seatByTokenHash, seatInterval,
   switchSeat, touch, unarchive, upsertMember, type RoomSeatErrorCode,
-} from '../../src/room/room-seat-db.ts';
+} from '../../src/gateway/db/room-seat-db.ts';
 import { closeTestDb, openTestDb } from '../helpers/test-db.ts';
 
 const COO = 'coo-aaaaaaaa';

@@ -7,9 +7,9 @@
  * 3. 历史补录：显式 autoPush 也不能把它塞进自动推送。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { SupportDb } from '../../src/room/support-db.ts';
-import { HostError } from '../../src/room/host-error.ts';
-import type { Db, PreparedStatement } from '../../src/room/storage/types.ts';
+import { SupportDb } from '../../src/gateway/db/support-db.ts';
+import { HostError } from '../../src/gateway/http/host-error.ts';
+import type { Db, PreparedStatement } from '../../src/gateway/storage/types.ts';
 import { closePgTestDb, openPgTestDb } from '../helpers/pg.ts';
 
 const NOW = Date.parse('2026-11-09T12:00:00+08:00');

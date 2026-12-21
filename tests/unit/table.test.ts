@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DiceError, DiceTable, formatPrivate, formatPublic } from '../../src/room/table.ts';
+import { DiceError, DiceTable, formatPrivate, formatPublic } from '../../src/shared-games/dice-table.ts';
 
 const fixed = (values: number[]): (() => number) => {
   let index = 0;

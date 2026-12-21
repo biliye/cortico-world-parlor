@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { LedgerStore } from '../../src/room/ledger.ts';
-import { RoomKernel } from '../../src/room/kernel.ts';
+import { LedgerStore } from '../../src/protocol/ledger.ts';
+import { RoomKernel } from '../../src/local-server/kernel.ts';
 
 const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';

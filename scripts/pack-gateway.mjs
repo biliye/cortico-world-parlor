@@ -29,7 +29,7 @@ try {
     recursive: true,
     filter: (source) => !excluded.has(relative(web, source).split(sep).join('/')),
   });
-  for (const file of ['LICENSE', 'src/room/ratings/LICENSE']) {
+  for (const file of ['LICENSE', 'src/gateway/ratings/LICENSE']) {
     cpSync(join(root, file), join(stage, file));
   }
   const readme = readFileSync(join(root, 'docs/gateway.md'), 'utf8');

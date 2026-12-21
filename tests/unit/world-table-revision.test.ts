@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient, ParlorHttpError } from '../../src/room/client.ts';
-import { GomokuTable } from '../../src/room/games/gomoku-table.ts';
-import { XiangqiTable } from '../../src/room/games/xiangqi-table.ts';
-import type { ActionRequest, ActionResponse, RoomEvent, RoomSnapshot } from '../../src/room/protocol.ts';
+import { ParlorClient, ParlorHttpError } from '../../src/client/client.ts';
+import { GomokuTable } from '../../src/gateway/games/gomoku-table.ts';
+import { XiangqiTable } from '../../src/gateway/games/xiangqi-table.ts';
+import type { ActionRequest, ActionResponse, RoomEvent, RoomSnapshot } from '../../src/protocol/protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 
 let scratchDir: string;

@@ -1,4 +1,4 @@
-import type { ActivityHall } from '../../src/room/activity-survey-protocol.ts';
+import type { ActivityHall } from '../../src/protocol/activity-survey-protocol.ts';
 import { GATEWAY_RETRY_DELAYS } from './gateway.ts';
 
 const MIN_REFRESH_MS = 1_000;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DivinationDraw, DivinationUnread } from '../../src/room/divination-protocol.ts';
+import type { DivinationDraw, DivinationUnread } from '../../src/protocol/divination-protocol.ts';
 import { timeoutSignal } from '../api/client.ts';
 import { lotTone } from '../lib/divination.ts';
 import { divinationAccountId } from '../stores/divination.ts';

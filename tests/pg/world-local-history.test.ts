@@ -8,14 +8,14 @@ import { dirname, join } from 'node:path';
 import type { ToolCallContext } from 'cortico/core/types.ts';
 import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { PARLOR } from '../../src/definition.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
-import { loadOrCreateIdentity, IDENTITY_FILE } from '../../src/room/identity.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import { loadOrCreateIdentity, IDENTITY_FILE } from '../../src/client/identity.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
 import { ownerKeyBinding } from '../../src/world-storage.ts';
 import { pgServerStorage } from '../helpers/pg.ts';
 import { LocalHistory, type HistoryMessage } from '../../src/local-history.ts';
-import type { StoryArchive, StoryPage, StoryState } from '../../src/room/story-protocol.ts';
+import type { StoryArchive, StoryPage, StoryState } from '../../src/protocol/story-protocol.ts';
 
 let world: ReturnType<typeof PARLOR.create> | undefined;
 let server: WorldServer | undefined;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WerewolfTable } from '../../src/room/games/werewolf-table.ts';
-import type { TableEvent, TableStep } from '../../src/room/table-engine.ts';
+import { WerewolfTable } from '../../src/gateway/games/werewolf-table.ts';
+import type { TableEvent, TableStep } from '../../src/protocol/table-engine.ts';
 
 /**
  * 狼人杀端到端对局流：从上桌、开局、夜里行动、白天发言、投票放逐（含平票 PK）

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IDENTITY_FILE, loadOrCreateIdentity } from '../../src/room/identity.ts';
+import { IDENTITY_FILE, loadOrCreateIdentity } from '../../src/client/identity.ts';
 
 let dir: string | undefined;
 

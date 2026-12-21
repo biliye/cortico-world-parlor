@@ -1,4 +1,4 @@
-import { GAME_SPECS } from '../../src/room/game-specs.ts';
+import { GAME_SPECS } from '../../src/protocol/game-specs.ts';
 /**
  * 聊天栏的界面状态：开合、当前频道、未读与草稿。
  * 只放浏览器侧状态；消息本身在 parlor 的 log 里，发送走 /v1/action。

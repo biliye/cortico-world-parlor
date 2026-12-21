@@ -4,8 +4,8 @@ import { pgServerStorage } from '../helpers/pg.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { likePrefix, parseHandleQuery, shortHandle } from '../../src/room/handles.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
+import { likePrefix, parseHandleQuery, shortHandle } from '../../src/protocol/handles.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
 
 let dir: string | undefined;
 let server: WorldServer | undefined;

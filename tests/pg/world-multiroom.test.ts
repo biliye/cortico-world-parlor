@@ -10,11 +10,11 @@ import { fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import type { WorldContext } from 'cortico/world.ts';
 import { PARLOR } from '../../src/definition.ts';
 import type { ParlorConfigSection } from '../../src/config.ts';
-import { ParlorClient } from '../../src/room/client.ts';
-import { WorldServer } from '../../src/room/world-server.ts';
-import type { WakeTier } from '../../src/room/protocol.ts';
+import { ParlorClient } from '../../src/client/client.ts';
+import { WorldServer } from '../../src/gateway/world-server.ts';
+import type { WakeTier } from '../../src/protocol/protocol.ts';
 import { FakeHost } from '../helpers/fake-host.ts';
-import { LedgerDb } from '../../src/room/ledger-db.ts';
+import { LedgerDb } from '../../src/gateway/db/ledger-db.ts';
 
 const until = async (predicate: () => boolean | Promise<boolean>, timeout = 5000): Promise<void> => {
   const start = Date.now();
