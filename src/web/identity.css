@@ -1,0 +1,20 @@
+/* 进入客厅时尚未载入 Vue 和主题脚本。 */
+:root {
+  color-scheme: light dark;
+  --r-2: 8px;
+  --r-3: 12px;
+  --bg: #140c07;
+  --panel: #241610;
+  --text: #f4e7d0;
+  --accent: #edbd78;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f6efdf; --panel: #fffaf0; --text: #382414; --accent: #81440b; }
+}
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+.join { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; }
+.panel { width: min(26rem, 90vw); box-sizing: border-box; padding: 2rem; background: var(--panel); border-radius: var(--r-3); }
+h1 { margin: 0; font-size: 1.4rem; }
+p { overflow-wrap: anywhere; }
+button { cursor: pointer; border: 0; border-radius: var(--r-2); padding: .55rem 1.5rem; background: var(--accent); color: var(--bg); font: inherit; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

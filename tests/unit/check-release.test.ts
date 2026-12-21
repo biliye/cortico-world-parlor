@@ -47,13 +47,13 @@ it.each([
       const html = readFileSync(new URL(`../../src/web/${name}.html`, import.meta.url), 'utf8');
       writeFileSync(join(root, `src/web/${name}.html`), html);
     }
-    for (const file of ['theme.js', 'play.css', 'club.css', 'appearance.css', 'night.css', 'vue-loader.js', 'vue/main.js', 'vue/vue-style.css',
+    for (const file of ['theme.js', 'play.css', 'vue-loader.js', 'vue/main.js', 'vue/vue-style.css',
       'parent.css', 'parent.js', 'support.css', 'support.js', 'identity.js', 'brand-new.js', 'new-style.css']) {
       writeFileSync(join(root, 'src/web', file), '');
     }
     // 对外页只随网关发布：World 包里出现 welcome* 会被 check-release 拦下。
     if (kind === 'gateway') {
-      for (const file of ['welcome-kit.css', 'welcome.css', 'welcome.js', 'welcome-og.png',
+      for (const file of ['identity.css', 'welcome-kit.css', 'welcome.css', 'welcome.js', 'welcome-og.png',
         'welcome-lobby.webp', 'welcome-saira.woff2', 'welcome-saira-OFL.txt', 'robots.txt', 'sitemap.xml']) {
         writeFileSync(join(root, 'src/web', file), '');
       }
@@ -83,6 +83,12 @@ it.each([
       expect(bundledStorage.status, bundledStorage.stderr).toBe(1);
       expect(bundledStorage.stderr).toContain('World 发布包含网关文件：src/gateway');
     } else {
+      const identity = join(root, 'src/web/identity.css');
+      unlinkSync(identity);
+      const missingIdentity = check(asset + '?v=' + version);
+      expect(missingIdentity.status).toBe(1);
+      expect(missingIdentity.stderr).toContain('identity.css');
+      writeFileSync(identity, '');
       unlinkSync(join(root, 'src/web/new-style.css'));
       const missingAsset = check(`${asset}?v=${version}`);
       expect(missingAsset.status, missingAsset.stderr).toBe(1);

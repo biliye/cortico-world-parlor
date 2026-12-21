@@ -323,7 +323,8 @@ describe('网页玩家', () => {
     const html = readFileSync(new URL('../../src/web/play.html', import.meta.url), 'utf8');
     expect(css).toContain('assets/coo-chip.png');
     expect(html).toContain('content="#10191b"');
-    expect(html).toContain('/play/assets/club.css');
+    expect(html).toContain('/play/assets/play.css');
+    expect(html).not.toMatch(/assets\/(club|appearance|night)\.css/);
     expect(css).not.toContain('底池');
     expect(css).not.toContain('底注');
     expect(css).not.toContain('净胜');
@@ -489,7 +490,8 @@ describe('网页玩家', () => {
     expect(GAMES.werewolf.guide?.length).toBeGreaterThan(0);
     const css = readFileSync(new URL('../../src/web/play.css', import.meta.url), 'utf8');
     expect(css).toContain('.ddz-end-seats');
-    expect(css).toContain('.ddz-guide');
+    expect(css).toContain('.ddz-handbar');
+    expect(GAMES.ddz.guide).toEqual(expect.arrayContaining([expect.stringContaining('叫地主')]));
   });
 
   it('异步棋盘子包加载失败时有刷新兜底，样式齐全', () => {

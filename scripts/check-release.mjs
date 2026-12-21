@@ -4,10 +4,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 const requiredAssets = {
-  play: { prefix: '/play/assets/', files: ['theme.js', 'play.css', 'club.css', 'appearance.css', 'night.css', 'vue-loader.js'] },
+  play: { prefix: '/play/assets/', files: ['theme.js', 'play.css', 'vue-loader.js'] },
   parent: { prefix: '/parent/assets/', files: ['parent.css', 'parent.js'] },
   support: { prefix: '/play/assets/', files: ['theme.js', 'support.css', 'support.js'] },
-  identity: { prefix: '/play/assets/', files: ['play.css', 'identity.js'] },
+  identity: { prefix: '/play/assets/', files: ['identity.css', 'identity.js'] },
   welcome: { prefix: '/welcome/assets/', files: ['welcome-kit.css', 'welcome.css', 'welcome.js'] },
 };
 const assetPrefixes = ['/play/assets/', '/parent/assets/', '/welcome/assets/'];
@@ -128,7 +128,7 @@ function checkRelease(packageDir) {
     for (const path of [
       'src/gateway',
       'scripts/serve-world.ts', 'scripts/table-doctor.ts',
-      'src/web/parent.html', 'src/web/support.html', 'src/web/identity.html',
+      'src/web/parent.html', 'src/web/support.html', 'src/web/identity.html', 'src/web/identity.css',
     ]) {
       if (existsSync(join(root, path))) throw new Error('World 发布包含网关文件：' + path);
     }

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
 const checker = new URL('../../scripts/check-web-shapes.mjs', import.meta.url);
-const night = new URL('../../src/web/night.css', import.meta.url);
+const play = new URL('../../src/web/play.css', import.meta.url);
 const scratch = fileURLToPath(new URL('../../.task-tmp/', import.meta.url));
 
 it.each([
@@ -20,12 +20,18 @@ it.each([
     mkdirSync(join(root, 'src/web'), { recursive: true });
     mkdirSync(join(root, 'web-src'));
     copyFileSync(checker, join(root, 'scripts/check-web-shapes.mjs'));
-    copyFileSync(night, join(root, 'src/web/night.css'));
+    copyFileSync(new URL('../../src/web/identity.css', import.meta.url), join(root, 'src/web/identity.css'));
+    copyFileSync(play, join(root, 'src/web/play.css'));
     writeFileSync(join(root, 'web-src/Probe.vue'), `<style scoped>${css}</style>`);
 
+    for (const file of ['play', 'identity']) {
+      writeFileSync(join(root, 'src/web/' + file + '.css'), css, { flag: 'a' });
+    }
     const result = spawnSync(process.execPath, [join(root, 'scripts/check-web-shapes.mjs')], { encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(1);
     expect(result.stderr).toContain('web-src/Probe.vue button:');
+    expect(result.stderr).toContain('src/web/play.css button:');
+    expect(result.stderr).toContain('src/web/identity.css button:');
     expect(result.stderr).toContain(radius);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -70,3 +70,12 @@ describe('会馆外观偏好', () => {
     expect(app.events).toHaveLength(3);
   });
 });
+
+it('大厅样式合并，身份页独立加载，两个入口均有明暗配色', () => {
+  for (const page of ['play', 'identity']) {
+    const read = (suffix: string) => readFileSync(new URL('../../src/web/' + page + suffix, import.meta.url), 'utf8');
+    const styles = [...read('.html').matchAll(/<link rel="stylesheet" href="([^"?]+)\?v=[^"]+"/g)];
+    expect(styles.map(m => m[1])).toEqual(['/play/assets/' + page + '.css']);
+    expect(read('.css')).toContain(page === 'play' ? 'html[data-theme="light"]' : 'prefers-color-scheme: light');
+  }
+});

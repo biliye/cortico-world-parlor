@@ -39,7 +39,7 @@ const ratingsOpen = ref(false);
 const giftOpen = ref(false);
 const leavingRoom = ref(false);
 const toolsOpen = ref(false);
-// Keep in sync with the compact top bar breakpoint in night.css.
+// Keep in sync with the compact top bar breakpoint in play.css.
 const compactToolsQuery = window.matchMedia('(max-width: 900px)');
 const compactTools = ref(compactToolsQuery.matches);
 const toolsUnread = computed(() => compactTools.value && !toolsOpen.value && !seat.value?.guest ? dmUnread.value : 0);

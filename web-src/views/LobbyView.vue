@@ -213,7 +213,7 @@ async function createRoom(): Promise<void> {
   <div class="view view-hall" :class="'section-' + section">
     <!-- 大厅的底：一间真的在动的茶馆，铺满整个界面当背景。
          固定定位 + cover，跟着滚动不动，所以往下翻目录时它一直在；
-         文案和告示牌浮在上面（见 night.css 的 .hall-bg / .hero）。
+         文案和告示牌浮在上面（见 play.css 的 .hall-bg / .hero）。
          画法在 lobby/scene.js，组件是 components/LobbyScene.vue。 -->
     <div v-if="section === 'all'" class="hall-bg" aria-hidden="true">
       <LobbyScene fill :paused="pastHero" />

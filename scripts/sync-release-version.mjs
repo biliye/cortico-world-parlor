@@ -27,6 +27,10 @@ for (const [path, pattern] of targets) {
   }
   if (path.endsWith('.html')) {
     const html = (check ? before : after).replace(/<!--[\s\S]*?-->/g, '');
+    if (path.endsWith('/identity.html') && !html.includes('/play/assets/identity.css?v=' + version)) {
+      console.error('identity.html 必须引用带版本的独立样式 identity.css');
+      process.exitCode = 1;
+    }
     for (const match of html.matchAll(/<(?:link|script)\b[^>]*?\s(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
       const raw = match[1] ?? match[2] ?? match[3] ?? '';
       if (!assetPrefixes.some(prefix => raw.startsWith(prefix))) continue;
