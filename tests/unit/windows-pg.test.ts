@@ -23,6 +23,15 @@ it('只等待本轮目录的 PG 启停，控制命令失败不得算作停库成
   expect(run.mock.calls[1][0]).toEqual(['stop', '-D', dir, '-m', 'fast', '-w', '-t', '12']);
 });
 
+it.runIf(process.platform === 'win32')('Windows 数据目录大小写不同仍能确认同一集群', async () => {
+  const { dir, pid, run, cluster } = fixture();
+  pid(42, dir.toUpperCase());
+  await cluster.start();
+  pid(42, dir.toLowerCase());
+  await cluster.stop();
+  expect(run.mock.calls.map(([args]) => args[0])).toEqual(['start', 'stop']);
+});
+
 it('PID、数据目录或端口变化时拒绝停止其他集群', async () => {
   const { dir, pid, run, cluster } = fixture();
   pid();

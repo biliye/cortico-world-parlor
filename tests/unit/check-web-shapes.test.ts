@@ -1,12 +1,26 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import postcss from 'postcss';
 import { expect, it } from 'vitest';
 
 const checker = new URL('../../scripts/check-web-shapes.mjs', import.meta.url);
 const play = new URL('../../src/web/play.css', import.meta.url);
 const scratch = fileURLToPath(new URL('../../.task-tmp/', import.meta.url));
+
+it('合并后的 Vue 样式在所有断点都保持相同的根选择器权重', () => {
+  const parts = readFileSync(play, 'utf8').split('/* ——— 基座 ——— */');
+  expect(parts).toHaveLength(2);
+  const unscoped: string[] = [];
+  postcss.parse(parts[1]).walkRules(rule => {
+    if (rule.parent?.type === 'atrule' && /^(?:-\w+-)?keyframes$/i.test(rule.parent.name)) return;
+    for (const selector of rule.selectors) {
+      if (!/^html\.vue-app(?![\w-])/.test(selector)) unscoped.push(selector);
+    }
+  });
+  expect(unscoped).toEqual([]);
+});
 
 it.each([
   ['圆形按钮', 'button { border-radius: var(--r-round); }', 'var(--r-round)'],

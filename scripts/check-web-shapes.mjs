@@ -8,7 +8,7 @@ const games = 'web-src/components/games/';
 
 // Capsules are reserved for status labels and counts. The selector must match the whole rule.
 const capsules = new Map([
-  [play, new Set(['.conn-chip', '.tool-badge', '.poster-chip', '.mine-tag', '.tag'])],
+  [play, new Set(['.conn-chip', '.tool-badge', '.poster-chip', '.mine-tag', '.tag'].map(name => `html.vue-app ${name}`))],
   [games + 'MahjongGame.vue', new Set(['.position', '.mark', '.lack'])],
   [games + 'Monopoly2dGame.vue', new Set(['.m2d-badge'])],
   [games + 'WerewolfGame.vue', new Set(['.wf-core-sub.is-picked'])],
@@ -18,11 +18,11 @@ const capsules = new Map([
 const circles = new Map([
   [play, new Set([
     '.rail-me', '.pulse', '.live-dot', '.hero-now .dot', '.car-dot::before',
-    '.notice-item::before', '.poster-motif .die::before, .poster-motif .die::after',
+    '.notice-item::before', '.poster-motif .die::before, html.vue-app .poster-motif .die::after',
     '.poster-motif i.moon-disc', '.poster-motif i.moon-disc::after', '.poster-chip .dot', '.empty-dash',
     '.avatar', '.scope-dot', '.mail-seal', '.unread-dot', '.join-felt', '.join-felt::after',
     '.club-felt', '.turn-timer', '.turn-timer::before',
-  ])],
+  ].map(selector => `html.vue-app ${selector}`))],
   ['web-src/components/DivinationCoins.vue', new Set(['.tray-field::before, .tray-field::after', '.copper'])],
   ['web-src/components/DivinationNotice.vue', new Set(['.dv-eyebrow i'])],
   ['web-src/components/RoomTransition.vue', new Set(['.transit-symbol'])],
@@ -41,7 +41,7 @@ const circles = new Map([
 
 // Geometry of illustrations and game pieces drawn in CSS at their own scale.
 const artwork = new Map([
-  [play, { '.empty-chair': '30px 30px 9px 9px' }],
+  [play, { 'html.vue-app .empty-chair': '30px 30px 9px 9px' }],
   [games + 'AeroplaneGame.vue', {
     '.hangar': '10%', '.parking': '24%', '.track, .lane, .hub': '18%',
     '.plane': '26%', '.plane > span': '65% 0 28% 0', '.flight-target': '25%',
