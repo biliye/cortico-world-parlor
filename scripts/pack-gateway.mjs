@@ -43,7 +43,7 @@ try {
   const manifest = {
     name: 'cortico-parlor-gateway',
     version: world.version,
-    description: '鲸语茶室 PostgreSQL 多客厅网关与迁移工具',
+    description: '鲸语茶室 PostgreSQL 多客厅网关与牌桌诊断工具',
     type: 'module',
     author: world.author,
     license: world.license,

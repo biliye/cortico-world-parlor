@@ -44,7 +44,7 @@ pnpm check:release "$check_dir/gateway/package"
 node scripts/check-webui.mjs "$check_dir/world/package"
 ```
 
-World 检查依赖清单、扩展入口和单厅脚本引用的文件、客户端版本与 `/play` 资源。网关检查 JavaScript 模块、四个 CLI 实际装载，以及 `/play` 和 `/parent` 的资源。对解开的 World 继续跑 Cortico 的 `check:extension`。发布前在隔离目录安装两份 tarball，验证 World 生产依赖没有 `pg`，验证本机入场与家长观战，再用临时 PostgreSQL 验证独立网关的启动和 `/healthz`。
+World 检查依赖清单、扩展入口和单厅脚本引用的文件、客户端版本与 `/play` 资源。网关检查 JavaScript 模块、网关和牌桌诊断两个 CLI 的实际装载，以及 `/play` 和 `/parent` 的资源。对解开的 World 继续跑 Cortico 的 `check:extension`。发布前在隔离目录安装两份 tarball，验证 World 生产依赖没有 `pg`，验证本机入场与家长观战，再用临时 PostgreSQL 验证独立网关的启动和 `/healthz`。
 
 `play.html` 和 `parent.html` 中指向 `/play/assets/` 或 `/parent/assets/` 的 `src`、`href` 引用都应带一个与包版本相同的 `v`。兼容样式 `/play/assets/play.css` 沿用无版本链接，按静态资源的 300 秒缓存有效期更新。
 
