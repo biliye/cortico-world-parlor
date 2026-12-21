@@ -2,7 +2,7 @@
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue';
 import DdzGame from '../components/games/DdzGame.vue';
 import WerewolfGame from '../components/games/WerewolfGame.vue';
-import { MAHJONG_GAMES } from '../../src/room/games/mahjong-rules.ts';
+import { MAHJONG_GAMES } from '../../src/protocol/games/mahjong-rules.ts';
 import { probeCardArt } from './cards.ts';
 import { preloadMahjongArt } from './mahjong-art.ts';
 
@@ -71,7 +71,6 @@ const COMPONENTS: Record<string, Component> = {
   aeroplane: lazyGame(() => import('../components/games/AeroplaneGame.vue')),
   'four-colour': lazyGame(() => import('../components/games/FourColourGame.vue')),
   dice: lazyGame(() => import('../components/games/DiceGame.vue')),
-  monopoly: lazyGame(() => import('../components/games/MonopolyGame.vue')),
 };
 
 export function componentFor(game: string): Component | null {

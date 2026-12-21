@@ -106,7 +106,7 @@ async function main() {
     console.log(`[parlor test] ${plan.label}；默认单进程；临时目录 ${runDir}`);
     process.once('SIGINT',interrupted);process.once('SIGTERM',interrupted);
     testExitCode = await new Promise((done,reject) => {
-      child = spawn(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run','--config',plan.pg?'vitest.pg.config.ts':'vitest.config.ts',...filters],{cwd:root,env,stdio:'inherit'});
+      child = spawn(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run','--config',plan.pg?'vitest.pg.config.ts':'vitest.config.ts',...plan.filters],{cwd:root,env,stdio:'inherit'});
       child.once('error',reject);child.once('exit',(status,signal)=>done(status ?? (signal==='SIGINT'?130:1)));
     });
   } finally {

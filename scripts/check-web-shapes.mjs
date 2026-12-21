@@ -2,12 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import postcss from 'postcss';
 
 const web = new URL('../web-src/', import.meta.url);
-const night = 'src/web/night.css';
+const play = 'src/web/play.css';
+const identity = 'src/web/identity.css';
 const games = 'web-src/components/games/';
 
 // Capsules are reserved for status labels and counts. The selector must match the whole rule.
 const capsules = new Map([
-  [night, new Set(['.conn-chip', '.tool-badge', '.poster-chip', '.mine-tag', '.tag'].map(name => `html.vue-app ${name}`))],
+  [play, new Set(['.conn-chip', '.tool-badge', '.poster-chip', '.mine-tag', '.tag'].map(name => `html.vue-app ${name}`))],
   [games + 'MahjongGame.vue', new Set(['.position', '.mark', '.lack'])],
   [games + 'Monopoly2dGame.vue', new Set(['.m2d-badge'])],
   [games + 'WerewolfGame.vue', new Set(['.wf-core-sub.is-picked'])],
@@ -15,8 +16,8 @@ const capsules = new Map([
 
 // Round avatars, indicators and game artwork are registered by file and whole selector.
 const circles = new Map([
-  [night, new Set([
-    '.rail-me', '.pulse', '.live-dot', '.hero-now .dot', '.car-dot::before', '.rchip-top .dot',
+  [play, new Set([
+    '.rail-me', '.pulse', '.live-dot', '.hero-now .dot', '.car-dot::before',
     '.notice-item::before', '.poster-motif .die::before, html.vue-app .poster-motif .die::after',
     '.poster-motif i.moon-disc', '.poster-motif i.moon-disc::after', '.poster-chip .dot', '.empty-dash',
     '.avatar', '.scope-dot', '.mail-seal', '.unread-dot', '.join-felt', '.join-felt::after',
@@ -40,7 +41,7 @@ const circles = new Map([
 
 // Geometry of illustrations and game pieces drawn in CSS at their own scale.
 const artwork = new Map([
-  [night, { 'html.vue-app .empty-chair': '30px 30px 9px 9px' }],
+  [play, { 'html.vue-app .empty-chair': '30px 30px 9px 9px' }],
   [games + 'AeroplaneGame.vue', {
     '.hangar': '10%', '.parking': '24%', '.track, .lane, .hub': '18%',
     '.plane': '26%', '.plane > span': '65% 0 28% 0', '.flight-target': '25%',
@@ -82,11 +83,12 @@ function check(path, css) {
   });
 }
 
-const base = readFileSync(new URL(`../${night}`, import.meta.url), 'utf8');
+const base = readFileSync(new URL(`../${play}`, import.meta.url), 'utf8');
 for (const [i, value] of ['4px', '8px', '12px', '16px'].entries()) {
-  if (!new RegExp(`--r-${i + 1}:\\s*${value};`).test(base)) errors.push(`${night} --r-${i + 1} must be ${value}`);
+  if (!new RegExp(`--r-${i + 1}:\\s*${value};`).test(base)) errors.push(`${play} --r-${i + 1} must be ${value}`);
 }
-check(night, base);
+check(play, base);
+check(identity, readFileSync(new URL('../' + identity, import.meta.url), 'utf8'));
 
 const authored = readdirSync(web, { recursive: true }).filter(path => /\.(?:css|vue)$/.test(path));
 for (const path of authored) {
@@ -101,5 +103,5 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`Web shapes checked in ${authored.length + 1} source files.`);
+  console.log(`Web shapes checked in ${authored.length + 2} source files.`);
 }

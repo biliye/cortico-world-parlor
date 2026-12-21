@@ -1,5 +1,5 @@
 import type { ConfigGroup } from 'cortico/core/types.ts';
-import { DEFAULT_WAKE_TIER, type WakeTier } from './room/protocol.ts';
+import { DEFAULT_WAKE_TIER, type WakeTier } from './protocol/protocol.ts';
 
 /** config.json 的 worlds.parlor 段，默认禁用；bot 或部署可启用。 */
 export interface ParlorConfigSection {

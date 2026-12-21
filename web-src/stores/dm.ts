@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '../api/client.ts';
 import { setUnread as setMailUnread } from './mail.ts';
-import { newRequestId } from './parlor.ts';
+import { newRequestId } from '../lib/request-id.ts';
 import { seat } from './session.ts';
 
 export interface DmPerson {

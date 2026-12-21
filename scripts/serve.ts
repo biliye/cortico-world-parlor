@@ -8,7 +8,7 @@
  * Node 24 默认支持类型剥离，可以去掉 --experimental-strip-types。
  */
 import { randomBytes } from 'node:crypto';
-import { ParlorServer } from '../src/room/server.ts';
+import { ParlorServer } from '../src/local-server/server.ts';
 
 const args = new Map<string, string>();
 for (let index = 2; index < process.argv.length; index += 2) {

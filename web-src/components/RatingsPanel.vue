@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { ActivityBoard, RatedGame, RatingBoard, RecentRatingBoard } from '../../src/room/ratings/types.ts';
+import type { ActivityBoard, RatedGame, RatingBoard, RecentRatingBoard } from '../../src/protocol/ratings-protocol.ts';
 import { api } from '../api/client.ts';
 import { seat } from '../stores/session.ts';
 

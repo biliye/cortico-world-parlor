@@ -1,17 +1,17 @@
 /** 客厅 World 的消息队列、招募去重、事件渲染、快照与回执格式化工具。 */
-import { serverClock, serverClockShort } from './room/clock.ts';
-import { gameLabelOf } from './room/game-labels.ts';
-import { formatGomokuAdvice, formatGomokuBoard, gomokuTurnAction } from './room/games/gomoku-table.ts';
-import { GO_SIZE } from './room/games/go-rules.ts';
+import { serverClockShort } from './protocol/clock.ts';
+import { gameLabelOf } from './protocol/game-labels.ts';
+import { formatGomokuAdvice, formatGomokuBoard, gomokuTurnAction } from './protocol/games/gomoku-rules.ts';
+import { GO_SIZE } from './protocol/games/go-rules.ts';
 import {
   formatXiangqiAdvice, formatXiangqiBoard, isMove as isXiangqiMove,
   type Point, type XiangqiHint, type XiangqiMove,
-} from './room/games/xiangqi.ts';
+} from './protocol/games/xiangqi.ts';
 import {
   WAKE_TIER_LABELS,
   type ActionResponse, type RecruitTableHint, type RoomEvent, type RoomSnapshot,
-} from './room/protocol.ts';
-import type { TablePrivateSummary, TableSummary } from './room/table-engine.ts';
+} from './protocol/protocol.ts';
+import type { TablePrivateSummary, TableSummary } from './protocol/table-engine.ts';
 
 export const PENDING_MAX = 50;
 export const PENDING_TEXT_MAX = 12_000;
@@ -271,14 +271,6 @@ export function formatRoomSnapshot(snapshot: RoomSnapshot, focused: boolean, rec
     }),
     `最新游标 ${snapshot.latest}`,
   ];
-  if (snapshot.monopoly?.signup) {
-    const signup = snapshot.monopoly.signup;
-    lines.push(`大富翁报名：${signup.seats.join('、')}（${signup.seats.length}/${signup.size}），`
-      + `${signup.pace === 'quick' ? '试玩 5 分钟/回合' : '标准 30 分钟/回合'}；`
-      + `报名截止 ${serverClock(signup.deadlineAt)}（服务器时刻 UTC+8）`
-      + `${signup.missing > 0 ? `，还差 ${signup.missing} 人（脚本陪练最多补 2 个）` : '，可以开局'}。`);
-  }
-  if (snapshot.monopoly?.fault) lines.push(`大富翁故障：${snapshot.monopoly.fault}（这局被冻结，别当成没开）`);
   const tables = snapshot.tables ?? [];
   if (tables.length > 1) {
     lines.push(`这个客厅有 ${tables.filter((table) => table.status !== 'ended').length} 张桌：`);

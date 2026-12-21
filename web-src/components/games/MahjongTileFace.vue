@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RED, TILES } from '../../../src/room/games/mahjong-rules.ts';
+import { RED, TILES } from '../../../src/protocol/games/mahjong-rules.ts';
 import { mahjongArt } from '../../lib/mahjong-art.ts';
 
 defineProps<{ tile: number }>();

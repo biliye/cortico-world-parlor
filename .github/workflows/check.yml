@@ -29,8 +29,14 @@ jobs:
         if: matrix.node == 24
         run: |
           pnpm build:web
+          pnpm test:layout
           git diff --exit-code -- src/web/vue
           test -z "$(git ls-files --others --exclude-standard -- src/web/vue)"
+          pnpm build:webui
+          pnpm check:webui
+          git diff --exit-code -- dist
+          test -z "$(git ls-files --others --exclude-standard -- dist)"
+          pnpm verify:release
       - run: pnpm test
       - name: Check DSH adapter
         working-directory: adapters/dsh
@@ -49,15 +55,15 @@ jobs:
           - suite: core
             filter: ''
           - suite: web-player
-            filter: tests/web-player.test.ts
+            filter: tests/pg/web-player.test.ts
           - suite: owner-key
-            filter: tests/owner-key-recovery.test.ts
+            filter: tests/pg/owner-key-recovery.test.ts
           - suite: divination
-            filter: tests/divination.test.ts
+            filter: tests/pg/divination.test.ts
           - suite: activity-hall
-            filter: tests/activity-hall.test.ts
+            filter: tests/pg/activity-hall.test.ts
           - suite: dm
-            filter: tests/dm.test.ts
+            filter: tests/pg/dm.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

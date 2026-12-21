@@ -33,7 +33,7 @@ canvas.height = 112 * 4;
 const context = canvas.getContext('2d');
 const images = await Promise.all(tiles.map(async tile => {
   const image = new Image();
-  image.src = '/web-src/assets/mahjong/' + tile + '.svg';
+  image.src = '/assets-src/mahjong/' + tile + '.svg';
   await image.decode();
   return image;
 }));

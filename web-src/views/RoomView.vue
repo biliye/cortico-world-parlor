@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue';
 import AccessDialog from '../components/AccessDialog.vue';
 import AnnouncementBanner from '../components/AnnouncementBanner.vue';
-import { ENABLED_GAMES, STATUS_LABELS, canStartTable, gameLabel, gameOf, tableStartBlockers } from '../lib/games.ts';
+import { ENABLED_GAMES, STATUS_LABELS, canStartTable, capacityOf, gameLabel, gameOf, tableStartBlockers } from '../lib/games.ts';
 import aeroplaneCover from '../assets/aeroplane-cover.webp';
 import { initialOf } from '../lib/text.ts';
 import {
@@ -45,12 +45,6 @@ function activeSeats(table: TableSummary) {
 
 function seatedAt(table: TableSummary): boolean {
   return activeSeats(table).some((person) => person.id === meId.value);
-}
-
-function capacityOf(table: TableSummary): number {
-  if (table.capacity !== undefined) return table.capacity;
-  if (table.game === 'xiangqi' || table.game === 'gomoku' || table.game === 'go') return 2;
-  return table.game === 'werewolf' ? 9 : table.game === 'ddz' ? 3 : 4;
 }
 
 async function run(task: () => Promise<unknown>): Promise<void> {

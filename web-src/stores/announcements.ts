@@ -3,7 +3,6 @@
  * 点过「知道了」把公告 id 记在本地，同时把左栏那套「已读」一起记上。
  */
 import { computed, ref } from 'vue';
-import { api } from '../api/client.ts';
 import { seat } from './session.ts';
 import { pick, remember, type Announcement } from '../lib/announcement-rules.ts';
 

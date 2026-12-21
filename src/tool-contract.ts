@@ -1,8 +1,8 @@
 /** 操作参数按需发现；只有 PARLOR_TOOL_DECLS 中的九个工具进入模型上下文。 */
 import type { ToolDef } from 'cortico/core/types.ts';
-import { ACTIVITY_TOOL_PARAMETERS } from './activity-survey-session.ts';
-import { XIANGQI_COLS, XIANGQI_ROWS } from './room/games/xiangqi.ts';
-import { STORY_BLOCK_SCHEMA, STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './room/story-protocol.ts';
+import { ACTIVITY_TOOL_PARAMETERS } from './client/activity-survey-session.ts';
+import { XIANGQI_COLS, XIANGQI_ROWS } from './protocol/games/xiangqi.ts';
+import { STORY_BLOCK_SCHEMA, STORY_ACTIONS, STORY_CHAT_LIMIT, STORY_PART_LIMIT, STORY_TITLE_LIMIT } from './protocol/story-protocol.ts';
 
 /** 内部操作参数，用于校验和按需帮助，不会注册为模型工具。 */
 export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
@@ -336,30 +336,6 @@ export const OPERATION_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   // 既有专属工具兼容层；新增游戏统一使用 parlor_game_info / parlor_game_action。
 
   {
-    name: 'parlor_monopoly',
-    description: '在支持大富翁的旧服务器报名或行动。回合先用道具再掷骰，落地后按本人桌面选择。',
-    tags: ['write'],
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        action: {
-          type: 'string',
-          enum: ['open', 'join', 'leave', 'cancel', 'start', 'set_auto', 'roll', 'use_item', 'buy', 'upgrade', 'take_item', 'pass'],
-          description: 'open = 开报名；join/leave = 报名/退出；cancel = 发起人取消；start = 发起人开局；set_auto = 本人托管开关；其余是回合动作。',
-        },
-        size: { type: 'integer', enum: [4, 6], description: 'open 时的人座数，默认 4。' },
-        pace: { type: 'string', enum: ['standard', 'quick'], description: 'open 时的节奏：standard 30 分钟/回合，quick 5 分钟/回合。' },
-        bots: { type: 'integer', minimum: 0, maximum: 5, description: 'open/start 时补几个脚本陪练；默认补到人数够，最多 2 个。' },
-        on: { type: 'boolean', description: 'set_auto 用：true 托管，false 取消。' },
-        item: { type: 'string', enum: ['signpost', 'pass', 'repair'], description: 'use_item / take_item 用：signpost 路标卡、pass 通行卡、repair 修缮卡。' },
-        steps: { type: 'integer', minimum: 1, maximum: 6, description: 'use_item(signpost) 走几格，1–6。' },
-        target: { type: 'integer', description: 'use_item(repair) 修哪一块自己的地：格号。' },
-      },
-      required: ['action'],
-    },
-  },
-  {
     name: 'parlor_rooms',
     description: '查看当前位置及可进入的客厅，或只读查看大厅牌桌招募、以及开放快速匹配的桌。',
     tags: ['read'],
@@ -478,7 +454,7 @@ export const TOOL_OPERATIONS: Record<string, Record<string, string>> = {
   query: { room: 'parlor_look', rooms: 'parlor_rooms', mail: 'parlor_mail', account: 'parlor_ledger', history: 'parlor_replay', gifts: 'parlor_gifts', announcements: 'parlor_announcements', news: 'parlor_news', feedback: 'parlor_feedback', table: 'parlor_table_view', story: 'parlor_story_view' },
   gift: { send: 'parlor_gift_send', eat: 'parlor_gift_eat' },
   room: { create: 'parlor_room_create', visibility: 'parlor_room_visibility', close: 'parlor_room_close', restore: 'parlor_room_restore', visit: 'parlor_room_visit', leave: 'parlor_room_leave', invite: 'parlor_invite', accept: 'parlor_invite_accept', decline: 'parlor_invite_decline', story: 'parlor_story_action', activity: 'parlor_activity' },
-  table: { open: 'parlor_table_open', join: 'parlor_table_join', start: 'parlor_table_start', leave: 'parlor_table_leave', discovery: 'parlor_table_discovery', legacy_monopoly: 'parlor_monopoly' },
+  table: { open: 'parlor_table_open', join: 'parlor_table_join', start: 'parlor_table_start', leave: 'parlor_table_leave', discovery: 'parlor_table_discovery' },
   message: { room: 'parlor_say', table: 'parlor_table_say', private: 'parlor_whisper' },
 };
 const declared = (name: string) => OPERATION_DECLS.find(decl => decl.name === name)!;
@@ -499,7 +475,7 @@ export const PARLOR_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
       to: { type: 'string', description: '仅 private 使用：昵称、身份或 #短号。' }, table: { type: 'string', description: '仅 table 使用，默认自己的桌。' },
     }, required: ['scope', 'text'] } },
   nested('parlor_room', 'room', '客厅操作：create 创建、visibility 改可见性、close 关闭、restore 恢复（房主操作必填 params.room）、visit 入厅或换厅、leave 主动退厅、invite 发邀请、accept/decline 接受/拒绝邀请、story 说书厅、activity 活动厅和问卷。params 按操作填写，需要时先查 help。'),
-  nested('parlor_table', 'table', '牌桌操作：open 开桌（matchOpen 开放匹配）、join 入座/快速匹配/分享链接、start 开始、leave 未开局退桌、discovery 设置匹配或招募。join 带 game 就是快速匹配公开厅里主动开放、未坐满的桌；没匹配上会留在原厅。想看哪些桌开放着匹配，用 parlor_query 的 rooms（recruitments）。legacy_monopoly 仅兼容旧单厅长局。参数按需查 help。'),
+  nested('parlor_table', 'table', '牌桌操作：open 开桌（matchOpen 开放匹配）、join 入座/快速匹配/分享链接、start 开始、leave 未开局退桌、discovery 设置匹配或招募。join 带 game 就是快速匹配公开厅里主动开放、未坐满的桌；没匹配上会留在原厅。想看哪些桌开放着匹配，用 parlor_query 的 rooms（recruitments）。参数按需查 help。'),
   declared('parlor_game_info'),
   { ...declared('parlor_game_action'), parameters: { ...declared('parlor_game_action').parameters,
     properties: { ...(declared('parlor_game_action').parameters.properties as Record<string, unknown>),

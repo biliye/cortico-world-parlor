@@ -394,7 +394,7 @@ details { margin-block: var(--space-3); }
 /* 品牌行现在是回首页的链接；触屏没有 hover，所以底部另留一条带下划线的文字链接。 */
 .brand:hover, .brand:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
 .join .home-note { margin-top: 20px; }
-/* 字号写在 a 上：父级 .note 的 11px 来自 night.css，改 p 会被它按优先级压回去。 */
+/* 字号写在 a 上：父级 .note 的 11px 来自 play.css，改 p 会被它按优先级压回去。 */
 .join .home-note a {
   display: inline-block;
   padding: 6px 0;

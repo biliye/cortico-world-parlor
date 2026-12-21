@@ -4,4 +4,4 @@ import { PARLOR } from './definition.ts';
 export default PARLOR;
 export { PARLOR };
 export type { ParlorConfigSection } from './config.ts';
-export type { RoomEvent, Seat, WakeTier } from './room/protocol.ts';
+export type { RoomEvent, Seat, WakeTier } from './protocol/protocol.ts';

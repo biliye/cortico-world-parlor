@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LocalHistory } from './local-history.ts';
-import { ParlorHttpError, type ParlorClient } from './room/client.ts';
-import { ARCHIVE_MAX_BYTES, archiveQuery } from './room/archive-protocol.ts';
+import { ParlorHttpError, type ParlorClient } from './client/client.ts';
+import { ARCHIVE_MAX_BYTES, archiveQuery } from './protocol/archive-protocol.ts';
 
 /** Only locally saved material. No network backfill, model calls or mark-as-read here. */
 export function readParentArchive(history: LocalHistory, input: unknown) {

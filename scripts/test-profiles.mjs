@@ -1,27 +1,13 @@
-// Explicit fast suite: newly added tests stay in the full suite until classified.
-export const unitTests = [
-  'activity-timing', 'aeroplane-table', 'aeroplane-view', 'announcement-rules', 'check-release', 'check-web-shapes',
-  'client-redirect', 'club-state', 'ddz-e2e-flow', 'ddz-end-web', 'four-colour-table',
-  'describe-contract', 'doudizhu-assist', 'doudizhu-bot', 'doudizhu-table', 'doudizhu',
-  'focus', 'game-actions', 'game-api', 'games-registry', 'gateway-sse', 'gift-catalog', 'go-table', 'gomoku-table', 'gomoku-view', 'history-panel',
-  'history-sync', 'identity', 'ledger', 'local-history-web', 'local-history', 'mail', 'mahjong-table', 'mentions',
-  'monopoly-activity', 'monopoly-bot', 'monopoly-hardening', 'monopoly-integration',
-  'monopoly-rules', 'monopoly-table', 'monopoly2d-rules', 'monopoly2d-table',
-  'dm-web', 'parent-entry-retry', 'parent-web', 'parlor-patch', 'play-seat-expiry', 'play',
-  'promise-room', 'ratings', 'reconnect', 'replay', 'room-carousel', 'room-write-queue', 'room',
-  'seat-switch', 'social', 'story-editor', 'table-art', 'table-chat', 'table', 'theme-toggle', 'theme',
-  'visibility-interval', 'wake-budget', 'web-player-network', 'welcome', 'werewolf-e2e-flow',
-  'werewolf-rules', 'werewolf-sim', 'werewolf-start-web', 'werewolf-table',
-  'werewolf-web', 'world-room-transition', 'world-support', 'world-table-revision', 'world-wake', 'world',
-  'test-runner', 'tool-contract', 'xiangqi-table',
-].map(name => `tests/${name}.test.ts`);
+import { existsSync } from 'node:fs';
+
+export const unitTests = ['tests/unit/**/*.test.ts'];
 
 export const pgSmokeTests = [
-  'tests/pg-lifecycle-upgrade.test.ts',
-  'tests/lifecycle-account.test.ts',
-  'tests/table-host.test.ts',
-  'tests/ledger-db.test.ts',
-  'tests/pg-test-resources.test.ts',
+  'tests/pg/pg-lifecycle-upgrade.test.ts',
+  'tests/pg/lifecycle-account.test.ts',
+  'tests/pg/table-host.test.ts',
+  'tests/pg/ledger-db.test.ts',
+  'tests/pg/pg-test-resources.test.ts',
 ];
 
 export function planTests(mode = 'unit', filters = []) {
@@ -30,9 +16,16 @@ export function planTests(mode = 'unit', filters = []) {
   if (filters.some(value => value === '--config' || value.startsWith('--config='))) {
     throw new Error('请用 test / test:pg / test:all 选择模式，不覆盖受管测试配置');
   }
-  // Explicit PG file requests through `pnpm test <file>` also use real PG.
-  const paths = filters.filter(value => value.endsWith('.test.ts')).map(value => value.replaceAll('\\','/'));
-  if (mode === 'unit' && paths.some(path => !unitTests.includes(path.startsWith('tests/') ? path : `tests/${path}`))) mode = 'pg';
+  // 兼容原有 tests/name.test.ts 与仅文件名的定向调用。
+  filters = filters.map(value => {
+    if (!value.endsWith('.test.ts')) return value;
+    const file = value.replaceAll('\\', '/').replace(/^\.\//, '').replace(/^tests\//, '');
+    if (/^(unit|pg)\//.test(file)) return 'tests/' + file;
+    if (file.includes('/')) return value;
+    return ['unit', 'pg'].map(dir => `tests/${dir}/${file}`).find(existsSync) ?? value;
+  });
+  const paths = filters.filter(value => value.endsWith('.test.ts'));
+  if (mode === 'unit' && paths.some(file => !file.startsWith('tests/unit/'))) mode = 'pg';
   const targeted = paths.length > 0;
   return {
     mode,

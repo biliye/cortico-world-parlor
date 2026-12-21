@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ACTIVITY_TOOL_PARAMETERS, ActivitySurveyFlow } from '../../../src/activity-survey-session.ts';
+import { ACTIVITY_TOOL_PARAMETERS, ActivitySurveyFlow } from '../../../src/client/activity-survey-session.ts';
 import { ParentKeyUnavailable, ParlorSession, type ParlorOptions, type StateStore } from './session.ts';
 import { ParlorWatch } from './watch.ts';
-import { ParlorHttpError } from '../../../src/room/client.ts';
-import { STORY_ACTIONS, STORY_BLOCK_SCHEMA } from '../../../src/room/story-protocol.ts';
-import type { ActionRequest } from '../../../src/room/protocol.ts';
+import { ParlorHttpError } from '../../../src/client/client.ts';
+import { STORY_ACTIONS, STORY_BLOCK_SCHEMA } from '../../../src/protocol/story-protocol.ts';
+import type { ActionRequest } from '../../../src/protocol/protocol.ts';
 
 export const name = 'cortico-parlor-dsh';
 export const inject = ['tools', 'credentials', 'profileContext', 'agents'];

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { StoryChatPage } from '../../src/room/story-protocol.ts';
+import type { StoryChatPage } from '../../src/protocol/story-protocol.ts';
 import { api, ApiError } from '../api/client.ts';
 
 const props = defineProps<{ live?: StoryChatPage; archiveId?: string; status?: string }>();

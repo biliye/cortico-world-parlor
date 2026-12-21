@@ -4,7 +4,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const { version } = JSON.parse(read('../package.json'));
 const check = process.argv.includes('--check');
 const targets = [
-  ['../src/room/client.ts', /(?<=PARLOR_CLIENT_VERSION = ')[^']+/g],
+  ['../src/client/client.ts', /(?<=PARLOR_CLIENT_VERSION = ')[^']+/g],
   ['../src/web/play.html', /(?<=[?&]v=)[^"'&\s]+/g],
   ['../src/web/parent.html', /(?<=[?&]v=)[^"'&\s]+/g],
   ['../src/web/support.html', /(?<=[?&]v=)[^"'&\s]+/g],
@@ -27,6 +27,10 @@ for (const [path, pattern] of targets) {
   }
   if (path.endsWith('.html')) {
     const html = (check ? before : after).replace(/<!--[\s\S]*?-->/g, '');
+    if (path.endsWith('/identity.html') && !html.includes('/play/assets/identity.css?v=' + version)) {
+      console.error('identity.html 必须引用带版本的独立样式 identity.css');
+      process.exitCode = 1;
+    }
     for (const match of html.matchAll(/<(?:link|script)\b[^>]*?\s(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
       const raw = match[1] ?? match[2] ?? match[3] ?? '';
       if (!assetPrefixes.some(prefix => raw.startsWith(prefix))) continue;

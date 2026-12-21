@@ -102,10 +102,6 @@ const turnNo = computed(() => Number(table.value.turnNo) || 0);
 const round = computed(() => Number(table.value.round) || 0);
 const totalRounds = computed(() => Number(table.value.totalRounds) || 6);
 const currentSeat = computed<M2dSeat | null>(() => seats.value.find((seat) => seat.id === table.value.turn) ?? null);
-const pendingCell = computed<M2dCell | null>(() => {
-  const index = table.value.pending;
-  return index === undefined ? null : cells.value.find((cell) => cell.index === index) ?? null;
-});
 
 const submitting = ref(false);
 

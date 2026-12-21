@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { GIFTS } from '../../src/room/gifts/catalog.ts';
+import { GIFTS } from '../../src/protocol/gifts/catalog.ts';
 import {
   STORY_CHAT_LIMIT, STORY_NOTE_LIMIT, STORY_IMAGE_CAPABILITY, STORY_TITLE_LIMIT, STORY_VISITOR_ID, type StoryArchive, type StoryCursor,
   type StoryPage, type StoryState, type StorySummary,
-} from '../../src/room/story-protocol.ts';
+} from '../../src/protocol/story-protocol.ts';
 import StoryEditor from '../components/StoryEditor.vue';
 import StoryParts from '../components/StoryParts.vue';
 import { api, ApiError, fetchHealth } from '../api/client.ts';

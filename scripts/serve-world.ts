@@ -13,10 +13,10 @@
  */
 import { randomBytes } from 'node:crypto';
 import { DEFAULT_SERVER_URL } from '../src/config.ts';
-import { parseActivitySchedule } from '../src/room/activity-hall-db.ts';
-import { DEFAULT_ACCOUNT_LIMIT } from '../src/room/coo-account-db.ts';
-import { parseStorageKind } from '../src/room/storage/open.ts';
-import { WorldServer } from '../src/room/world-server.ts';
+import { parseActivitySchedule } from '../src/gateway/db/activity-hall-db.ts';
+import { DEFAULT_ACCOUNT_LIMIT } from '../src/gateway/db/coo-account-db.ts';
+import { parseStorageKind } from '../src/gateway/storage/open.ts';
+import { WorldServer } from '../src/gateway/world-server.ts';
 
 const args = new Map<string, string>();
 for (let index = 2; index < process.argv.length; index += 2) {

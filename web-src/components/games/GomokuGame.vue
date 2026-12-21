@@ -40,7 +40,6 @@ const ended = computed(() => table.value.status === 'ended');
 const mySeat = computed(() => table.value.seats?.find(seat => seat.id === props.view.me.id));
 const myColor = computed(() => mySeat.value?.color ?? null);
 const moveCount = computed(() => table.value.board?.filter(cell => cell !== 0).length || 0);
-const actor = computed(() => table.value.seats?.find(seat => seat.id === table.value.turn)?.name);
 const winnerName = computed(() => table.value.seats?.find(seat => seat.id === table.value.winner)?.name);
 const hint = computed(() => (hintIndex.value >= 0 ? hints.value[hintIndex.value] ?? null : null));
 const ghost = computed(() => {

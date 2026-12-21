@@ -1,11 +1,12 @@
+import { gameSpecById } from '../../../src/protocol/game-specs.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { ParlorClient, ParlorHttpError, readStory } from '../../../src/room/client.ts';
-import type { ActivitySurveyFlow } from '../../../src/activity-survey-session.ts';
+import { ParlorClient, ParlorHttpError, readStory } from '../../../src/client/client.ts';
+import type { ActivitySurveyFlow } from '../../../src/client/activity-survey-session.ts';
 import { DEFAULT_INVITE_CODE, DEFAULT_ROOM_ID, DEFAULT_SERVER_URL } from '../../../src/config.ts';
-import { identityOrigin } from '../../../src/room/identity-protocol.ts';
-import type { CooIdentity } from '../../../src/room/identity.ts';
-import type { ActionRequest, JoinResponse, Seat } from '../../../src/room/protocol.ts';
-import type { GameQuery } from '../../../src/room/game-api.ts';
+import { identityOrigin } from '../../../src/protocol/identity-protocol.ts';
+import type { CooIdentity } from '../../../src/client/identity.ts';
+import type { ActionRequest, JoinResponse, Seat } from '../../../src/protocol/protocol.ts';
+import type { GameQuery } from '../../../src/protocol/game-api.ts';
 import type { WatchState } from './watch.ts';
 
 export interface ParlorOptions {
@@ -303,7 +304,7 @@ export class ParlorSession {
         const joinable = table.status === 'open' && !table.frozen
           && (openDeadline === undefined || openDeadline > view.now)
           && (capacity === undefined || occupied === undefined || occupied < capacity);
-        return { id, game: table.game, label: table.label, status: table.status, host: table.host,
+        return { id, game: table.game, label: table.label ?? gameSpecById(table.game)?.label, status: table.status, host: table.host,
           occupied, capacity, joinable, mine: id !== undefined && id === view.tablePrivate?.tableId,
           deadline: openDeadline ?? table.deadline };
       });

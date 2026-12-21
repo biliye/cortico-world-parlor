@@ -1,7 +1,7 @@
 import type { Disposable, WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
 import qrcode from 'qrcode-generator';
-import type { ParlorMobileLogin, ParlorParentProfile } from '../room/client.ts';
-import { MAX_DISPLAY_NAME } from '../room/name-length.ts';
+import type { ParlorMobileLogin, ParlorParentProfile } from '../client/client.ts';
+import { MAX_DISPLAY_NAME } from '../protocol/name-length.ts';
 import './account.css';
 
 interface AccountPanelInfo {

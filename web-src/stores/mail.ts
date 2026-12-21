@@ -1,8 +1,7 @@
 /** 信箱：最近 12 封（含已读）；标已读、处理私密客厅邀请。 */
 import { ref } from 'vue';
-import type { MailReadResult } from '../../src/room/mail.ts';
+import type { MailReadResult } from '../../src/protocol/mail.ts';
 import { api } from '../api/client.ts';
-import { refreshSnapshot } from './parlor.ts';
 
 export interface MailItem {
   id: string;
@@ -65,7 +64,6 @@ export async function markAllRead(): Promise<MailReadResult | undefined> {
   unread.value = result.remaining;
   await loadMail(true);
   if (current !== epoch) return;
-  void refreshSnapshot().catch(() => {});
   return result;
 }
 

@@ -64,7 +64,7 @@ function buildView(): GameView {
     && Array.isArray((event.data as Record<string, unknown> | undefined)?.revealed)
     && matchesTable(event, tableId)) || null;
   const recent = log.value.filter((event) => matchesTable(event, tableId)
-    && (String(event.type || '').startsWith('parlor.table.') || String(event.type || '').startsWith('parlor.monopoly.')))
+    && (String(event.type || '').startsWith('parlor.table.')))
     .slice(-4);
   return {
     table: current,

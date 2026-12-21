@@ -10,7 +10,7 @@ const operations: Record<string, [string, string]> = {
   parlor_invite: ['parlor_room', 'invite'], parlor_invite_accept: ['parlor_room', 'accept'], parlor_invite_decline: ['parlor_room', 'decline'],
   parlor_table_open: ['parlor_table', 'open'], parlor_table_join: ['parlor_table', 'join'],
   parlor_table_start: ['parlor_table', 'start'], parlor_table_leave: ['parlor_table', 'leave'],
-  parlor_table_discovery: ['parlor_table', 'discovery'], parlor_monopoly: ['parlor_table', 'legacy_monopoly'],
+  parlor_table_discovery: ['parlor_table', 'discovery'],
 };
 const games: Record<string, [string, string | null]> = {
   parlor_table_action: ['dice', 'action'], parlor_ddz_action: ['ddz', 'move'],

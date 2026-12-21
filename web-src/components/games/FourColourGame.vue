@@ -2,16 +2,14 @@
 import { computed, ref, watch } from 'vue';
 import {
   COLOUR_LABELS, FOUR_COLOURS, fourColourFaceText, type FourColour,
-} from '../../../src/room/games/four-colour-rules.ts';
-import type { FourColourTable } from '../../../src/room/games/four-colour-table.ts';
+} from '../../../src/protocol/games/four-colour-rules.ts';
+import type { FourColourPublic as PublicTable, FourColourPrivate as PrivateTable } from '../../../src/protocol/games/four-colour-views.ts';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
 import { initialOf } from '../../lib/text.ts';
 import FourColourCard from './FourColourCard.vue';
 import TableSpeech from './TableSpeech.vue';
 
 const props = defineProps<{ view: GameView; ctx: GameCtx }>();
-type PublicTable = ReturnType<FourColourTable['public']>;
-type PrivateTable = NonNullable<ReturnType<FourColourTable['view']>>;
 
 const table = computed(() => props.view.table as unknown as PublicTable);
 const mine = computed(() => props.view.priv as PrivateTable | null);

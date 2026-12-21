@@ -1,0 +1,30 @@
+/**
+ * PostgreSQL 参数归一化与结果归一化。
+ *
+ * - 布尔统一成 0/1：库里的布尔列全是 INTEGER 型（is_refill/is_bot/auto），
+ *   PG 里也是 SMALLINT，所以不能把 true 直接绑进去。
+ */
+
+import type { SqlParam } from './types.ts';
+
+export const normalizeParams = (params: SqlParam[]): SqlParam[] => params.map((value) => {
+  if (value === undefined) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  return value;
+});
+
+/**
+ * 业务用 0/1 表示布尔值。PG 会把布尔表达式（`x IS NULL`、`EXISTS(...)`）返回成 true/false，在这里统一转换。
+ */
+export const normalizeRow = <T>(
+  row: Record<string, unknown>,
+  fields?: ReadonlyArray<{ name: string; dataTypeID: number }>,
+): T => {
+  const jsonColumns = new Set(fields?.filter((field) => field.dataTypeID === 114 || field.dataTypeID === 3802)
+    .map((field) => field.name));
+  for (const key of Object.keys(row)) {
+    const value = row[key];
+    if (typeof value === 'boolean' && !jsonColumns.has(key)) row[key] = value ? 1 : 0;
+  }
+  return row as T;
+};

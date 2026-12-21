@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fourColourFaceText, type FourColourFace } from '../../../src/room/games/four-colour-rules.ts';
+import { fourColourFaceText, type FourColourFace } from '../../../src/protocol/games/four-colour-rules.ts';
 
 defineProps<{ face?: FourColourFace }>();
 </script>

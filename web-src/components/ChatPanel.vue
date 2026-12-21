@@ -18,7 +18,7 @@ import {
   acceptInvite, declineInvite, error as mailError, inviteErrorText, items as mailItems,
   loadMail, loading as mailLoading, markAllRead, unread as mailUnread,
 } from '../stores/mail.ts';
-import { act, activeTable, goRoom, log, myTable, snapshot, tableChatAvailable as tableOpen, tableIdOf } from '../stores/parlor.ts';
+import { act, activeTable, goRoom, log, myTable, refreshSnapshot, snapshot, tableChatAvailable as tableOpen, tableIdOf } from '../stores/parlor.ts';
 import { seat } from '../stores/session.ts';
 import { showToast } from '../stores/ui.ts';
 import { enterDivination } from '../stores/view.ts';
@@ -111,7 +111,9 @@ async function readAll(): Promise<void> {
   readingAll.value = true;
   try {
     const result = await markAllRead();
-    if (result) showToast(`已标记 ${result.changed} 封，剩余 ${result.remaining} 封未读。`);
+    if (!result) return;
+    void refreshSnapshot().catch(() => {});
+    showToast(`已标记 ${result.changed} 封，剩余 ${result.remaining} 封未读。`);
   } catch (caught) {
     showToast((caught as Error).message || '标不上已读', 'bad');
   } finally {

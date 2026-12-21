@@ -10,7 +10,7 @@ import {
   type ActivityRole,
   type ActivitySurveyResponse,
   type ActivitySurveySession,
-} from '../../src/room/activity-survey-protocol.ts';
+} from '../../src/protocol/activity-survey-protocol.ts';
 import { ApiError, timeoutSignal } from '../api/client.ts';
 import ActivitySurveyForm from '../components/ActivitySurveyForm.vue';
 import Icon from '../components/Icon.vue';

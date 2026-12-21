@@ -16,8 +16,8 @@ import { divinationAvailable, readView, view, wantHall } from './stores/view.ts'
 import JoinView from './views/JoinView.vue';
 import LobbyView from './views/LobbyView.vue';
 import RoomView from './views/RoomView.vue';
-import { ACTIVITY_HALL_CAPABILITY } from '../src/room/activity-survey-protocol.ts';
-import { DIVINATION_CAPABILITY, DIVINATION_ROOM } from '../src/room/divination-protocol.ts';
+import { ACTIVITY_HALL_CAPABILITY } from '../src/protocol/activity-survey-protocol.ts';
+import { DIVINATION_CAPABILITY, DIVINATION_ROOM } from '../src/protocol/divination-protocol.ts';
 import { deferredView } from './lib/deferred-view.ts';
 import { parseGuestInvite, wantsWebEntry } from './lib/entry.ts';
 

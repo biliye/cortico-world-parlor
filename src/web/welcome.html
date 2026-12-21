@@ -12,7 +12,7 @@
   主视觉：一张大厅（茶室）实景图，装在切角画框里，右侧出血到视口边；玩法名做成跑马灯。
   玩法屏：点玩法按钮从弹层里打开这一玩法的完整规则；
         规则不占版面，所以整屏都能滚，弹层里的正文自己滚。
-        内容由 src/room/game-rules-doc.ts 生成，别手改 rules / rules-dialog 标记之间那两段。
+        内容由 src/gateway/game-rules-doc.ts 生成，别手改 rules / rules-dialog 标记之间那两段。
   动效：封面会名逐字推出来，滚动时整块上移、淡出（--sc 由脚本写）；
         大厅实景跟着滚到眼前慢慢回正（--hall）；每屏滚出去时，内容比屏框早一步
         上移、淡下去（--out），换屏不是两张纸在平移；顶栏下沿一条线标着读到哪儿了；
@@ -180,7 +180,7 @@
         <h2 class="ef-bar-title">玩法一览</h2>
         <p class="lead">点任意玩法查看规则、胜负条件和超时处理。每种玩法都能在网页开桌。人数够了就开局，等人时可以先聊会儿。</p>
         <!-- 玩法列表与规则面板由 scripts/build-welcome-rules.ts 从
-             src/room/game-rules-doc.ts 生成，别直接改这两个标记之间的内容。
+             src/gateway/game-rules-doc.ts 生成，别直接改这两个标记之间的内容。
              无脚本时规则全部展开，脚本跑起来才收成一块一块的页签。 -->
         <!-- rules:begin -->
         <ol class="rule-grid" aria-label="选一种玩法看规则">
