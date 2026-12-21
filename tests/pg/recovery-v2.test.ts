@@ -75,13 +75,6 @@ const until = async (check: () => boolean | Promise<boolean>, timeoutMs = 4_000)
   throw new Error('等待超时');
 };
 
-const myTable = async (app: WorldServer, token: string) => {
-  const snap = await get(app.url, '/v1/room?limit=1', bearer(token));
-  const priv = snap.body.tablePrivate as { tableId?: string; revision?: number } | null;
-  if (!priv?.tableId) return null;
-  return { id: priv.tableId, revision: priv.revision as number };
-};
-
 const roomAction = async (app: WorldServer, room: string, token: string, body: unknown) => (
   post(app.url, `/v1/rooms/${room}/action`, body, bearer(token))
 );

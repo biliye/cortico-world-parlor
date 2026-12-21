@@ -15,7 +15,6 @@ const A = 'coo-aaaaaaaa';
 const B = 'coo-bbbbbbbb';
 const C = 'coo-cccccccc';
 const D = 'coo-dddddddd';
-const E = 'coo-eeeeeeee';
 
 let dir: string | undefined;
 let server: WorldServer | undefined;

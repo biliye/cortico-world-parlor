@@ -404,7 +404,7 @@ describe('回执与硬时点', () => {
       const client = new ParlorClient(server.url);
       const rich = new ParlorClient(server.url, { cooId: 'coo-receipttest', cooSecret: 'secret-for-receipt-test' });
       const a = await rich.join('inv', { name: '阿岚' });
-      const b = await client.join('inv', { name: '小满' });
+      await client.join('inv', { name: '小满' });
 
       const said = await client.action(a.token, { type: 'say', text: '有回执吗' });
       expect(said.seq).toBeGreaterThan(0);

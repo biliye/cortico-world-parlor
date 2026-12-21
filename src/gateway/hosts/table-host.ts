@@ -21,7 +21,7 @@ import {
 import { open, join, rematch, joinLocked, discovery, leave, start } from './table-seating.ts';
 import { act, say, markAuto, voidTable } from './table-actions.ts';
 import { tick, tableDue, nextWakeAt, commitTick, recordStep, mailOfflineReminder, appendTableEvent } from './table-clock.ts';
-import { settlementDeps, recoveryDeps, abort, refund, recoverLiveTables, hydrate, withCurrentNames } from './table-restore.ts';
+import { settlementDeps, recoveryDeps, abort, recoverLiveTables, hydrate, withCurrentNames } from './table-restore.ts';
 import {
   replayReceipt, storeReceipt, finalization, insertBotSeats, insertTableSeat, seatCount,
   nextPosition, markTableSeatLeft, markTableSeatsLeft, tableSeatRows, insertTableRow,
@@ -379,7 +379,6 @@ class TableHost {
   settlementDeps = settlementDeps;
   recoveryDeps = recoveryDeps;
   abort = abort;
-  private refund = refund;
   private recoverLiveTables = recoverLiveTables;
   private hydrate = hydrate;
   withCurrentNames = withCurrentNames;
@@ -474,25 +473,6 @@ class TableHost {
 
   async seatName(seatId: string): Promise<string> {
     return (await this.seatById(seatId))?.name ?? '';
-  }
-
-  /** 开局那一刻的真人席位（脚本陪练不算）。 */
-  private async realPlayers(table: LiveTable): Promise<Array<{ seatId: string; cooId: string; name: string }>> {
-    const view = table.engine.public() as { seats?: Array<{ id?: unknown; name?: unknown }> };
-    const names = new Map<string, string>();
-    for (const seat of view.seats ?? []) {
-      if (typeof seat.id === 'string' && typeof seat.name === 'string') names.set(seat.id, seat.name);
-    }
-    const players: Array<{ seatId: string; cooId: string; name: string }> = [];
-    for (const row of await this.tableSeatRows(table.id)) {
-      if (row.left_at !== null || row.coo_id === null) continue;
-      players.push({
-        seatId: row.seat_id,
-        cooId: row.coo_id,
-        name: (await this.seatById(row.seat_id))?.name ?? names.get(row.seat_id) ?? '席位',
-      });
-    }
-    return players;
   }
 
   async rosterOf(engine: TableEngine): Promise<string[]> {

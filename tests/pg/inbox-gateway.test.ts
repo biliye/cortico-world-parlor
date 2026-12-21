@@ -179,7 +179,7 @@ describe('统一 inbox 网关（真实 PG）', () => {
   });
 
   it('当天 10 点后补发：省略 publishAt 的重试沿用已存时刻，不会被判成改了字段', async () => {
-    const { client } = await start();
+    await start();
     const base = { issueDate: '2026-11-09', title: '今天的茶馆', summary: '摘要', body: '正文' };
     const first = await publish(base);
     expect(first.status).toBe(200);

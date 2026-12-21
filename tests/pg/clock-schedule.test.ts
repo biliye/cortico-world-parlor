@@ -2,13 +2,10 @@
  * 时钟按需调度（M2 第三段）：
  * - 引擎给出「下一次真的会推进」的时刻，没到点的桌 tick 直接跳过（不 hydrate、不查库）；
  * - 狼人杀给的是最早的内部节点（夜晚 A 段结束），不是公开的天亮截止；
- * - 客厅把牌桌、承诺到期、补给扫描三路的下一拍合起来交给网关；
+ * - 客厅将牌桌的下一拍交给网关；
  * - 网关睡到那一拍；动作提交后会 poke 一下，不必等满兜底。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { type Db } from '../../src/gateway/db/db.ts';
 import { RoomHost } from '../../src/gateway/hosts/room-host.ts';
 import { createRoom, getRoom } from '../../src/gateway/db/room-seat-db.ts';

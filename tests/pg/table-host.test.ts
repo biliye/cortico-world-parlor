@@ -537,7 +537,7 @@ describe('客厅牌桌（快局大富翁）', () => {
     await enter(host, C, '小柚');
     await enter(host, D, '小禾');
 
-    const opened = await host.openTable(A, { game: 'monopoly2d' }, 'm2d-open');
+    await host.openTable(A, { game: 'monopoly2d' }, 'm2d-open');
     await host.joinTable(B);
     await host.joinTable(C);
     await host.joinTable(D);

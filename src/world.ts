@@ -26,7 +26,7 @@ import {
 } from './world/support.ts';
 import {
   tools, groupOperation, operationTools, supportRequest, readNews, look, formatSnapshot, say,
-  tableSay, whisper, sendGift, eatGift, readGifts, makePromise, answerPromise, readMail, readLedger,
+  tableSay, whisper, sendGift, eatGift, readGifts, readMail, readLedger,
   readAccountHistory, syncLocation, readReplay, ledgerTime, ledgerDay, setTier,
 } from './world/tools.ts';
 import { webUi, accountPanel, saveSeatName } from './world/webui.ts';
@@ -811,8 +811,6 @@ class ParlorWorld implements World {
   sendGift = sendGift;
   eatGift = eatGift;
   readGifts = readGifts;
-  private makePromise = makePromise;
-  private answerPromise = answerPromise;
   readMail = readMail;
   readLedger = readLedger;
   readAccountHistory = readAccountHistory;

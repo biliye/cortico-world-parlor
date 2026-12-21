@@ -387,7 +387,7 @@ describe('狼人杀 · 宿主层', () => {
     expect((await action(fixture, seer!, { move: 'inspect', target: inspectTarget })).error).toBeUndefined();
 
     const turnsOf = async (cooId: string): Promise<Array<Record<string, unknown>>> => {
-      const seatId = (await fixture.host.seatOf(cooId))!.id;
+      expect(await fixture.host.seatOf(cooId)).toBeTruthy();
       return (await fixture.host.history(cooId, { since: 0, limit: 200 }))
         .filter((event) => event.type === 'parlor.table.turn') as unknown as Array<Record<string, unknown>>;
     };
@@ -861,7 +861,7 @@ describe('狼人杀 · 宿主层', () => {
     const file = join(dir, 'parlor.db');
     const fixture = await setup(file);
     await enterAll(fixture);
-    const extraSeats = await joinExtras(fixture);
+    await joinExtras(fixture);
     const tableId = await openWerewolf(fixture);
     await startTable(fixture, tableId);
     fixture.clock.now += 20_000;

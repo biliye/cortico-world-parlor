@@ -33,7 +33,7 @@ const start = async () => {
 
 describe('轻量增量补档真实 HTTP + PostgreSQL', () => {
   it('正序分页与旧回放拥有相同历史权限，离席区间不补公共消息，重进仍能补获准的桌聊/私聊', async () => {
-    const { clients: [a, b, c], seats: [sa, sb], events, identities } = await start();
+    const { clients: [a, , c], seats: [sa, sb], events, identities } = await start();
     const say = (text: string) => events.append('lobby', { type: 'parlor.say', ts: Date.now(),
       from: sb.seat.id, scope: { kind: 'room' }, text });
     await say('在场时可见');

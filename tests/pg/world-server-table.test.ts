@@ -231,7 +231,7 @@ describe('WorldServer 大厅、邀请与网页', () => {
 
   it('定向邀请：目标收到一条 invite 事件与一封信；可以顺着邀请换房', async () => {
     const app = await start();
-    const a = await enter(app, A, '阿岚');
+    await enter(app, A, '阿岚');
     const b = await enter(app, B, '小满');
     const created = await post(app.url, '/v1/rooms', { name: '可可厅', visibility: 'public' }, cooHeaders(A));
     const roomId = (created.body.room as { id: string }).id;

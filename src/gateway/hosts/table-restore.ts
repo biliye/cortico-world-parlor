@@ -1,6 +1,6 @@
 import { gameById } from '../games/registry.ts';
 import type { TableEngine } from '../../protocol/table-engine.ts';
-import { abortTable, recordTableRefund, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
+import { abortTable, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
 import { hydrateTableRow, recoverRoomTables, type TableRecoveryDeps } from './table-recovery.ts';
 import type { TableHostContext } from './table-host.ts';
 
@@ -40,10 +40,6 @@ export function recoveryDeps(this: TableHostContext): TableRecoveryDeps {
 
 export function abort(this: TableHostContext, table: LiveTable, reason: 'timeout' | 'error' | 'offline' | 'restart', text: string): Promise<void> {
   return abortTable(this.settlementDeps(), table, reason, text);
-}
-
-export function refund(this: TableHostContext, table: { id: string }, reason: string, now: number): Promise<void> {
-  return recordTableRefund(this.settlementDeps(), table, reason, now);
 }
 
 // —— 恢复 ——

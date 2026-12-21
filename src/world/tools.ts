@@ -282,44 +282,6 @@ export async function readGifts(this: ParlorWorldContext, args: Record<string, u
   }
 }
 
-export async function makePromise(this: ParlorWorldContext, args: Record<string, unknown>): Promise<string | ToolOutcome> {
-  if (!this.client || !this.token) return this.failed('还没连上客厅');
-  const to = String(args.to ?? '').trim();
-  const text = String(args.text ?? '').trim();
-  if (!to) return this.failed('要对谁承诺？给个席位名字或 id');
-  if (!text) return this.failed('承诺要有内容');
-  const due = args.due === undefined || args.due === null ? undefined : String(args.due);
-  if (due !== undefined && Number.isNaN(Date.parse(due))) return this.failed('截止时间写成日期，例如 2026-11-01');
-  try {
-    const result = await this.client.action(this.token, {
-      type: 'promise', to, text, ...(due ? { due } : {}),
-    }, this.roomArg());
-    return this.receipt(
-      result,
-      `承诺已经记下${due ? `（${due} 前）` : ''}，正在等对方回应。`,
-    );
-  } catch (error) {
-    return this.failed(messageOf(error));
-  }
-}
-
-export async function answerPromise(this: ParlorWorldContext, args: Record<string, unknown>): Promise<string | ToolOutcome> {
-  if (!this.client || !this.token) return this.failed('还没连上客厅');
-  const id = String(args.id ?? '').trim();
-  const action = String(args.action ?? '');
-  if (!id) return this.failed('要回应哪一条？用 parlor_query {op:"account"} 看未了结里的 id');
-  if (action !== 'accept' && action !== 'decline' && action !== 'done' && action !== 'cancel') {
-    return this.failed('action 只能是 accept、decline、cancel 或 done');
-  }
-  try {
-    const result = await this.client.action(this.token, { type: 'respond', id, action }, this.roomArg());
-    const said = { accept: '答应了', decline: '拒绝了', cancel: '撤回了', done: '了结了' }[action];
-    return this.receipt(result, `${said}这条承诺。`);
-  } catch (error) {
-    return this.failed(messageOf(error));
-  }
-}
-
 export async function readMail(this: ParlorWorldContext, args: Record<string, unknown>): Promise<string | ToolOutcome> {
   const { client, token } = this;
   if (!client || (!token && !this.multiRoom)) return this.failed('还没连上客厅');

@@ -180,7 +180,7 @@ describe('网页私聊', () => {
     const b = 'coo-dmtest00002';
     const c = 'coo-dmtest00003';
     await joinRoom(app, a, '小满');
-    const bToken = await joinRoom(app, b, '阿岚');
+    await joinRoom(app, b, '阿岚');
     const cToken = await joinRoom(app, c, '小柚');
 
     // C 先离开，模拟离线。

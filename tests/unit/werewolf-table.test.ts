@@ -359,7 +359,6 @@ describe('狼人杀引擎', () => {
     const allHumans = makeRig(7, 9);
     expect(() => allHumans.table.start('s1', allHumans.clock.now)).toThrow(/至少一只 Coo/);
     // 旧版 Coo 被点名。
-    const stale = makeRig(7, 1);
     // s9 的版本换成旧的：直接改引擎内部太脏——用 join 的参数重新构造一张桌。
     const staleTable = new WerewolfTable({
       host: { id: 's1', name: NAMES[0], kind: 'human', clientVersion: '0.29.0' },
@@ -958,7 +957,6 @@ describe('狼人杀引擎', () => {
   it('历史查询：按天/按人过滤；终局前不给死因；review 只给参与者且已终局', () => {
     const rig = makeRig(131, 1);
     startGame(rig);
-    const seer = idWithRole(rig, 'seer');
     runNightA(rig, { kill: null, inspect: 2 });
     runNightB(rig, { choice: 'none' });
     runSpeeches(rig, (no) => (no === 1 ? `一号的发言` : ''));

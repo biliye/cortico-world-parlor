@@ -829,26 +829,9 @@ export class RoomHost {
     await this.tableHost.tick();
   }
 
-  /**
-   * 下一次这个客厅需要被推一下的时刻：牌桌到点、承诺到期、下一次补给扫描。
-   * 都没有就是 undefined——网关据此决定睡到什么时候。
-   */
+  /** 返回所有牌桌最近的截止时间，没有待处理的牌桌则返回 undefined。 */
   async nextWakeAt(now = this.now()): Promise<number | undefined> {
     return this.tableHost.nextWakeAt(now);
-  }
-
-  /** 最早一条还没了结的承诺什么时候到期；一条索引查询。 */
-  private async nextPromiseAt(): Promise<number | undefined> {
-    const row = await this.db.prepare(
-      `SELECT MIN(e.due_at) AS at FROM ledger_entries e
-        WHERE e.kind = 'promise' AND e.room_id = ? AND e.due_at IS NOT NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM ledger_entries s
-             WHERE s.ref_entry_id = e.id AND s.kind IN ('settle','decline','cancel','default')
-          )`,
-    ).get(this.roomId) as { at: number | null } | undefined;
-    const at = row && row.at !== null && row.at !== undefined ? Number(row.at) : NaN;
-    return Number.isFinite(at) ? at : undefined;
   }
 
   // —— 账本：礼物 / 承诺 / 回应 ——
