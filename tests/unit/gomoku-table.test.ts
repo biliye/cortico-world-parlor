@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GOMOKU_SIZE } from '../../src/protocol/games/gomoku-rules.ts';
+import { bestLine, GOMOKU_SIZE, index } from '../../src/protocol/games/gomoku-rules.ts';
 import { GomokuTable } from '../../src/gateway/games/gomoku-table.ts';
 import { gameActionBody } from '../../src/protocol/game-api.ts';
 import { gameById } from '../../src/gateway/games/registry.ts';
@@ -18,7 +18,8 @@ function started(firstHand = 0) {
   return table;
 }
 
-function playThreat(blackMoves: Array<[number, number]>, whiteMoves = blackMoves.slice(1).map((_, i) => [i * 2, 12])) {
+// 默认陪走分散在两列，避免白棋隔格排成一列后补出双赢点。
+function playThreat(blackMoves: Array<[number, number]>, whiteMoves = blackMoves.slice(1).map((_, i) => [i * 2, 12 + i % 2])) {
   const table = started();
   blackMoves.forEach(([row, col], i) => {
     table.act(black.id, { row, col }, 1001);
@@ -93,7 +94,7 @@ describe('五子棋牌桌', () => {
   });
 
   it('活三单独提示，优先封两端，并保留冲四抢先手的建议', () => {
-    const table = playThreat([[1, 2], [1, 3], [1, 4], [12, 12]], [[8, 7], [8, 8], [8, 10]]);
+    const table = playThreat([[1, 2], [1, 3], [1, 4], [8, 6]], [[8, 7], [8, 8], [8, 10]]);
     const view = table.view(white.id)!;
     expect(view.warning).toMatchObject({ level: 'block', text: expect.stringContaining('不堵就被连成五') });
     expect(view.hints.slice(0, 2)).toEqual([5, 1].map(col => ({ row: 1, col, reason: '封堵对方活三', level: 'block' })));
@@ -103,8 +104,34 @@ describe('五子棋牌桌', () => {
     expect(table.tick(1101)?.events[0]?.data).toMatchObject({ move: { row: 1, col: 5 } });
 
     // 靠边的活三还有一个能封住活四的外端，第三条仍留给冲四。
-    const edge = playThreat([[1, 1], [1, 2], [1, 3], [12, 12]], [[8, 7], [8, 8], [8, 10]]);
+    const edge = playThreat([[1, 1], [1, 2], [1, 3], [8, 6]], [[8, 7], [8, 8], [8, 10]]);
     expect(edge.view(white.id)?.hints.map(hint => hint.reason)).toEqual(['封堵对方活三', '封堵对方活三', '冲四抢先手']);
+  });
+
+  it('#188 第十一手优先活四，胜过封活三和单头冲四', () => {
+    const table = playThreat([[5, 7], [5, 8], [5, 10], [6, 8], [7, 8]], [[9, 6], [9, 7], [9, 8], [8, 8]]);
+    table.act(white.id, { row: 3, col: 7 }, 1001);
+    const hint = table.view(black.id)!.hints[0]!;
+    expect(hint).toMatchObject({ row: 5, col: 9, level: 'shape', reason: expect.stringContaining('必胜') });
+    expect(table.privateText(black.id)).toContain(`(5,9) ${hint.reason}`);
+    const winsAfter = (row: number, col: number) => {
+      const board = [...table.public().board];
+      board[index(row, col)] = 1;
+      return board.flatMap((cell, i) => {
+        const point = { row: Math.floor(i / GOMOKU_SIZE), col: i % GOMOKU_SIZE };
+        return !cell && bestLine(board, point, 1).length >= 5 ? [point] : [];
+      });
+    };
+    expect(winsAfter(5, 9)).toEqual([{ row: 5, col: 6 }, { row: 5, col: 11 }]);
+    expect(winsAfter(4, 8)).toEqual([{ row: 3, col: 8 }]);
+  });
+
+  it('无活三时也能找到跨线双四，同一空点出现在两个五格窗口只算一次', () => {
+    const fork = playThreat([[7, 3], [3, 7], [0, 0], [0, 2], [0, 4], [0, 6], [0, 8]],
+      [[7, 4], [7, 5], [7, 6], [4, 7], [5, 7], [6, 7]]);
+    expect(fork.view(white.id)!.hints[0]).toMatchObject({ row: 7, col: 7, reason: expect.stringContaining('必胜') });
+    const shared = playThreat([[1, 2], [1, 3], [1, 4], [0, 0], [0, 2]], [[8, 4], [8, 5], [8, 8], [8, 9]]);
+    expect(shared.view(white.id)!.hints.map(hint => hint.reason)).toEqual(['封堵对方活三', '封堵对方活三', '冲四抢先手']);
   });
 
   it('双活三和四三各自标红，四三仍优先封下一手连五', () => {

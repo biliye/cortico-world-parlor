@@ -77,23 +77,24 @@ function findOpenThrees(board: readonly number[], color: Color): OpenThree[] {
   return threes;
 }
 
-function makesFour(board: readonly number[], { row, col }: Point, color: Color): boolean {
-  // 包含本手的五格里，有三颗己方棋子和一个空位即可冲四，空位也可以在中间。
+function countWinningContinuations(board: readonly number[], { row, col }: Point, color: Color): number {
+  // 双方都没有即胜点时，新赢点必在经过本手的五格里。重叠窗口可能指向同一个缺口。
+  const wins = new Set<number>();
   for (const [dr, dc] of directions) {
     for (let start = -4; start <= 0; start++) {
       const end = start + 4;
       if (!inside(row + start * dr, col + start * dc) || !inside(row + end * dr, col + end * dc)) continue;
-      let stones = 0, empty = 0;
+      let stones = 0, gap = -1;
       for (let offset = start; offset <= end; offset++) {
         if (offset === 0) continue;
-        const cell = board[index(row + offset * dr, col + offset * dc)];
-        if (cell === color) stones++;
-        if (cell === 0) empty++;
+        const i = index(row + offset * dr, col + offset * dc);
+        if (board[i] === color) stones++;
+        if (board[i] === 0) gap = i;
       }
-      if (stones === 3 && empty === 1) return true;
+      if (stones === 3 && gap >= 0) wins.add(gap);
     }
   }
-  return false;
+  return wins.size;
 }
 
 export function analyzeGomoku(board: readonly number[], color: Color): { hints: Hint[]; warning: Warning | null } {
@@ -116,20 +117,23 @@ export function analyzeGomoku(board: readonly number[], color: Color): { hints: 
   const warning: Warning | null = fourThree ? { level: 'danger', text: '对方四三，单手封堵挡不住两路。' }
     : doubleThree ? { level: 'danger', text: '对方双活三，单手封堵挡不住两路。' }
     : threes.length ? { level: 'block', text: '对方有活三。不堵就被连成五，有冲四时可抢先手。' } : null;
+  const immediateWin = winningReplies.length > 0 || candidates.some(({ attack }) => attack >= 5);
   const ranked = candidates.map(({ row, col, attack, defense }) => {
     const i = index(row, col);
     const blockedThrees = threes.filter(three => three.blocks.includes(i));
     const blocksThree = blockedThrees.length;
     const blocksEnd = blockedThrees.some(({ blocks: [before, after] }) => i === before || i === after);
-    const counterFour = threes.length > 0 && winningReplies.length === 0 && attack < 5
-      && makesFour(board, { row, col }, color);
+    const wins = immediateWin ? 0 : countWinningContinuations(board, { row, col }, color);
+    const forcedWin = wins >= 2;
+    const counterFour = wins === 1;
     const distance = Math.abs(row - 7) + Math.abs(col - 7);
-    const priority = attack >= 5 ? 5 : defense >= 5 ? 4 : doubleThree && counterFour ? 3
+    const priority = attack >= 5 ? 6 : defense >= 5 ? 5 : forcedWin ? 4 : doubleThree && counterFour ? 3
       : blocksEnd || blocksThree > 1 ? 2 : counterFour ? 1 : 0;
     const score = (attack >= 5 || defense >= 5 ? 0 : 30 * attack + 18 * defense) - distance;
-    const level: Level = attack >= 5 ? 'win' : defense >= 5 || blocksThree ? 'block' : 'shape';
+    const level: Level = attack >= 5 ? 'win' : forcedWin ? 'shape' : defense >= 5 || blocksThree ? 'block' : 'shape';
     const reason = level === 'win' ? '这一步可以连五获胜'
       : defense >= 5 ? '挡住对方下一步连五'
+      : forcedWin ? `留下${wins}个连五点，对方挡不住，下一手必胜`
       : blocksThree ? '封堵对方活三'
       : counterFour ? '冲四抢先手'
       : attack >= 2 ? '延伸自己的棋形'
