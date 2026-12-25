@@ -246,6 +246,14 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
     const read = () => a.client.games(a.token, { op: 'state', table }, 'lobby') as Promise<Record<string, any>>;
     const initial = await read();
     const [black, white] = initial.tablePrivate.canAct ? [a, b] : [b, a];
+    const expectQueryOnly = async (token: string, type: string) => {
+      const response = await post(token, { type, table, action: 'roll', params: {}, requestId: `watch-${type}` });
+      expect(response.status).toBe(400);
+      expect(response.body.error).not.toContain('parlor_game_action');
+      expect(JSON.parse(response.body.error.split('parlor_game_info ')[1])).toEqual({ op: 'state', table });
+    };
+    for (const type of ['table_action', 'ddz_action', 'game_action']) await expectQueryOnly(c.token, type);
+    await expectQueryOnly(white.token, 'game_action');
     const cases = [
       { player: black, body: { type: 'table_action', action: 'stand' }, reason: '不是骰子桌', col: 7, row: 7 },
       { player: white, body: { type: 'ddz_action', move: 'pass' }, reason: '不是斗地主桌', col: 0, row: 0 },
@@ -258,11 +266,18 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
       expect(response.body.error).toContain(`当前是五子棋桌，${reason}`);
       expect(response.body.error).toMatch(/空交点.*row、col.*0–14.*整数/);
       const move = JSON.parse(response.body.error.split('parlor_game_action ')[1]);
-      expect(move).toEqual({ action: 'place', params: { row, col } });
-      const placed = await post(player.token, { type: 'game_action', table, revision, requestId: `place-${i}`, ...move });
+      expect(move).toEqual({ table, revision, action: 'place', params: { row, col } });
+      const placed = await post(player.token, { type: 'game_action', requestId: `place-${i}`, ...move });
       expect(placed.status).toBe(200);
       expect((await read()).table.board[row * 15 + col]).toBe(player === black ? 1 : 2);
     }
+
+    const end = await post(white.token, {
+      type: 'game_action', table, revision: initial.table.revision + cases.length, requestId: 'resign', action: 'resign', params: {},
+    });
+    expect(end.status).toBe(200);
+    await expectQueryOnly(black.token, 'table_action');
+    await expectQueryOnly(black.token, 'game_action');
 
     const dice = await c.client.action(c.token, { type: 'table_open', game: 'dice', requestId: 'dice' }, 'lobby');
     const wrong = await post(c.token, { type: 'ddz_action', table: dice.tableId, move: 'pass', requestId: 'ddz' });

@@ -156,19 +156,32 @@ export function compactGameState(state: Record<string, unknown>): Record<string,
   return output;
 }
 
-export function gomokuPlacementGuide(board: unknown): string {
+type GameActionContext = { target: TableSummary; seatId: string };
+
+export function gomokuPlacementGuide(context?: GameActionContext): string {
+  const target = context?.target;
+  const table = target?.id ?? target?.tableId;
+  const query = `请先查看桌面：parlor_game_info ${JSON.stringify({ op: 'state', table })}`;
+  // World 会给缺少桌号的动作补上本人桌。只在本人当手给出绑定本次快照的落子示例。
+  if (!table || !target || target.status !== 'playing' || target.frozen || !target.turn
+    || target.turn !== context?.seatId || !Number.isSafeInteger(target.revision)) return query;
+  const { board, revision } = target;
   const mid = Math.floor(GOMOKU_SIZE / 2);
   const center = index(mid, mid);
-  const firstEmpty = Array.isArray(board) && board.length === CAPACITY && board[center] !== 0 ? board.indexOf(0) : -1;
-  const point = firstEmpty >= 0 ? firstEmpty : center;
+  let point = center;
+  if (Array.isArray(board) && board.length === CAPACITY && board[center] !== 0) {
+    point = board.indexOf(0);
+    if (point < 0) return query;
+  }
   const params = { row: Math.floor(point / GOMOKU_SIZE), col: point % GOMOKU_SIZE };
-  return `轮到你时请选择空交点，row、col 都是 0–${GOMOKU_SIZE - 1} 的整数。落子示例：parlor_game_action ${JSON.stringify({ action: 'place', params })}`;
+  const example = { table, revision, action: 'place', params };
+  return `请选择空交点，row、col 都是 0–${GOMOKU_SIZE - 1} 的整数。落子示例：parlor_game_action ${JSON.stringify(example)}`;
 }
 
-export function gameActionBody(game: GameSpec, action: string, params: unknown, table?: TableSummary): Record<string, unknown> {
+export function gameActionBody(game: GameSpec, action: string, params: unknown, context?: GameActionContext): Record<string, unknown> {
   const decl = gameActions(game).find(entry => entry.action === action);
   if (!decl && game.id === 'gomoku') {
-    throw new Error(`当前是五子棋桌，不支持这个动作。${gomokuPlacementGuide(table?.board)}`);
+    throw new Error(`当前是五子棋桌，不支持这个动作。${gomokuPlacementGuide(context)}`);
   }
   if (!decl) throw new Error(`未知动作 ${action}；先查询游戏动作说明`);
   validateParameters(decl.parameters, params);

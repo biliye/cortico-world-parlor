@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
 import { gameComponent, sourceFunction } from '../helpers/game-component.ts';
-import { gameActionBody } from '../../src/protocol/game-api.ts';
+import { gameActionBody, gomokuPlacementGuide } from '../../src/protocol/game-api.ts';
 import { gameSpecById } from '../../src/protocol/game-specs.ts';
 
 describe('通用游戏动作误用引导', () => {
-  it.each(['roll', 'stand', 'bid', 'play', 'pass'])('五子棋误用 %s 时，无盘面也给出天元示例', action => {
-    expect(() => gameActionBody(gameSpecById('gomoku')!, action, {}))
-      .toThrow('parlor_game_action {"action":"place","params":{"row":7,"col":7}}');
+  const target = {
+    id: 't1', game: 'gomoku', label: '五子棋', status: 'playing', host: 'a', turn: 'a', revision: 3, text: '',
+  } as const;
+  it.each(['roll', 'stand', 'bid', 'play', 'pass'])('五子棋当手误用 %s 时，无盘面也给出绑定本桌和版本的天元示例', action => {
+    expect(() => gameActionBody(gameSpecById('gomoku')!, action, {}, { target, seatId: 'a' }))
+      .toThrow('parlor_game_action {"table":"t1","revision":3,"action":"place","params":{"row":7,"col":7}}');
+  });
+
+  it('不能确认可落子时不提供动作，避免 World 默认回到本人桌', () => {
+    for (const overrides of [{ revision: undefined }, { id: undefined }, { frozen: true }, { board: Array(225).fill(1) }]) {
+      const guide = gomokuPlacementGuide({ target: { ...target, ...overrides }, seatId: 'a' });
+      expect(guide).toContain('parlor_game_info');
+      expect(guide).not.toContain('parlor_game_action');
+    }
+    expect(() => gameActionBody(gameSpecById('gomoku')!, 'roll', {})).toThrow('parlor_game_info');
   });
 
   it('其他游戏保留未知动作提示，五子棋合法动作仍校验参数', () => {
