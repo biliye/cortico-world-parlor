@@ -1,6 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
 import { gameComponent, sourceFunction } from '../helpers/game-component.ts';
+import { gameActionBody } from '../../src/protocol/game-api.ts';
+import { gameSpecById } from '../../src/protocol/game-specs.ts';
+
+describe('通用游戏动作误用引导', () => {
+  it.each(['roll', 'stand', 'bid', 'play', 'pass'])('五子棋误用 %s 时，无盘面也给出天元示例', action => {
+    expect(() => gameActionBody(gameSpecById('gomoku')!, action, {}))
+      .toThrow('parlor_game_action {"action":"place","params":{"row":7,"col":7}}');
+  });
+
+  it('其他游戏保留未知动作提示，五子棋合法动作仍校验参数', () => {
+    expect(() => gameActionBody(gameSpecById('dice')!, 'bid', {})).toThrow('未知动作 bid；先查询游戏动作说明');
+    expect(() => gameActionBody(gameSpecById('gomoku')!, 'place', { row: 15, col: 0 })).toThrow('params.row');
+  });
+});
 
 const werewolf = gameComponent('WerewolfGame.vue');
 const ddz = gameComponent('DdzGame.vue');

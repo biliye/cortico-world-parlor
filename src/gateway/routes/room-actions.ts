@@ -6,7 +6,7 @@ import { cooSeatName, customSeatName } from '../../protocol/display-name.ts';
 import { gameByActionType, gameById } from '../games/registry.ts';
 import {
   GAME_ACTION_SCHEMA, compactGameState, describeGame, gameActionBody, gameCatalog, gameState,
-  validateParameters,
+  gomokuPlacementGuide, validateParameters,
 } from '../../protocol/game-api.ts';
 import { secondsLeft } from '../../protocol/table-engine.ts';
 import { readTableReplay } from '../hosts/table-replay.ts';
@@ -413,12 +413,15 @@ export async function roomRoute(
           throw new HttpError(404, '你不在任何牌桌上');
         }
         if (target.game !== game.id) {
+          if (target.game === 'gomoku' && (game.id === 'dice' || game.id === 'ddz')) {
+            throw new HttpError(400, `当前是五子棋桌，不是${game.label}桌。${gomokuPlacementGuide(target.board)}`);
+          }
           throw new HttpError(400, `这张桌子不是${game.label}桌`);
         }
         let gameBody = body;
         let invalidXiangqiMove: string | undefined;
         if (type === 'game_action') {
-          try { gameBody = gameActionBody(game, body.action as string, body.params); }
+          try { gameBody = gameActionBody(game, body.action as string, body.params, target); }
           catch (error) {
             if (game.id !== 'xiangqi' || (body.action !== 'move' && body.action !== 'move_hint')) {
               throw new HttpError(400, messageOf(error));
