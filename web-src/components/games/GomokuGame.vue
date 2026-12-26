@@ -178,16 +178,26 @@ async function resign(): Promise<void> {
 .gomoku-layout { display: grid; grid-template-columns: minmax(0, 590px) minmax(170px, 230px); justify-content: center; align-items: start; gap: 18px; }
 
 .gomoku-frame {
+  --frame-padding: 10px;
+  position: relative;
   width: 100%;
-  padding: 10px;
+  padding: var(--frame-padding);
   border-radius: var(--r-4);
   background: linear-gradient(150deg, #c08a53 0%, #a3703d 46%, #c2955d 100%);
   box-shadow: 0 20px 42px rgba(120, 80, 50, .26), inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -2px 4px rgba(90, 55, 30, .35);
 }
+/* 按框内宽度撑出正方形，旧内核无需支持 aspect-ratio 或 inset。 */
+.gomoku-frame::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
 .gomoku-board {
-  position: relative;
-  aspect-ratio: 1;
-  width: 100%;
+  position: absolute;
+  top: var(--frame-padding);
+  right: var(--frame-padding);
+  bottom: var(--frame-padding);
+  left: var(--frame-padding);
   padding: 8px;
   display: grid;
   grid-template: repeat(var(--n, 15), 1fr) / repeat(var(--n, 15), 1fr);
@@ -216,7 +226,10 @@ async function resign(): Promise<void> {
 .gomoku-point::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   background:
     linear-gradient(rgba(122, 86, 48, .78), rgba(122, 86, 48, .78)) center / 100% 1px no-repeat,
     linear-gradient(rgba(122, 86, 48, .78), rgba(122, 86, 48, .78)) center / 1px 100% no-repeat;
@@ -224,12 +237,12 @@ async function resign(): Promise<void> {
 .star {
   position: absolute;
   width: 15%;
-  aspect-ratio: 1;
+  height: 15%;
   border-radius: var(--r-round);
   background: rgba(92, 62, 33, .72);
 }
 
-.stone { position: relative; width: 85%; aspect-ratio: 1; border-radius: var(--r-round); box-shadow: 0 2px 4px rgba(60, 35, 15, .38); transition: opacity .18s ease, transform .18s ease; }
+.stone { position: relative; width: 85%; height: 85%; border-radius: var(--r-round); box-shadow: 0 2px 4px rgba(60, 35, 15, .38); transition: opacity .18s ease, transform .18s ease; }
 .stone.black { background: radial-gradient(circle at 34% 26%, #6b6461, #211d23 60%, #0d0b10); }
 .stone.white { background: radial-gradient(circle at 34% 26%, #fff, #f4ede1 58%, #dccfb8); box-shadow: 0 2px 4px rgba(90, 60, 30, .42), inset 0 0 0 1px rgba(150, 125, 95, .55); }
 .stone.ghost-stone { opacity: .42; filter: saturate(.55); }
@@ -238,7 +251,7 @@ async function resign(): Promise<void> {
   content: '';
   position: absolute;
   width: 92%;
-  aspect-ratio: 1;
+  height: 92%;
   border: 2px dashed rgba(24, 93, 81, .8);
   border-radius: var(--r-round);
 }
@@ -246,7 +259,7 @@ async function resign(): Promise<void> {
   content: '';
   position: absolute;
   width: 88%;
-  aspect-ratio: 1;
+  height: 88%;
   border: 2px dashed var(--accent-2);
   border-radius: var(--r-round);
   background: rgba(95, 184, 160, .16);
@@ -266,7 +279,7 @@ async function resign(): Promise<void> {
 .gomoku-seats { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .gomoku-seats li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--r-2); font-size: 13px; }
 .gomoku-seats li.current { border-color: var(--accent-border); background: var(--accent-soft); }
-.gomoku-seats .stone { flex: 0 0 16px; width: 16px; box-shadow: 0 1px 2px rgba(60, 35, 15, .35); }
+.gomoku-seats .stone { flex: 0 0 16px; width: 16px; height: 16px; box-shadow: 0 1px 2px rgba(60, 35, 15, .35); }
 .gomoku-tip { margin: 0; padding-left: 9px; border-left: 2px solid var(--accent-2); color: var(--muted); font-size: 12px; line-height: 1.5; }
 .gomoku-tip.win { border-color: #e08a3c; color: #b3541d; }
 .gomoku-tip.block { border-color: #d9a03a; color: #9a6a1c; }
@@ -301,7 +314,7 @@ async function resign(): Promise<void> {
 
 @media (max-width: 680px) {
   .gomoku-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .gomoku-frame { width: 100%; padding: 7px; border-radius: var(--r-3); }
+  .gomoku-frame { --frame-padding: 7px; border-radius: var(--r-3); }
   .gomoku-seats { display: flex; flex-wrap: wrap; }
   .gomoku-seats li { flex: 1 1 40%; }
   .gomoku-result { padding: 12px 14px; }

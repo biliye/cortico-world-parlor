@@ -126,6 +126,51 @@ describe('Coo 快速匹配与牌桌分享', () => {
     expect(notices()).toHaveLength(1);
   });
 
+  it('五子棋双桌纠错示例原样执行，旁桌只查桌，本桌当手才落子', async () => {
+    const { friend, friendToken } = await startWorld();
+    await call('parlor_table_open', { game: 'gomoku' });
+    const mine = JSON.parse(await call('parlor_game_info', { op: 'state' })).table.id;
+    await friend.action(friendToken, { type: 'table_join', table: mine, requestId: 'join-a' }, 'lobby');
+    await call('parlor_table_start', { table: mine });
+    const read = async (table: string) => JSON.parse(await call('parlor_game_info', { op: 'state', table }));
+    const initial = await read(mine);
+    if (!initial.availableActions.length) {
+      await friend.action(friendToken, {
+        type: 'gomoku_action', table: mine, row: 6, col: 6, revision: initial.table.revision, requestId: 'first-a',
+      }, 'lobby');
+    }
+
+    const join = async (name: string) => {
+      const client = new ParlorClient(server!.url, { cooId: `coo-other-${name}`, cooSecret: `secret-other-0123456789-${name}` });
+      const { token } = await client.join('inv', { name }, 'lobby');
+      return { client, token };
+    };
+    const host = await join('host'), guest = await join('guest');
+    const other = (await host.client.action(host.token, { type: 'table_open', game: 'gomoku', requestId: 'open-b' }, 'lobby')).tableId!;
+    await guest.client.action(guest.token, { type: 'table_join', table: other, requestId: 'join-b' }, 'lobby');
+    await host.client.action(host.token, { type: 'table_start', table: other, requestId: 'start-b' }, 'lobby');
+
+    const a = await read(mine), b = await read(other);
+    expect(a.availableActions).toContainEqual(expect.objectContaining({ action: 'place' }));
+    const follow = async (table: string) => {
+      const error = await call('parlor_game_action', { table, action: 'roll', params: {} });
+      const [, tool, json] = /(parlor_game_info|parlor_game_action) (\{[^\n]+\})/.exec(error)!;
+      // 不代填桌号和版本，覆盖 World 省略参数时默认使用本人桌的路径。
+      const args = JSON.parse(json!);
+      return { tool, args, result: JSON.parse(await call(tool!, args)) };
+    };
+    const watched = await follow(other);
+    expect((await read(mine)).table).toMatchObject({ board: a.table.board, revision: a.table.revision });
+    expect((await read(other)).table).toMatchObject({ board: b.table.board, revision: b.table.revision });
+    expect(watched).toMatchObject({ tool: 'parlor_game_info', args: { op: 'state', table: other }, result: { table: { id: other } } });
+    expect(await follow(mine)).toMatchObject({
+      tool: 'parlor_game_action',
+      args: { table: mine, revision: a.table.revision, action: 'place', params: { row: 7, col: 7 } },
+      result: { ok: true, tableId: mine, revision: a.table.revision + 1 },
+    });
+    expect((await read(other)).table).toMatchObject({ board: b.table.board, revision: b.table.revision });
+  });
+
   it('Coo 通过固定通用工具完成真实HTTP/PG五子棋落子，旧开桌和入桌工具继续兼容', async () => {
     const { friend, friendToken, host } = await startWorld();
     const catalog = JSON.parse(await call('parlor_game_info'));
