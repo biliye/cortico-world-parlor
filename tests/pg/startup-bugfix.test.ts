@@ -238,7 +238,9 @@ describe('换服务器与启动时改名', () => {
     expect(await currentRoom()).toBe(room.id);
     expect(await snapshot()).toMatchObject({ seat: { id: before.seat.id, name: before.seat.name } });
     expect(secrets.PARLOR_SEAT_TOKEN).not.toBe(beforeToken);
-    expect(location.mock.calls.at(-1)).toEqual([]);
+    // 必须凭身份定位，不能带上失效的席位令牌。请求与本轮入座一起取消。
+    expect(location.mock.calls.at(-1)).toEqual([undefined, expect.any(AbortSignal)]);
+    expect(location.mock.calls.at(-1)?.[1]).toBe(joined.mock.calls.at(-1)?.[3]);
     expect(joined.mock.calls.map(([, request, target]) => [target, request.resumeSeatId]))
       .toEqual([[ctx.cfg.room, undefined], [room.id, before.seat.id]]);
     expect(host.events.some(event => event.type === 'parlor.link' && event.text.includes(room.id))).toBe(true);
