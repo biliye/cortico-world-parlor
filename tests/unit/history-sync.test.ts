@@ -43,6 +43,7 @@ beforeEach(() => {
   ctx.cfg.serverUrl = 'http://127.0.0.1:8790'; ctx.cfg.room = 'lobby'; ctx.cfg.seatName = '孩子';
   ctx.secret = key => ({ PARLOR_SEAT_TOKEN: 'seat-token', PARLOR_INVITE_CODE: 'inv' }[key] ?? '');
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockResolvedValue(true);
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'lobby', seat: null });
   vi.spyOn(ParlorClient.prototype, 'snapshot').mockResolvedValue({
     id: 'lobby', seat: { id: 'mine', name: '孩子', kind: 'pet', tier: 'full', joinedAt: 1 },
     seats: [], latest: 0, now: Date.now(), at: '', events: [], maxSeats: 30,

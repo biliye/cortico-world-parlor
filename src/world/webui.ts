@@ -8,7 +8,7 @@ import { ENV_PROMPT_FILE } from './support.ts';
 import type { ParlorWorldContext } from '../world.ts';
 
 export function webUi(this: ParlorWorldContext): WorldWebUiDecl {
-  const links = this.baseUrl
+  const links = this.baseUrl && !this.connectionProblem
     ? [
       // 访客入口默认关；关了就不给可转发的公开链接，只留带钥匙的那两条。
       ...(this.allowGuestJoin
@@ -39,6 +39,7 @@ export function webUi(this: ParlorWorldContext): WorldWebUiDecl {
   if (!this.ctx.cfg.serverUrl.trim()) storage.push(this.roomStorage());
   storage.push(this.cursorStorage(), this.identityStorage());
   return {
+    lamps: [this.connectionLamp],
     config: [PARLOR_CONFIG_GROUP],
     panels: [
       { id: 'history', title: '本地消息档案', getMethods: ['page', 'script', 'story-script', 'bundle', 'style', 'query', 'info', 'stories'],
@@ -101,12 +102,12 @@ export async function accountPanel(this: ParlorWorldContext, method: string, arg
     return {
       cooName: this.ctx.cfg.seatName,
       defaultCooName: this.baseSeatName(''),
-      parentAvailable: !!this.client && this.multiRoom && !this.stopped,
+      parentAvailable: !!this.client && this.multiRoom && !this.connectionProblem,
     };
   }
   if (method === 'coo-name') return this.saveSeatName(args[0]);
   const client = this.client;
-  if (!client || !this.multiRoom || this.stopped) throw new Error('连接会馆网关后才能管理家长账户');
+  if (!client || !this.multiRoom || this.connectionProblem) throw new Error('连接会馆网关后才能管理家长账户');
   try {
     if (method === 'parent-profile') return await client.parentProfile();
     if (method === 'parent-name' && typeof args[0] === 'string') return (await client.renameParent(args[0])).account;
@@ -134,8 +135,8 @@ export async function saveSeatName(this: ParlorWorldContext, value: unknown) {
     const client = this.client;
     const token = this.token;
     const name = this.baseSeatName(cooName);
-    let pending = !this.seat || !token || !client || this.stopped;
-    if (client && token && this.seat && !this.stopped && this.seat.name !== name) {
+    let pending = !this.seat || !token || !client || !!this.connectionProblem;
+    if (client && token && this.seat && !this.connectionProblem && this.seat.name !== name) {
       try {
         const renamed = await client.rename(token, name);
         if (this.token === token && this.seat) this.seat = { ...this.seat, name: renamed.name };

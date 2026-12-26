@@ -17,14 +17,14 @@ let server: WorldServer;
 let world: ReturnType<typeof PARLOR.create> | undefined;
 let secrets: Record<string, string>;
 
-beforeEach(async () => {
+async function openGateway(identityAuthority?: 'self') {
   scratchDir = mkdtempSync(join(tmpdir(), 'parlor-startup-fix-'));
   server = await WorldServer.create({
-    ...(await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv', allowGuestJoin: true, identityAuthority: 'self',
+    ...(await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv', allowGuestJoin: true, identityAuthority,
   });
   await server.listen();
   secrets = { PARLOR_INVITE_CODE: 'inv' };
-});
+}
 
 afterEach(async () => {
   await world?.stop();
@@ -59,7 +59,135 @@ const start = async (ctx = context(), { legacyName = false } = {}) => {
 const currentRoom = async () => (await world!.envPromptVars() as Record<string,string> | null)?.['parlor.room'];
 const snapshot = async () => new ParlorClient(server.url).snapshot(secrets.PARLOR_SEAT_TOKEN, 0, 1, await currentRoom());
 
+describe('非统一身份网关首次入座（#199）', () => {
+  beforeEach(() => openGateway());
+
+  it.each(['未送达', '已入座但回包丢失', '未送达且邀请码错误'])('%s', async scenario => {
+    const ctx = context();
+    const wrongInvite = scenario === '未送达且邀请码错误';
+    if (wrongInvite) ctx.cfg.inviteCode = 'wrong';
+    const actual = globalThis.fetch;
+    const trace: string[] = [];
+    const joins = vi.spyOn(ParlorClient.prototype, 'join');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/join') && trace.length === 0) {
+        if (scenario === '已入座但回包丢失') {
+          const response = await actual(url, init);
+          expect(response.status).toBe(200);
+          await response.body?.cancel();
+        }
+        trace.push('reset');
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      const response = await actual(url, init);
+      if (path.endsWith('/join') || path.endsWith('/location')) trace.push(`${path.split('/').at(-1)} ${response.status}`);
+      return response;
+    });
+    const host = await start(ctx);
+    const lamp = () => world!.webUi!().lamps![0];
+    await vi.waitFor(() => expect(lamp().state).not.toBe('loading'), { timeout: 6000 });
+    expect(joins).toHaveBeenCalledTimes(2);
+    expect(joins.mock.calls[1][0]).toBe(ctx.cfg.inviteCode);
+    expect(host.events.filter(event => event.type === 'parlor.started')).toHaveLength(wrongInvite ? 0 : 1);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats').get()).toMatchObject({ n: wrongInvite ? 0 : 1 });
+    if (wrongInvite) {
+      expect(lamp()).toMatchObject({ state: 'error', hint: expect.stringContaining('邀请码不对') });
+      expect(trace).toEqual(['reset', 'location 401', 'join 403']);
+      return;
+    }
+    expect(lamp().state).toBe('online');
+    if (scenario === '已入座但回包丢失') {
+      expect(trace).toEqual(['reset', 'location 200', 'join 200']);
+      expect(joins.mock.calls[1][1].resumeSeatId).toBe((await snapshot()).seat.id);
+    } else {
+      expect(trace).toEqual(['reset', 'location 401', 'join 200']);
+      expect(joins.mock.calls[1][1]).toEqual(joins.mock.calls[0][1]);
+    }
+  }, 12_000);
+});
+
 describe('换服务器与启动时改名', () => {
+  beforeEach(() => openGateway('self'));
+
+  it('定位接口 404 不代表原厅不存在，保留原厅且不请求大厅入座', async () => {
+    const owner = new ParlorClient(server.url, { cooId: 'coo-ffffffff', cooSecret: 'friend-secret-0123456789' });
+    const { token } = await owner.join('inv', { name: '房主' }, 'hall');
+    const { room } = await owner.createRoom({ name: '原厅', visibility: 'public' }, token);
+    const file = join(context().dataDir, 'parlor-cursor.json');
+    const cursor = JSON.stringify({ version: 3, server: server.url, current: room.id, rooms: { [room.id]: 42 } });
+    writeFileSync(file, cursor);
+    const actual = globalThis.fetch;
+    const joins: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/join') && joins.push(path) === 1) {
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      if (path === '/v1/me/location') return Response.json({ error: '没有这个接口' }, { status: 404 });
+      return actual(url, init);
+    });
+    const host = await start();
+    await vi.waitFor(() => expect(world!.webUi!().lamps![0]).toMatchObject({
+      state: 'error', hint: expect.stringContaining('定位失败'),
+    }), { timeout: 6000 });
+    expect(joins).toEqual([`/v1/rooms/${room.id}/join`]);
+    expect(await currentRoom()).toBe(room.id);
+    expect(host.events.some(e => e.type === 'parlor.started' || e.text.includes('原客厅不存在'))).toBe(false);
+    await world!.stop();
+    expect(readFileSync(file, 'utf8')).toBe(cursor);
+  }, 15_000);
+
+  it('旧席在改名退避期间到期，凭原身份重新入座且只启动一次', async () => {
+    await start();
+    const previous = await snapshot();
+    await world!.stop();
+    const ctx = context();
+    ctx.cfg.seatName = '新显示名';
+    const actual = globalThis.fetch;
+    let released = -1;
+    const statuses: number[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const rename = new URL(String(url)).pathname === '/v1/me/rename';
+      if (rename && released === -1) {
+        released = await server.releaseOfflineSeats(Date.now() + 7 * 3600_000);
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      const response = await actual(url, init);
+      if (rename) statuses.push(response.status);
+      return response;
+    });
+    const enter = vi.spyOn(ParlorClient.prototype, 'join');
+    const host = await start(ctx);
+    await vi.waitFor(() => expect(world!.webUi!().lamps![0].state).toBe('online'), { timeout: 7000 });
+    expect(released).toBe(1);
+    expect(statuses).toEqual([401]);
+    expect(enter).toHaveBeenCalledOnce();
+    expect(enter.mock.calls[0][0]).toBe(ctx.cfg.inviteCode);
+    const current = await snapshot();
+    expect(current.seat.id).not.toBe(previous.seat.id);
+    expect(current.seat.name).toBe(ctx.cfg.seatName);
+    expect(host.events.filter(e => e.type === 'parlor.started')).toHaveLength(1);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats WHERE released_at IS NULL').get()).toMatchObject({ n: 1 });
+  }, 20_000);
+
+  it('首个入座回包丢失时先查位置，再续用已落库的席位（#199）', async () => {
+    const original = ParlorClient.prototype.join;
+    let seatId = '';
+    const joins = vi.spyOn(ParlorClient.prototype, 'join').mockImplementationOnce(async function (this: ParlorClient, ...args) {
+      const result = await original.apply(this, args);
+      seatId = result.seat.id;
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    });
+    const host = await start();
+    expect(host.events.some(e => e.type === 'parlor.started')).toBe(false);
+    await vi.waitFor(() => expect(host.events.filter(e => e.type === 'parlor.started')).toHaveLength(1), { timeout: 6000 });
+    expect(joins).toHaveBeenCalledTimes(2);
+    expect(joins.mock.calls[1][1].resumeSeatId).toBe(seatId);
+    expect((await snapshot()).seat.id).toBe(seatId);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats').get()).toMatchObject({ n: 1 });
+  }, 12_000);
+
   it.each([false, true])('失效的当前厅回配置默认厅并写回，残留令牌=%s', async staleToken => {
     secrets.PARLOR_CURRENT_ROOM = 'r-missing';
     if (staleToken) secrets.PARLOR_SEAT_TOKEN = 'stale-seat-token';
@@ -221,7 +349,9 @@ describe('换服务器与启动时改名', () => {
     expect(await currentRoom()).toBe(room.id);
     expect(await snapshot()).toMatchObject({ seat: { id: before.seat.id, name: before.seat.name } });
     expect(secrets.PARLOR_SEAT_TOKEN).not.toBe(beforeToken);
-    expect(location.mock.calls.at(-1)).toEqual([]);
+    // 必须凭身份定位，不能带上失效的席位令牌。请求与本轮入座一起取消。
+    expect(location.mock.calls.at(-1)).toEqual([undefined, expect.any(AbortSignal)]);
+    expect(location.mock.calls.at(-1)?.[1]).toBe(joined.mock.calls.at(-1)?.[3]);
     expect(joined.mock.calls.map(([, request, target]) => [target, request.resumeSeatId]))
       .toEqual([[ctx.cfg.room, undefined], [room.id, before.seat.id]]);
     expect(host.events.some(event => event.type === 'parlor.link' && event.text.includes(room.id))).toBe(true);
