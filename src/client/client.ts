@@ -327,9 +327,13 @@ export class ParlorClient {
   selfTableSupported = false;
 
   /** 只向目标服务器探测能力；需要新通行证时才联系权威。返回是否为多客厅网关。 */
-  async initializeIdentity(authority: string, invite: string, name: string): Promise<boolean> {
-    const response = await fetchParlor(this.url('/healthz'), { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new ParlorHttpError(response.status, '读取服务器能力失败');
+  async initializeIdentity(authority: string, invite: string, name: string, signal?: AbortSignal): Promise<boolean> {
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await fetchParlor(this.url('/healthz'), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new ParlorHttpError(response.status, `读取服务器能力失败（HTTP ${response.status}）`);
+    }
     const health = await response.json() as { protocol?: number; capabilities?: string[]; globalIdentity?: { authority: string; audience: string } };
     this.storySupported = Array.isArray(health.capabilities) && health.capabilities.includes('storyteller-v1');
     this.archiveSupported = Array.isArray(health.capabilities) && health.capabilities.includes(ARCHIVE_CAPABILITY);
@@ -350,14 +354,14 @@ export class ParlorClient {
     return health.protocol === 2;
   }
 
-  private async globalTicket(): Promise<IdentityTicket> {
+  private async globalTicket(signal?: AbortSignal): Promise<IdentityTicket> {
     if (this.ticket && this.ticket.expiresAt > Date.now() + 60_000) return this.ticket;
     if (!this.global || !this.identity) throw new Error('尚未初始化统一身份');
     const cfg = this.global;
     this.refreshing ??= identityRequest<IdentityTicket>(cfg.authority, '/v1/identity/session', {
       cooId: this.identity.cooId, cooSecret: this.identity.cooSecret,
       name: cfg.name, audience: cfg.audience, invite: cfg.invite,
-    });
+    }, undefined, signal);
     try {
       this.ticket = await this.refreshing;
       this.identity.authority = cfg.authority;
@@ -372,7 +376,8 @@ export class ParlorClient {
   }
 
   async join(invite: string, request: JoinRequest, roomId?: string, signal?: AbortSignal): Promise<JoinResponse> {
-    const headers = await this.headers({ 'content-type': 'application/json', 'x-parlor-invite': invite });
+    const headers = await this.headers({ 'content-type': 'application/json', 'x-parlor-invite': invite }, signal);
+    signal?.throwIfAborted();
     const timeout = AbortSignal.timeout(request.waitForJoin === true ? 80_000 : 15_000);
     const response = await fetchParlor(this.path('join', roomId), {
       method: 'POST',
@@ -469,12 +474,13 @@ export class ParlorClient {
   }
 
   /** 只改当前令牌所属席位的名字，不重新入座。 */
-  async rename(token: string, name: string): Promise<{ name: string }> {
+  async rename(token: string, name: string, signal?: AbortSignal): Promise<{ name: string }> {
+    const timeout = AbortSignal.timeout(15_000);
     const response = await fetchParlor(this.url('/v1/me/rename'), {
       method: 'POST',
       headers: await this.headers({ authorization: `Bearer ${token}`, 'content-type': 'application/json' }),
       body: JSON.stringify({ name }),
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     return this.parse(response);
   }
@@ -569,10 +575,11 @@ export class ParlorClient {
     return this.parse(response);
   }
 
-  async location(token?: string): Promise<{ room: string | null; seat: RoomSnapshot['seat'] | null }> {
+  async location(token?: string, signal?: AbortSignal): Promise<{ room: string | null; seat: RoomSnapshot['seat'] | null }> {
     // 续用已有令牌时无需联系身份服务。丢失令牌时才凭本机身份查位置。
-    const headers = token ? { authorization: `Bearer ${token}` } : await this.headers({});
-    const response = await fetchParlor(this.url('/v1/me/location'), { headers, signal: AbortSignal.timeout(15_000) });
+    const headers = token ? { authorization: `Bearer ${token}` } : await this.headers({}, signal);
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await fetchParlor(this.url('/v1/me/location'), { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     return this.parse(response);
   }
 
@@ -938,13 +945,13 @@ export class ParlorClient {
     }
   }
 
-  private async headers(extra: Record<string, string>): Promise<Record<string, string>> {
+  private async headers(extra: Record<string, string>, signal?: AbortSignal): Promise<Record<string, string>> {
     // 快照与 SSE 续连也携带能力，升级后无需退桌重入。
     extra = { 'x-parlor-client': PARLOR_CLIENT_VERSION, 'x-parlor-capabilities':'seat-location-v1', ...extra };
     if (!this.identity) return extra;
     if (this.global) {
       if (extra.authorization) return extra;
-      return { ...extra, [GLOBAL_HEADER]: (await this.globalTicket()).token };
+      return { ...extra, [GLOBAL_HEADER]: (await this.globalTicket(signal)).token };
     }
     return {
       ...extra,

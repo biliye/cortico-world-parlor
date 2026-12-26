@@ -100,7 +100,14 @@ describe('全局身份的入场与续席边界', () => {
     if (state === 'missing') delete secrets.PARLOR_SEAT_TOKEN;
     else secrets.PARLOR_SEAT_TOKEN = 'invalid-seat-token';
     const next = PARLOR.create(ctx); worlds.push(next);
-    await expect(next.start(new FakeHost())).rejects.toThrow('身份服务暂时无法连接');
+    const host = new FakeHost();
+    await next.start(host);
+    expect(next.webUi?.().lamps?.[0]).toMatchObject({
+      state: 'loading', hint: expect.stringContaining('身份服务暂时无法连接'),
+    });
+    expect(host.events.some(event => event.type === 'parlor.started')).toBe(false);
+    await next.stop();
+    worlds.splice(worlds.indexOf(next), 1);
     expect(JSON.parse(readFileSync(identityFile, 'utf8'))).toEqual(identity);
     expect(((await target.dbHandle.prepare('SELECT COUNT(*) AS n FROM room_seats').get()) as { n: number }).n).toBe(1);
   });

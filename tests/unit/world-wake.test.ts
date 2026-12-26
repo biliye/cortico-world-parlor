@@ -45,6 +45,7 @@ const start = async (tier: WakeTier = 'full', storySupported = false) => {
     id: 'lobby', seat: { id: 'mine', name: '小满', kind: 'pet', tier, joinedAt: Date.now() },
     seats: [], maxSeats: 30, latest: seq, now: Date.now(), at: '测试时刻', events: [], tablePrivate: null,
   };
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'lobby', seat: null });
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockImplementation(async function (this: ParlorClient) {
     this.storySupported = storySupported;
     return true;

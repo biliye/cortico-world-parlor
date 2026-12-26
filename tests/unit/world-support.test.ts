@@ -19,6 +19,7 @@ beforeEach(() => {
   news = [{ id: 'notice-1', text: '维护结束，欢迎回来', created_at: Date.now() }];
   inbox = { announcements: news };
   vi.spyOn(ParlorClient.prototype, 'inbox').mockImplementation(async () => inbox);
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'hall', seat: null });
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockResolvedValue(true);
   vi.spyOn(ParlorClient.prototype, 'snapshot').mockResolvedValue({ id: 'hall', latest: 1, now: Date.now(), at: '',
     seat: { id: 'mine', name: '阿岚', kind: 'pet', tier: 'full', joinedAt: Date.now() }, seats: [], events: [], maxSeats: 400 });

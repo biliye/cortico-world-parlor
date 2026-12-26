@@ -48,6 +48,7 @@ beforeEach(async () => {
     table: { game: 'ddz', label: '斗地主', status: 'playing', host: 'mine', text: '桌面', id: 't1', revision: 7 },
     tablePrivate: { game: 'ddz', seat: 'mine', tableId: 't1', revision: 7, text: '你的牌：3、4。' },
   };
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'lobby', seat: null });
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockResolvedValue(true);
   vi.spyOn(ParlorClient.prototype, 'snapshot').mockImplementation(async () => snapshot);
   vi.spyOn(ParlorClient.prototype, 'stream').mockImplementation(async (_token, _since, onEvent, signal, _room, onOpen) => {

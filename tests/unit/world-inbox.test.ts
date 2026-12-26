@@ -36,6 +36,7 @@ beforeEach(() => {
     if (inboxFails) throw new ParlorHttpError(404, '没有这个反馈通道地址');
     return inboxQueue.shift() ?? {};
   });
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'hall', seat: null });
   vi.spyOn(ParlorClient.prototype, 'initializeIdentity').mockResolvedValue(true);
   vi.spyOn(ParlorClient.prototype, 'stream').mockImplementation(async (_token, _since, onEvent, signal) => {
     receive = onEvent;

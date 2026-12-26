@@ -60,6 +60,23 @@ const currentRoom = async () => (await world!.envPromptVars() as Record<string,s
 const snapshot = async () => new ParlorClient(server.url).snapshot(secrets.PARLOR_SEAT_TOKEN, 0, 1, await currentRoom());
 
 describe('换服务器与启动时改名', () => {
+  it('首个入座回包丢失时先查位置，再续用已落库的席位（#199）', async () => {
+    const original = ParlorClient.prototype.join;
+    let seatId = '';
+    const joins = vi.spyOn(ParlorClient.prototype, 'join').mockImplementationOnce(async function (this: ParlorClient, ...args) {
+      const result = await original.apply(this, args);
+      seatId = result.seat.id;
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    });
+    const host = await start();
+    expect(host.events.some(e => e.type === 'parlor.started')).toBe(false);
+    await vi.waitFor(() => expect(host.events.filter(e => e.type === 'parlor.started')).toHaveLength(1), { timeout: 6000 });
+    expect(joins).toHaveBeenCalledTimes(2);
+    expect(joins.mock.calls[1][1].resumeSeatId).toBe(seatId);
+    expect((await snapshot()).seat.id).toBe(seatId);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats').get()).toMatchObject({ n: 1 });
+  }, 12_000);
+
   it.each([false, true])('失效的当前厅回配置默认厅并写回，残留令牌=%s', async staleToken => {
     secrets.PARLOR_CURRENT_ROOM = 'r-missing';
     if (staleToken) secrets.PARLOR_SEAT_TOKEN = 'stale-seat-token';

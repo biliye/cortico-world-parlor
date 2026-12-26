@@ -37,6 +37,9 @@ export function tools(this: ParlorWorldContext): ToolDef[] {
   };
   return PARLOR_TOOL_DECLS.map(decl => ({ ...decl, handler: async (args, ctx) => {
     try {
+      if (this.connectionProblem && !(decl.name === 'parlor_query' && args.op === 'help')) {
+        return this.failed(this.connectionProblem);
+      }
       validateParameters(decl.parameters, args);
       return await handlers[decl.name](args, ctx);
     } catch (error) { return this.failed(messageOf(error)); }
