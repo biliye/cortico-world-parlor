@@ -414,11 +414,21 @@ class ParlorWorld implements World {
       }
       if (state) {
         this.token = stored;
-        this.ownerToken = this.adoptStoredOwnerKey();
         this.seat = state.seat;
-        this.applyStartupState(state, epoch);
-        await call(() => this.syncSeatName(client, signal));
-        return;
+        try {
+          await call(() => this.syncSeatName(client, signal));
+          this.ownerToken = this.adoptStoredOwnerKey();
+          this.applyStartupState(state, epoch);
+          return;
+        } catch (error) {
+          // 改名退避期间旧席可能已被离线清理。仅旧令牌允许回到下面的正常入场流程一次。
+          if (!this.multiRoom || !(error instanceof ParlorHttpError)
+            || error.status !== 401 || error.message !== '席位令牌无效或已经离开') throw error;
+          this.token = '';
+          this.seat = undefined;
+          const location = await call(() => client.location(undefined, signal));
+          if (isRoomId(location.room)) this.currentRoom = location.room;
+        }
       }
     }
 
@@ -435,25 +445,25 @@ class ParlorWorld implements World {
   } = {}): Promise<boolean> {
     signal?.throwIfAborted();
     const request = { name: this.baseSeatName(), kind: 'pet' as const, tier: this.ctx.cfg.wakeTier };
-    // 429 仅对入座队列写入前的拒绝重试。长候位一次已留足排队时间。
-    const join = (body: JoinRequest, room?: string) => {
-      const send = (request: JoinRequest, destination?: string) => retryOnRateLimit(
-        () => client.join(this.inviteCode, request, destination, signal),
-        { signal, code: 'rate_limited', maxAttempts: request.waitForJoin ? 3 : 8 },
-      );
-      // 单厅无法确认写入，保留停用取消和原有的 429 预算，不重发结果未知的入座。
-      if (!this.multiRoom) return call(() => send(body, room), 'once');
-      return call(async retrying => {
+    // 同一笔入座的队列限流次数跨网络重试累计。单厅不能定位，不重发结果未知的写请求。
+    const join = (body: JoinRequest, room?: string) => retryOnRateLimit(
+      () => call(async retrying => {
         if (retrying && !body.resumeSeatId) {
-          const location = await client.locationBeforeJoinRetry(signal);
+          const location = await client.locationBeforeJoinRetry(signal).catch(error => {
+            // 定位失败不是入座被拒。保留 cause 供首连识别瞬时故障，不让 404 触发换厅。
+            signal?.throwIfAborted();
+            throw new Error(`暂时无法确认入座结果，已保留原客厅。定位失败：${messageOf(error)}`, { cause: error });
+          });
           signal?.throwIfAborted();
           if (location?.seat && isRoomId(location.room)) {
-            return send({ ...request, resumeSeatId: location.seat.id }, location.room);
+            body = { ...request, resumeSeatId: location.seat.id };
+            room = location.room;
           }
         }
-        return send(body, room);
-      });
-    };
+        return client.join(this.inviteCode, body, room, signal);
+      }, this.multiRoom ? 'retry' : 'once'),
+      { signal, code: 'rate_limited', maxAttempts: body.waitForJoin ? 3 : 8 },
+    );
     let joined: JoinResponse;
     let fallbackNotice: string | undefined;
     let recovered = false;
@@ -556,7 +566,7 @@ class ParlorWorld implements World {
       const archived = [400, 403, 409].includes(error.status) && error.message.includes('已经归档');
       const defaultRoom = this.ctx.cfg.room || DEFAULT_ROOM_ID;
       // 旧网关的准入检查把「不存在」也回成 403，兼容它但不吞权限/邀请码错误。
-      const missing = (error.status === 404 || (error.status === 403 && error.message === '目标客厅不存在'))
+      const missing = [403, 404].includes(error.status) && error.message === '目标客厅不存在'
         && this.currentRoom !== defaultRoom;
       // 主动串门走 target 分支。这里仅对自动恢复的旧厅兜底，配置指定的厅仍报原错。
       const privateDenied = this.currentRoom !== defaultRoom

@@ -110,6 +110,67 @@ describe('非统一身份网关首次入座（#199）', () => {
 describe('换服务器与启动时改名', () => {
   beforeEach(() => openGateway('self'));
 
+  it('定位接口 404 不代表原厅不存在，保留原厅且不请求大厅入座', async () => {
+    const owner = new ParlorClient(server.url, { cooId: 'coo-ffffffff', cooSecret: 'friend-secret-0123456789' });
+    const { token } = await owner.join('inv', { name: '房主' }, 'hall');
+    const { room } = await owner.createRoom({ name: '原厅', visibility: 'public' }, token);
+    const file = join(context().dataDir, 'parlor-cursor.json');
+    const cursor = JSON.stringify({ version: 3, server: server.url, current: room.id, rooms: { [room.id]: 42 } });
+    writeFileSync(file, cursor);
+    const actual = globalThis.fetch;
+    const joins: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/join') && joins.push(path) === 1) {
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      if (path === '/v1/me/location') return Response.json({ error: '没有这个接口' }, { status: 404 });
+      return actual(url, init);
+    });
+    const host = await start();
+    await vi.waitFor(() => expect(world!.webUi!().lamps![0]).toMatchObject({
+      state: 'error', hint: expect.stringContaining('定位失败'),
+    }), { timeout: 6000 });
+    expect(joins).toEqual([`/v1/rooms/${room.id}/join`]);
+    expect(await currentRoom()).toBe(room.id);
+    expect(host.events.some(e => e.type === 'parlor.started' || e.text.includes('原客厅不存在'))).toBe(false);
+    await world!.stop();
+    expect(readFileSync(file, 'utf8')).toBe(cursor);
+  }, 15_000);
+
+  it('旧席在改名退避期间到期，凭原身份重新入座且只启动一次', async () => {
+    await start();
+    const previous = await snapshot();
+    await world!.stop();
+    const ctx = context();
+    ctx.cfg.seatName = '新显示名';
+    const actual = globalThis.fetch;
+    let released = -1;
+    const statuses: number[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const rename = new URL(String(url)).pathname === '/v1/me/rename';
+      if (rename && released === -1) {
+        released = await server.releaseOfflineSeats(Date.now() + 7 * 3600_000);
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      const response = await actual(url, init);
+      if (rename) statuses.push(response.status);
+      return response;
+    });
+    const enter = vi.spyOn(ParlorClient.prototype, 'join');
+    const host = await start(ctx);
+    await vi.waitFor(() => expect(world!.webUi!().lamps![0].state).toBe('online'), { timeout: 7000 });
+    expect(released).toBe(1);
+    expect(statuses).toEqual([401]);
+    expect(enter).toHaveBeenCalledOnce();
+    expect(enter.mock.calls[0][0]).toBe(ctx.cfg.inviteCode);
+    const current = await snapshot();
+    expect(current.seat.id).not.toBe(previous.seat.id);
+    expect(current.seat.name).toBe(ctx.cfg.seatName);
+    expect(host.events.filter(e => e.type === 'parlor.started')).toHaveLength(1);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats WHERE released_at IS NULL').get()).toMatchObject({ n: 1 });
+  }, 20_000);
+
   it('首个入座回包丢失时先查位置，再续用已落库的席位（#199）', async () => {
     const original = ParlorClient.prototype.join;
     let seatId = '';

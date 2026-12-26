@@ -229,6 +229,46 @@ it('定位临时失败后保留原令牌，不发起新入座', async () => {
   expect(secrets.PARLOR_SEAT_TOKEN).toBe('original');
 });
 
+it.each([401, 403])('改名重试遇到普通鉴权拒绝 HTTP %s 时不重新入座', async status => {
+  writeFileSync(file, '{}');
+  vi.mocked(fetch).mockResolvedValueOnce(health());
+  vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: 'hall', seat });
+  vi.spyOn(ParlorClient.prototype, 'snapshot').mockResolvedValue({
+    id: 'hall', seat: { ...seat, name: '原名' }, seats: [seat], latest: 42, events: [], now: 1, at: '', maxSeats: 40,
+  });
+  const rename = vi.spyOn(ParlorClient.prototype, 'rename').mockRejectedValueOnce(reset())
+    .mockRejectedValue(new ParlorHttpError(status, '身份验证失败'));
+  const enter = vi.spyOn(ParlorClient.prototype, 'join');
+  await world.start(host);
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(lamp()).toMatchObject({ state: 'error', hint: expect.stringContaining('身份验证失败') });
+  expect(rename).toHaveBeenCalledTimes(2);
+  expect(enter).not.toHaveBeenCalled();
+  expect(started()).toHaveLength(0);
+});
+
+it.each([true, false])('同一次入座的 429 预算跨 503 累计（长候位=%s）', async waitForJoin => {
+  vi.useRealTimers();
+  writeFileSync(file, '{}');
+  delete secrets.PARLOR_SEAT_TOKEN;
+  const capabilities = waitForJoin ? ['coo-self-table-v1'] : [];
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ protocol: 2, capabilities }));
+  const budget = waitForJoin ? 3 : 8;
+  const locate = vi.spyOn(ParlorClient.prototype, 'location').mockResolvedValue({ room: null, seat: null });
+  const statuses: number[] = [];
+  const enter = vi.spyOn(ParlorClient.prototype, 'join').mockImplementation(async () => {
+    const status = statuses.length === 2 ? 503 : 429;
+    statuses.push(status);
+    throw new ParlorHttpError(status, '排队繁忙', status === 429 ? 'rate_limited' : undefined, '0');
+  });
+  await world.start(host);
+  await vi.waitFor(() => expect(lamp().state).toBe('error'), { timeout: 4000 });
+  expect(!!enter.mock.calls[0][1].waitForJoin).toBe(waitForJoin);
+  expect(locate).toHaveBeenCalledOnce();
+  expect(statuses).toEqual([429, 429, 503, ...Array(budget - 2).fill(429)]);
+  expect(started()).toHaveLength(0);
+});
+
 it('入座后的快照失败只补快照，不重复入座', async () => {
   writeFileSync(file, '{}');
   delete secrets.PARLOR_SEAT_TOKEN;
