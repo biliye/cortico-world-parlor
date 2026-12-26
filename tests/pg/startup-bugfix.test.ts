@@ -17,14 +17,14 @@ let server: WorldServer;
 let world: ReturnType<typeof PARLOR.create> | undefined;
 let secrets: Record<string, string>;
 
-beforeEach(async () => {
+async function openGateway(identityAuthority?: 'self') {
   scratchDir = mkdtempSync(join(tmpdir(), 'parlor-startup-fix-'));
   server = await WorldServer.create({
-    ...(await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv', allowGuestJoin: true, identityAuthority: 'self',
+    ...(await pgServerStorage(':memory:')), port: 0, inviteCode: 'inv', allowGuestJoin: true, identityAuthority,
   });
   await server.listen();
   secrets = { PARLOR_INVITE_CODE: 'inv' };
-});
+}
 
 afterEach(async () => {
   await world?.stop();
@@ -59,7 +59,57 @@ const start = async (ctx = context(), { legacyName = false } = {}) => {
 const currentRoom = async () => (await world!.envPromptVars() as Record<string,string> | null)?.['parlor.room'];
 const snapshot = async () => new ParlorClient(server.url).snapshot(secrets.PARLOR_SEAT_TOKEN, 0, 1, await currentRoom());
 
+describe('非统一身份网关首次入座（#199）', () => {
+  beforeEach(() => openGateway());
+
+  it.each(['未送达', '已入座但回包丢失', '未送达且邀请码错误'])('%s', async scenario => {
+    const ctx = context();
+    const wrongInvite = scenario === '未送达且邀请码错误';
+    if (wrongInvite) ctx.cfg.inviteCode = 'wrong';
+    const actual = globalThis.fetch;
+    const trace: string[] = [];
+    const joins = vi.spyOn(ParlorClient.prototype, 'join');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/join') && trace.length === 0) {
+        if (scenario === '已入座但回包丢失') {
+          const response = await actual(url, init);
+          expect(response.status).toBe(200);
+          await response.body?.cancel();
+        }
+        trace.push('reset');
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
+      const response = await actual(url, init);
+      if (path.endsWith('/join') || path.endsWith('/location')) trace.push(`${path.split('/').at(-1)} ${response.status}`);
+      return response;
+    });
+    const host = await start(ctx);
+    const lamp = () => world!.webUi!().lamps![0];
+    await vi.waitFor(() => expect(lamp().state).not.toBe('loading'), { timeout: 6000 });
+    expect(joins).toHaveBeenCalledTimes(2);
+    expect(joins.mock.calls[1][0]).toBe(ctx.cfg.inviteCode);
+    expect(host.events.filter(event => event.type === 'parlor.started')).toHaveLength(wrongInvite ? 0 : 1);
+    expect(await server.dbHandle.prepare('SELECT COUNT(*)::int AS n FROM room_seats').get()).toMatchObject({ n: wrongInvite ? 0 : 1 });
+    if (wrongInvite) {
+      expect(lamp()).toMatchObject({ state: 'error', hint: expect.stringContaining('邀请码不对') });
+      expect(trace).toEqual(['reset', 'location 401', 'join 403']);
+      return;
+    }
+    expect(lamp().state).toBe('online');
+    if (scenario === '已入座但回包丢失') {
+      expect(trace).toEqual(['reset', 'location 200', 'join 200']);
+      expect(joins.mock.calls[1][1].resumeSeatId).toBe((await snapshot()).seat.id);
+    } else {
+      expect(trace).toEqual(['reset', 'location 401', 'join 200']);
+      expect(joins.mock.calls[1][1]).toEqual(joins.mock.calls[0][1]);
+    }
+  }, 12_000);
+});
+
 describe('换服务器与启动时改名', () => {
+  beforeEach(() => openGateway('self'));
+
   it('首个入座回包丢失时先查位置，再续用已落库的席位（#199）', async () => {
     const original = ParlorClient.prototype.join;
     let seatId = '';

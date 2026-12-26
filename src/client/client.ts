@@ -583,6 +583,17 @@ export class ParlorClient {
     return this.parse(response);
   }
 
+  /** 非统一身份网关在首次入座时登记身份。请求未送达时，定位尚不认识本机身份。 */
+  async locationBeforeJoinRetry(signal?: AbortSignal) {
+    try {
+      return await this.location(undefined, signal);
+    } catch (error) {
+      if (!this.global && this.identity && error instanceof ParlorHttpError
+        && error.status === 401 && error.message === '缺少身份') return null;
+      throw error;
+    }
+  }
+
   async leaveSeat(seatId: string): Promise<{ ok: true; left: boolean }> {
     const response = await fetchParlor(this.url('/v1/me/leave'), {
       method: 'POST',

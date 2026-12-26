@@ -441,13 +441,13 @@ class ParlorWorld implements World {
         () => client.join(this.inviteCode, request, destination, signal),
         { signal, code: 'rate_limited', maxAttempts: request.waitForJoin ? 3 : 8 },
       );
-      // 单厅没有定位与幂等入座，无法确认写入时不能盲目重发。
-      if (!this.multiRoom) return send(body, room);
+      // 单厅无法确认写入，保留停用取消和原有的 429 预算，不重发结果未知的入座。
+      if (!this.multiRoom) return call(() => send(body, room), 'once');
       return call(async retrying => {
         if (retrying && !body.resumeSeatId) {
-          const location = await client.location(undefined, signal);
+          const location = await client.locationBeforeJoinRetry(signal);
           signal?.throwIfAborted();
-          if (location.seat && isRoomId(location.room)) {
+          if (location?.seat && isRoomId(location.room)) {
             return send({ ...request, resumeSeatId: location.seat.id }, location.room);
           }
         }

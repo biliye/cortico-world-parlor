@@ -22,7 +22,7 @@ export function transientStartupError(error: unknown): boolean {
   return /^(fetch failed|socket hang up|connection (reset|closed|timed out))$/i.test(error.message);
 }
 
-export type StartupCall = <T>(request: (retrying: boolean) => Promise<T>) => Promise<T>;
+export type StartupCall = <T>(request: (retrying: boolean) => Promise<T>, mode?: 'retry' | 'once') => Promise<T>;
 export const once: StartupCall = request => request(false);
 
 // 单个首连任务贯穿前台和后台。只重试失败的步骤，避免重复建服、换身份或入座。
@@ -71,7 +71,7 @@ export class Startup {
     finally { signal.removeEventListener('abort', cancel); }
   }
 
-  readonly call: StartupCall = async <T>(request: (retrying: boolean) => Promise<T>) => {
+  readonly call: StartupCall = async <T>(request: (retrying: boolean) => Promise<T>, mode: 'retry' | 'once' = 'retry') => {
     const signal = this.signal;
     let delay = 1000;
     for (;;) {
@@ -82,7 +82,7 @@ export class Startup {
         return value;
       } catch (error) {
         signal.throwIfAborted();
-        if (!this.remote || !transientStartupError(error)) throw error;
+        if (mode === 'once' || !this.remote || !transientStartupError(error)) throw error;
         this.hint = `茶室正在连接中，${delay / 1000} 秒后自动重试。\n${messageOf(error)}`;
         this.detach();
         await new Promise<void>(resolve => {

@@ -95,6 +95,62 @@ it('慢探测转后台，停止后忽略迟到的成功回包，保留原进度�
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('远端单厅入座忽略取消时，停用先于回包完成，迟到响应不能写令牌或启动接流', async () => {
+  delete secrets.PARLOR_SEAT_TOKEN;
+  const original = readFileSync(file, 'utf8');
+  let release!: (response: Response) => void;
+  const probe = vi.mocked(fetch).mockResolvedValueOnce(Response.json({ protocol: 1 }))
+    .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const starting = world.start(host);
+  await vi.advanceTimersByTimeAsync(3000);
+  await starting;
+  expect(probe.mock.calls[1][0]).toBe(origin + '/v1/join');
+  let stopped = false;
+  const stopping = world.stop().then(() => { stopped = true; });
+  await vi.advanceTimersByTimeAsync(0);
+  try {
+    expect(probe.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    expect(stopped).toBe(true);
+  } finally {
+    release(Response.json({ room: 'lobby', seat, token: 'late', ownerToken: 'late-owner', maxSeats: 30 }));
+    await stopping;
+  }
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(secrets).toEqual({});
+  expect(readFileSync(file, 'utf8')).toBe(original);
+  expect(ParlorClient.prototype.stream).not.toHaveBeenCalled();
+  expect(started()).toHaveLength(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('单厅入座回包丢失不重发写请求', async () => {
+  delete secrets.PARLOR_SEAT_TOKEN;
+  const probe = vi.mocked(fetch).mockResolvedValueOnce(Response.json({ protocol: 1 })).mockRejectedValueOnce(reset());
+  await expect(world.start(host)).rejects.toThrow('ECONNRESET');
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(started()).toHaveLength(0);
+});
+
+it.each([
+  { global: true, status: 401, reason: '缺少身份' },
+  { global: false, status: 401, reason: '身份通行证无效' },
+  { global: false, status: 403, reason: '缺少身份' },
+])('重试定位不能绕过鉴权（统一身份 $global，$status $reason）', async ({ global, status, reason }) => {
+  writeFileSync(file, '{}');
+  delete secrets.PARLOR_SEAT_TOKEN;
+  vi.mocked(fetch).mockResolvedValueOnce(global ? health() : Response.json({ protocol: 2 }));
+  const enter = vi.spyOn(ParlorClient.prototype, 'join').mockRejectedValue(reset());
+  const locate = vi.spyOn(ParlorClient.prototype, 'location').mockRejectedValue(new ParlorHttpError(status, reason));
+  await world.start(host);
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(lamp()).toMatchObject({ state: 'error', hint: expect.stringContaining(reason) });
+  expect(enter).toHaveBeenCalledOnce();
+  expect(locate).toHaveBeenCalledOnce();
+  expect(started()).toHaveLength(0);
+});
+
 it('退避封顶 60 秒，等待中停止不再发请求', async () => {
   const original = readFileSync(file, 'utf8');
   const probe = vi.mocked(fetch).mockRejectedValue(new TypeError('fetch failed'));
