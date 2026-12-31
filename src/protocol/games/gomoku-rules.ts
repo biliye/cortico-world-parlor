@@ -24,11 +24,13 @@ export function formatGomokuBoard(board: readonly number[], last?: Point): strin
   return ['X黑 O白 .空，小写是末手。列号上下合读。', '             11111', '   012345678901234', ...rows].join('\n');
 }
 
-export function gomokuTurnAction(board: readonly number[], hints: readonly Point[]): string {
+export function gomokuTurnAction(
+  board: readonly number[], hints: readonly Point[], target?: { table: string; revision: number },
+): string {
   const empty = board.indexOf(0);
   if (empty < 0) return '';
   const { row, col } = hints[0] ?? { row: Math.floor(empty / SIZE), col: empty % SIZE };
-  return `行列用 JSON 整数。可直接执行 parlor_game_action ${JSON.stringify({ action: 'place', params: { row, col } })}`;
+  return `行列用 JSON 整数。可直接执行 parlor_game_action ${JSON.stringify({ ...target, action: 'place', params: { row, col } })}`;
 }
 
 export function formatGomokuAdvice(hints: readonly Hint[], warning?: Warning): string {

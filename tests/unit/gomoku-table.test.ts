@@ -53,6 +53,25 @@ describe('五子棋牌桌', () => {
     expect(end.seatResults).toEqual([{ seatId: black.id, rank: 1 }, { seatId: white.id, rank: 1 }]);
   });
 
+  it('通知绑定桌号和提交版本，使用服务器时钟；60 秒到点才托管', () => {
+    const table = new GomokuTable(black);
+    table.join(white);
+    table.start(black.id, 1000);
+    const note = table.turnNotification(black.id, 't-1', 3, 1000)!;
+    expect(note.view).toEqual(table.view(black.id));
+    expect(note.text).toMatch(/第 1 手.*执黑.*revision=3.*托管截止 01-01 08:01:01（UTC\+8），剩余 60 秒/);
+    expect(note.text).toContain(' 0 ...............');
+    expect(note.text).toContain('建议（行,列）');
+    expect(JSON.parse(note.text.split('parlor_game_action ')[1])).toEqual({
+      table: 't-1', revision: 3, action: 'place', params: { row: 7, col: 7 },
+    });
+    expect(table.privateText(black.id, 60_999)).toContain('剩余 1 秒');
+    expect(table.privateText(white.id, 61_001)).toContain('剩余 0 秒');
+    expect(table.tick(60_999)).toBeNull();
+    expect(table.tick(61_000)?.views).toEqual([white.id]);
+    expect(table.turnNotification(white.id, 't-1', 4, 61_000)?.text).toMatch(/第 2 手.*执白.*revision=4.*剩余 60 秒/);
+  });
+
   it('行动通知保留棋盘和建议，示例可通过通用动作校验并直接落子', () => {
     const table = started();
     expect(table.privateText(black.id)).toContain(' 0 ...............');

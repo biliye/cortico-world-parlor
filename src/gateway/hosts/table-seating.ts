@@ -1,3 +1,6 @@
+import { checkTableCooldown } from './table-cooldown.ts';
+import { serializeOpenState } from './table-activity.ts';
+import { recruitReplacements } from './recruit-snapshot.ts';
 import { randomUUID } from 'node:crypto';
 import { withTransaction } from '../db/db.ts';
 import { lockCooRows, lockRoomRow, lockTableRow } from '../storage/locks.ts';
@@ -88,7 +91,7 @@ export async function open(this: TableHostContext,
     ...(def.randomizeFirstSeat && capacity > 1 ? { firstSeat: this.randomSeat(capacity) } : {}),
     ...(this.turnMs !== undefined ? { turnMs: this.turnMs } : {}),
   });
-  const stateJson = JSON.stringify(engine.exportState());
+  const stateJson = serializeOpenState(engine);
   const table: LiveTable = {
     id: `t-${randomUUID()}`,
     game: def.id,
@@ -104,7 +107,9 @@ export async function open(this: TableHostContext,
   };
   const receipt: TableReceipt = { tableId: table.id, revision: table.revision };
   const event = await withTransaction(this.db, async () => {
+    await lockCooRows(this.db, [cooId]);
     await lockRoomRow(this.db, this.roomId);
+    await checkTableCooldown(this.db, cooId, this.now());
     await this.insertTableRow(table, 'open', now, stateJson);
     if (input.matchOpen) await this.db.prepare(
       'INSERT INTO table_discovery(table_id, match_open, updated_at, recruit_version) VALUES (?, 1, ?, 1)',
@@ -122,6 +127,7 @@ export async function open(this: TableHostContext,
       data: {
         game: def.id, tableId: table.id,
         ...(input.matchOpen ? {
+          ...await recruitReplacements(this.db, table.id, now),
           matchOpen: true, seats: 1, capacity: seatCount ?? tableCapacity(def.id), recruitVersion: 1,
         } : {}),
       },
@@ -310,7 +316,7 @@ export async function joinLocked(this: TableHostContext, cooId: string, table: L
     return asHostError(error);
   }
   const revision = table.revision + 1;
-  const stateJson = JSON.stringify(draft.exportState());
+  const stateJson = serializeOpenState(draft, table);
   const receipt: TableReceipt = { tableId: table.id, revision };
   const appended = await withTransaction(this.db, async () => {
     await this.insertTableSeat(table.id, seat.id, cooId, await this.nextPosition(table.id), false, now);
@@ -371,6 +377,7 @@ export async function discovery(this: TableHostContext, cooId: string, tableId: 
       const text = input.text?.trim();
       if (text !== undefined && (!text || text.length > 200)) throw new HostError('invalid', '招募内容需要 1–200 字');
       const now = this.now();
+      if (input.matchOpen === true || text !== undefined) await checkTableCooldown(this.db, cooId, now);
       if (text !== undefined && current?.author_coo_id && now - Number(current.updated_at) < 60_000) {
         throw new HostError('conflict', '同一张桌的招募每分钟最多更新一次');
       }
@@ -411,7 +418,10 @@ export async function discovery(this: TableHostContext, cooId: string, tableId: 
       const event = await this.events.append(this.roomId, {
         type: 'parlor.table.discovery', ts: now, from: 'system', scope: { kind: 'room' },
         text: `${seat.name} 在「${gameLabelOf(table.game)}」桌${action}${scale}。`,
-        data: { tableId: table.id, game: table.game, seats, capacity, matchOpen: matchOpenNow, recruit: recruitNow, recruitVersion },
+        data: {
+          tableId: table.id, game: table.game, seats, capacity, matchOpen: matchOpenNow, recruit: recruitNow, recruitVersion,
+          ...await recruitReplacements(this.db, table.id, now),
+        },
       });
       const receipt = { tableId: table.id, revision: table.revision, seq: event.seq };
       await this.storeReceipt(cooId, requestId, table.id, key, receipt, now);
@@ -486,7 +496,7 @@ export async function leave(this: TableHostContext, cooId: string, tableId?: str
     await this.markTableSeatLeft(table.id, seat.id, now);
     await this.removeActivePlayer(cooId);
     nextRevision = table.revision + 1;
-    nextState = JSON.stringify(draft.exportState());
+    nextState = serializeOpenState(draft, table);
     const row = await this.appendTableEvent(table, left, now);
     await this.updateTableState(table.id, draft, nextRevision, nextState, now, {});
     await this.finishReceipt(receipt, draft);

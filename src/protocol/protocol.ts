@@ -402,6 +402,8 @@ export interface InboxNews {
 
 /** 跨厅招募候选：只带判断「值不值得去」需要的字段，不带招募原文。 */
 export interface RecruitTableHint {
+  /** 同厅同桌主同玩法在五分钟内收掉的旧招募桌号。 */
+  replaces?: string[];
   tableId: string;
   room: string;
   roomName: string;

@@ -17,6 +17,7 @@ import { isBlockedPort } from '../protocol/ports.ts';
 import { IdentityRegistry, enableGlobalIdentity } from './http/global-identity.ts';
 import { GLOBAL_HEADER, identityOrigin, type GlobalPerson } from '../protocol/identity-protocol.ts';
 import { HostError, RoomHost } from './hosts/room-host.ts';
+import { StaleRevisionError } from './http/host-error.ts';
 import { bearer, headerValue, HttpError, json, readJson } from './http/http.ts';
 import { SlidingRateLimit } from './http/rate-limit.ts';
 import { ArchiveRelay } from './hosts/archive-relay.ts';
@@ -283,9 +284,14 @@ class WorldServer {
         if (status >= 500) console.error('parlor: 请求失败', { method: req.method, url: req.url?.split('?')[0], error: messageOf(error) });
         if (res.destroyed || req.socket.destroyed) return;
         const code = error instanceof HostError || error instanceof RoomSeatError ? error.code : undefined;
-        if (code === 'rate_limited') res.setHeader('Retry-After', '1');
+        if (code === 'rate_limited') res.setHeader('Retry-After', String(error instanceof HostError ? error.retryAfterSeconds ?? 1 : 1));
         const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
-        json(res, status, { error: message, ...(code === 'already_seated' || code === 'rate_limited' ? { code } : {}) });
+        json(res, status, {
+          error: message,
+          ...(code === 'already_seated' || code === 'rate_limited' ? { code } : {}),
+          ...(error instanceof StaleRevisionError
+            ? { code: 'stale_revision', tableId: error.tableId, currentRevision: error.currentRevision } : {}),
+        });
       });
       this.track(request, res);
     });

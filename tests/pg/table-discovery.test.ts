@@ -25,7 +25,7 @@ async function call(path: string, actor?: Actor, body?: Json) {
   const response = await fetch(app.url + path, { method: body ? 'POST' : 'GET', headers: {
     'content-type': 'application/json', ...(actor ? { authorization: `Bearer ${actor.token}` } : {}),
   }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  return { status: response.status, body: await response.json() as Json };
+  return { status: response.status, body: await response.json() as Json, retryAfter: response.headers.get('retry-after') };
 }
 async function person(name: string, kind = 'pet', room = 'lobby'): Promise<Actor> {
   const cooId = `coo-${randomUUID()}`;
@@ -59,6 +59,45 @@ const enter = (actor: Actor, target: Json = { game: 'ddz' }, requestId = randomU
 const recruit = async (viewer: Actor) => (await call('/v1/hall', viewer)).body.recruitments as Json[];
 
 describe('快速匹配、牌桌招募与链接', () => {
+  it('短窗五次空收返回 429，仍能快速匹配、直接入座，不能借别桌发招募', async () => {
+    await start();
+    const a = await person('开桌人');
+    await room(a);
+    const b = await person('邻桌', 'pet', a.room);
+    for (let i = 0; i < 5; i++) {
+      const id = await table(a);
+      expect((await act(a, { type: 'table_leave', table: id })).status).toBe(200);
+    }
+    const denied = await act(a, { type: 'table_open', game: 'dice' });
+    expect(denied.status).toBe(429);
+    expect(denied.retryAfter).toBe('300');
+    expect(denied.body.error).toMatch(/10 分钟内 5 次.*UTC\+8.*300 秒.*仍可加入别人开的桌/);
+    const id = await table(b, { matchOpen: true });
+    expect((await act(a, { type: 'table_join', table: id })).status).toBe(200);
+    expect((await act(a, { type: 'table_discovery', table: id, text: '来玩' })).status).toBe(429);
+    expect((await act(a, { type: 'table_leave', table: id })).status).toBe(200);
+    expect((await enter(a)).status).toBe(200);
+  });
+
+  it('重招事件和跨厅候选标出已替代的桌，仍可在大厅看到并加入新桌', async () => {
+    await start();
+    const a = await person('桌主');
+    const b = await person('来客');
+    await room(a);
+    const first = await table(a, { matchOpen: true });
+    expect((await act(a, { type: 'table_leave', table: first })).status).toBe(200);
+    const next = await table(a, { matchOpen: true });
+    expect((await act(a, { type: 'table_discovery', table: next, text: '新桌' })).status).toBe(200);
+    const events = (await call(`/v1/rooms/${a.room}/room`, a)).body.events as Json[];
+    const notices = events.filter(e => e.data?.tableId === next && e.data.matchOpen);
+    expect(notices).toHaveLength(2);
+    for (const event of notices) expect(event.data.replaces).toEqual([first]);
+    expect((await recruit(b)).map(t => t.tableId)).toEqual([next]);
+    const hints = (await call('/v1/support/inbox?topics=recruit', b)).body.recruit.tables;
+    expect(hints).toEqual([expect.objectContaining({ tableId: next, replaces: [first] })]);
+    expect((await enter(b)).status).toBe(200);
+  });
+
   it('只开了快速匹配、没写招募的桌出现在 matchables，坐满后从清单消失', async () => {
     await start();
     const host = await person('桌主');

@@ -1,7 +1,8 @@
 import { gameById } from '../games/registry.ts';
 import type { TableEngine } from '../../protocol/table-engine.ts';
 import { abortTable, type LiveTable, type TableRow, type TableSettlementDeps } from './table-settlement.ts';
-import { hydrateTableRow, recoverRoomTables, type TableRecoveryDeps } from './table-recovery.ts';
+import { createFrozenStub, hydrateTableRow, recoverRoomTables, stateTextOf, type TableRecoveryDeps } from './table-recovery.ts';
+import { activityActionsFromState } from './table-activity.ts';
 import type { TableHostContext } from './table-host.ts';
 
 export function settlementDeps(this: TableHostContext): TableSettlementDeps {
@@ -46,6 +47,34 @@ export function abort(this: TableHostContext, table: LiveTable, reason: 'timeout
 
 export function recoverLiveTables(this: TableHostContext): Promise<void> {
   return recoverRoomTables(this.recoveryDeps());
+}
+
+/** 冲突的写事务已经回滚，仍持有本机桌队列。只读回已提交状态，不续时、不发事件、不重试动作。 */
+export async function refreshAfterConflict(host: TableHostContext, table: LiveTable): Promise<number | undefined> {
+  const row = await host.db.prepare(
+    `SELECT t.*, ARRAY(SELECT seat_id FROM table_seats
+                         WHERE table_id = t.id AND auto = 1 AND left_at IS NULL) AS auto_seats
+       FROM tables t WHERE t.room_id = ? AND t.id = ?`,
+  ).get<TableRow & { auto_seats: string[] }>(host.roomId, table.id);
+  if (!row || row.status === 'abandoned') {
+    host.db.afterCommit(() => host.tables.delete(table.id));
+    return row?.revision;
+  }
+  if (row.revision === table.revision && row.frozen_at === null) return row.revision;
+  const engine = row.frozen_at === null ? await hydrateTableRow(host.recoveryDeps(), row) : createFrozenStub(row);
+  // 保留对象引用，排队中已经取得 table 的请求也必须看到新棋盘。
+  host.db.afterCommit(() => {
+    table.engine = engine;
+    table.revision = row.revision;
+    table.stateJson = stateTextOf(row.state_json);
+    table.activityActions = activityActionsFromState(row.state_json);
+    table.autoSeats = new Set(row.auto_seats);
+    table.frozen = row.frozen_at !== null;
+    table.startedAt = row.started_at ?? undefined;
+    table.openDeadlineAt = row.deadline_at ?? row.updated_at + host.openMs;
+    if (engine.status === 'ended') host.pruneEnded();
+  });
+  return row.revision;
 }
 
 export function hydrate(this: TableHostContext, row: TableRow): Promise<TableEngine> {

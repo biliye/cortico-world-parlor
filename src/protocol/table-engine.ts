@@ -109,7 +109,7 @@ export interface TableEngine {
   /** 只给该席位看的一段话；不在桌上返回 null。 */
   privateText(seatId: string, now: number): string | null;
   /** 可用精简内容投递回合通知，完整桌面仍由 view 提供。 */
-  turnNotification?(seatId: string, tableId: string, revision: number): { view: Record<string, unknown>; text: string } | null;
+  turnNotification?(seatId: string, tableId: string, revision: number, now?: number): { view: Record<string, unknown>; text: string } | null;
   /** 离线提醒只使用此方法给出的窗口和待办状态。未实现此方法的玩法不投递提醒。 */
   offlineReminder?(seatId: string): { windowId: string; pending: boolean } | undefined;
   /** 房间公开的一段话。 */

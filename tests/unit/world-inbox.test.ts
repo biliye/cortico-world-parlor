@@ -447,6 +447,68 @@ describe('inbox 轮询', () => {
     expect(host.events.filter((event) => event.type === 'parlor.digest')).toHaveLength(0);
   });
 
+  it.each(['同厅', 'inbox'])('只见关闭消息不应屏蔽下一桌的首次有效招募（%s）', async channel => {
+    await start('full');
+    const data = { game: 'gomoku', tableId: 'old', matchOpen: true, recruitVersion: 1 };
+    emit({ type: 'parlor.table.open', text: '旧桌', data });
+    emit({ type: 'parlor.table.discovery', text: '关闭匹配', data: { ...data, matchOpen: false, recruitVersion: 2 } });
+    await vi.advanceTimersByTimeAsync(6000);
+    const text = () => host.events.map(item => item.text).join('\n');
+    expect(text()).toContain('关闭匹配');
+    expect(text()).not.toContain('op:"join"');
+    emit({ type: 'parlor.table.cancel', data: { tableId: 'old' } });
+    const next = { ...data, tableId: 'new', replaces: ['old'] };
+    if (channel === '同厅') {
+      emit({ type: 'parlor.table.discovery', text: '新桌', data: next });
+    } else {
+      inboxQueue.push({ recruit: { tables: [table(next)] } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      emit({ type: 'parlor.say', text: '聊聊天' });
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(text()).toContain(channel === '同厅' ? '新桌' : '茶馆一号');
+    expect(text().match(/op:"join"/g)).toHaveLength(1);
+  });
+
+  it('收到过有效招募再关闭，仍会折叠下一桌的重复提醒', async () => {
+    await start('full');
+    const data = { game: 'gomoku', tableId: 'old', matchOpen: false, recruit: true, recruitVersion: 1 };
+    emit({ type: 'parlor.table.discovery', text: '首次招募', data });
+    await vi.advanceTimersByTimeAsync(6000);
+    emit({ type: 'parlor.table.discovery', text: '撤回招募', data: { ...data, recruit: false, recruitVersion: 2 } });
+    await vi.advanceTimersByTimeAsync(60_000);
+    emit({ type: 'parlor.table.discovery', text: '重复招募', data: { ...data, tableId: 'new', replaces: ['old'] } });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const text = host.events.map(item => item.text).join('\n');
+    expect(text).toContain('首次招募');
+    expect(text).toContain('撤回招募');
+    expect(text).not.toContain('重复招募');
+  });
+
+  it('收桌在桌外被过滤前就撤掉旧提示，同批重开只报最新桌，另一桌主不受影响', async () => {
+    inboxQueue = [{ recruit: { tables: [table({ tableId: 'closed' })] } }];
+    await start();
+    const recruit = (id: string, replaces: string[] = []) => emit({
+      type: 'parlor.table.discovery', text: id,
+      data: { game: 'gomoku', tableId: id, matchOpen: true, recruitVersion: 1, replaces },
+    });
+    recruit('closed');
+    emit({ type: 'parlor.table.cancel', data: { tableId: 'closed' } });
+    recruit('old');
+    recruit('other');
+    recruit('latest', ['old']);
+    await vi.advanceTimersByTimeAsync(6_000);
+    const digest = host.events.filter(e => e.type === 'parlor.digest');
+    expect(digest).toHaveLength(1);
+    expect(digest[0].text).toContain('latest');
+    expect(digest[0].text).toContain('other');
+    expect(digest[0].text).not.toMatch(/old|closed|茶馆一号/);
+    expect(digest[0].text.match(/op:"join"/g)).toHaveLength(2);
+    recruit('again', ['latest']);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.events.filter(e => e.type === 'parlor.digest')).toHaveLength(1);
+  });
+
   it('开桌即开放匹配后紧接同版本「开放匹配」：事实留两条，join 引导只加一次', async () => {
     await start('full');
     // 开桌就带 matchOpen：服务端在这里写 recruit_version=1，但不会再发 discovery。

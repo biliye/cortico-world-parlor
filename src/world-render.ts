@@ -127,7 +127,9 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
       : formatGomokuAdvice(moves as Parameters<typeof formatGomokuAdvice>[0], warning as Parameters<typeof formatGomokuAdvice>[1]);
     const headline = typeof view.text === 'string' ? view.text.split('\n', 1)[0] : '';
     const gomokuAction = view.game === 'gomoku' && view.canAct === true
-      ? gomokuTurnAction(board, moves as Parameters<typeof gomokuTurnAction>[1])
+      ? gomokuTurnAction(board, moves as Parameters<typeof gomokuTurnAction>[1],
+        typeof view.tableId === 'string' && typeof view.revision === 'number'
+          ? { table: view.tableId, revision: view.revision } : undefined)
       : '';
     const legalDestinations = from && view.game === 'xiangqi' && view.canAct === true && Array.isArray(legalMoves)
       ? { from, to: (legalMoves as XiangqiMove[]).filter(move => move.from.row === from.row && move.from.col === from.col).map(move => move.to) }
@@ -149,8 +151,24 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
   return output;
 }
 
-/** 同一桌、同一版本、同类型的招募事件只留最后一条。 */
+export function replacedTables(data?: Record<string, unknown>): string[] {
+  return Array.isArray(data?.replaces) ? data.replaces.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** 先看整批的收桌、重开和最新版本，保留同版的开桌与招募事实。 */
+
 export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
+  const closed = new Set<string>();
+  const latest = new Map<string, number>();
+  for (const event of events) {
+    const id = event.data?.tableId;
+    if (typeof id !== 'string') continue;
+    if (event.type === 'parlor.table.cancel') closed.add(id);
+    if (event.type === 'parlor.table.discovery' || event.type === 'parlor.table.open') {
+      for (const old of replacedTables(event.data)) closed.add(old);
+      latest.set(id, Number(event.data?.recruitVersion ?? 0));
+    }
+  }
   const out: RoomEvent[] = [];
   const seen = new Map<string, number>();
   for (const event of events) {
@@ -158,7 +176,8 @@ export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
       || (event.type === 'parlor.table.open' && event.data?.matchOpen === true);
     const tableId = signal && typeof event.data?.tableId === 'string' ? event.data.tableId : '';
     if (!tableId) { out.push(event); continue; }
-    const key = `${event.type}:${tableId}:${Number(event.data?.recruitVersion ?? 0)}`;
+    if (closed.has(tableId) || latest.get(tableId) !== Number(event.data?.recruitVersion ?? 0)) continue;
+    const key = `${event.type}:${tableId}`;
     const at = seen.get(key);
     if (at === undefined) { seen.set(key, out.length); out.push(event); continue; }
     out[at] = event;
@@ -166,15 +185,21 @@ export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
   return out;
 }
 
-/** 从一批事件里取「这桌在等人」的 tableId → recruitVersion。 */
-export function recruitSignalsOf(events: RoomEvent[]): Map<string, number> {
-  const signals = new Map<string, number>();
+/** 关闭或撤回也是一次版本更新，但单独收到它不代表见过有效招募。 */
+export function recruitSignalsOf(events: RoomEvent[]) {
+  const signals = new Map<string, { version: number; advertised: boolean }>();
   for (const event of events) {
     const signal = event.type === 'parlor.table.discovery'
       || (event.type === 'parlor.table.open' && event.data?.matchOpen === true);
     if (!signal) continue;
     const tableId = typeof event.data?.tableId === 'string' ? event.data.tableId : '';
-    if (tableId) signals.set(tableId, Number(event.data?.recruitVersion ?? 0));
+    if (!tableId) continue;
+    const advertised = event.data?.recruit === true
+      || (event.data?.matchOpen === true && typeof event.data.game === 'string' && !!event.data.game);
+    signals.set(tableId, {
+      version: Number(event.data?.recruitVersion ?? 0),
+      advertised: advertised || signals.get(tableId)?.advertised === true,
+    });
   }
   return signals;
 }

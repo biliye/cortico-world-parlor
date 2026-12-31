@@ -245,7 +245,10 @@ export async function genericGameAct(this: ParlorWorldContext, args: Record<stri
       tableId, seq, revision: result.revision, ts, at, text, deadline, deadlineAt, turn, windowId, inspection,
     });
   } catch (error) {
-    if (error instanceof ParlorHttpError && error.code === 'xiangqi_move_rejected') return this.failed(error.message);
+    if (error instanceof ParlorHttpError && (error.code === 'xiangqi_move_rejected'
+      || error.code === 'stale_revision' || (error.status === 409 && error.message.startsWith('这一手已经过去了')))) {
+      return this.failed(error.message);
+    }
     return this.failed(`${messageOf(error)}\n本次 requestId: ${String(requestId)}。结果不明时先查 state；重试同次操作沿用此编号。`);
   }
 }

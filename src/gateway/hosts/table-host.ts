@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { serializeOpenState } from './table-activity.ts';
 import { withTransaction, type Db } from '../db/db.ts';
 import { lockRoomRow, lockTableRow } from '../storage/locks.ts';
 import { EventDb } from '../db/event-db.ts';
@@ -224,6 +225,10 @@ class TableHost {
   private privateView(engine: TableEngine, tableId: string, revision: number, seatId: string): TablePrivateSummary | null {
     const text = engine.privateText(seatId, this.now());
     if (!text) return null;
+    const table = this.tables.get(tableId);
+    if (table?.rejectedPlacement?.seatId === seatId && table.rejectedPlacement.revision === revision) {
+      delete table.rejectedPlacement;
+    }
     return {
       ...(engine.view(seatId) as Record<string, unknown>),
       game: engine.game,
@@ -266,7 +271,7 @@ class TableHost {
           throw new HostError('conflict', '这张桌子已经变化，请刷新后重试');
         }
         const revision = table.revision + 1;
-        const stateJson = JSON.stringify(draft.exportState());
+        const stateJson = serializeOpenState(draft, table);
         await this.db.prepare('UPDATE tables SET state_json = ?, revision = ?, turn_seq = ?, updated_at = ? WHERE id = ?')
           .run(stateJson, revision, revision, this.now(), table.id);
         // 复用非决策私视图刷新，让桌主的开始条件同步更新，不额外叫醒 Coo。

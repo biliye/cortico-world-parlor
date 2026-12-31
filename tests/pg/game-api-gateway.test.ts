@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorldServer } from '../../src/gateway/world-server.ts';
 import { ParlorClient } from '../../src/client/client.ts';
 import { GAME_RESPONSE_MAX_BYTES } from '../../src/protocol/table-engine.ts';
@@ -284,6 +284,37 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
     expect(wrong).toMatchObject({ status: 400, body: { error: '这张桌子不是斗地主桌' } });
   });
 
+  it('五子棋通知示例按真实版本落子，托管后拒绝重放并返回最新版本', async () => {
+    const clock = { now: Date.now() };
+    const [a, b] = await start(clock);
+    const { tableId: table } = await a.client.action(a.token, { type: 'table_open', game: 'gomoku', requestId: 'open' }, 'lobby');
+    await b.client.action(b.token, { type: 'table_join', table, requestId: 'join' }, 'lobby');
+    const started = await a.client.action(a.token, { type: 'table_start', table, requestId: 'start' }, 'lobby');
+    const state = await a.client.games(a.token, { op: 'state', table }, 'lobby') as Record<string, any>;
+    const [black, white] = state.tablePrivate.canAct ? [a, b] : [b, a];
+    expect(state.tablePrivate.text).toContain('剩余 60 秒');
+    const readTurn = async (token: string) => {
+      const response = await fetch(app!.url + '/v1/rooms/lobby/room', { headers: { authorization: 'Bearer ' + token } });
+      const { events } = await response.json() as { events: Array<{ type: string; text: string; data: { table: unknown } }> };
+      return events.filter(e => e.type === 'parlor.table.turn').at(-1)!;
+    };
+    const note = await readTurn(black.token);
+    expect(note.text).toContain(`revision=${started.revision}`);
+    expect(note.data.table).toMatchObject({ tableId: table, revision: started.revision, board: state.table.board, deadline: clock.now + 60_000 });
+    const submit = (token: string, text: string, requestId: string) =>
+      post(token, { type: 'game_action', ...JSON.parse(text.split('parlor_game_action ')[1]), requestId });
+    expect((await submit(black.token, note.text, 'first')).status).toBe(200);
+    const next = await readTurn(white.token);
+    clock.now += 60_000;
+    app!.pokeClock();
+    await vi.waitFor(async () => {
+      expect((await readTurn(black.token)).text).toContain(`revision=${started.revision! + 2}`);
+    }, { timeout: 5000, interval: 50 });
+    expect(await submit(white.token, next.text, 'late')).toMatchObject({
+      status: 409, body: { code: 'stale_revision', tableId: table, currentRevision: started.revision! + 2 },
+    });
+  });
+
   it('通用落子保留幂等与版本锁，旧动作接口可与通用接口混用', async () => {
     const [a, b, c] = await start();
     const opened = await a.client.action(a.token, { type: 'table_open', game: 'gomoku', requestId: 'open' }, 'lobby');
@@ -298,7 +329,12 @@ describe('通用游戏 HTTP JSON 网关（真实 PG）', () => {
     expect(state.game.actions).toBeUndefined();
     expect(state.tables[0].board).toBeUndefined();
     const body = { type: 'game_action', table, action: 'place', params: { row: 7, col: 7 }, requestId: 'place', revision: state.table.revision };
-    expect((await post(black.token, { ...body, revision: body.revision - 1 })).status).toBe(409);
+    const stale = await post(black.token, { ...body, revision: body.revision - 1 });
+    expect(stale).toMatchObject({
+      status: 409, body: { code: 'stale_revision', tableId: table, currentRevision: body.revision },
+    });
+    expect(stale.body.error).toContain(`revision=${body.revision}`);
+    expect(stale.body.error).toMatch(/^这一手已经过去了.*先查看最新桌面.*不要直接重放旧落子/);
     expect((await post(black.token, { ...body, revision: undefined })).status).toBe(400);
     for (const params of [{ row: '7', col: 7 }, { row: 99, col: 7 }, { row: 7 }, { row: 7, col: 7, player_id: 'other' }]) {
       expect((await post(black.token, { ...body, params })).status).toBe(400);

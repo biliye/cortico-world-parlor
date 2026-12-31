@@ -1,3 +1,4 @@
+import { serverClockShort } from '../../protocol/clock.ts';
 import { TableError, type TableEngine, type TableEvent, type TableSeat, type TableStatus, type TableStep } from '../../protocol/table-engine.ts';
 import {
   CAPACITY, type Color, type Point, type Move, index, formatGomokuBoard,
@@ -195,15 +196,30 @@ export class GomokuTable implements TableEngine {
     return `五子棋第 ${this.moves.length + 1} 手，轮到 ${this.turnSeat?.name}。`;
   }
 
-  privateText(seatId: string): string | null {
+  turnNotification(seatId: string, tableId: string, revision: number, now = Date.now()) {
     const view = this.view(seatId);
-    if (!view) return null;
-    if (!view.canAct) return this.publicText();
+    if (!view?.canAct) return null;
+    return { view, text: this.turnText(view, now, { table: tableId, revision }) };
+  }
+
+  privateText(seatId: string, now = Date.now()): string | null {
+    const view = this.view(seatId);
+    return view ? this.turnText(view, now) : null;
+  }
+
+  private turnText(
+    view: NonNullable<ReturnType<GomokuTable['view']>>, now: number, target?: { table: string; revision: number },
+  ): string {
+    if (this.status !== 'playing') return this.publicText();
+    const seconds = Math.max(0, Math.ceil((this.deadline - now) / 1000));
+    const clock = `托管截止 ${serverClockShort(this.deadline)}（UTC+8），剩余 ${seconds} 秒。`;
+    if (!view.canAct) return `${this.publicText()} ${clock}`;
+    const version = target ? `revision=${target.revision}。` : '';
     return [
-      `${this.publicText()} 你执${this.color === 1 ? '黑' : '白'}，行列 0–14。`,
+      `${this.publicText()} 你执${this.color === 1 ? '黑' : '白'}，行列 0–14。${version}${clock}`,
       formatGomokuBoard(view.board, view.last),
       formatGomokuAdvice(view.hints, view.warning),
-      gomokuTurnAction(view.board, view.hints),
+      gomokuTurnAction(view.board, view.hints, target),
     ].filter(Boolean).join('\n');
   }
 
