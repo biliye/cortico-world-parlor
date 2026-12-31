@@ -12,11 +12,13 @@ type TableActionRetry = {
 export class HostError extends Error {
   readonly code: HostErrorCode;
   readonly retry?: TableActionRetry;
+  readonly retryAfterSeconds?: number;
 
-  constructor(code: HostErrorCode, message: string, retry?: TableActionRetry) {
+  constructor(code: HostErrorCode, message: string, retry?: TableActionRetry, retryAfterSeconds?: number) {
     super(message);
     this.code = code;
     this.retry = retry;
+    this.retryAfterSeconds = retryAfterSeconds;
     this.name = 'HostError';
   }
 }

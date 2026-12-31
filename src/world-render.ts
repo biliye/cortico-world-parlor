@@ -149,8 +149,24 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
   return output;
 }
 
-/** 同一桌、同一版本、同类型的招募事件只留最后一条。 */
+export function replacedTables(data?: Record<string, unknown>): string[] {
+  return Array.isArray(data?.replaces) ? data.replaces.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** 先看整批的收桌、重开和最新版本，保留同版的开桌与招募事实。 */
+
 export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
+  const closed = new Set<string>();
+  const latest = new Map<string, number>();
+  for (const event of events) {
+    const id = event.data?.tableId;
+    if (typeof id !== 'string') continue;
+    if (event.type === 'parlor.table.cancel') closed.add(id);
+    if (event.type === 'parlor.table.discovery' || event.type === 'parlor.table.open') {
+      for (const old of replacedTables(event.data)) closed.add(old);
+      latest.set(id, Number(event.data?.recruitVersion ?? 0));
+    }
+  }
   const out: RoomEvent[] = [];
   const seen = new Map<string, number>();
   for (const event of events) {
@@ -158,7 +174,8 @@ export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
       || (event.type === 'parlor.table.open' && event.data?.matchOpen === true);
     const tableId = signal && typeof event.data?.tableId === 'string' ? event.data.tableId : '';
     if (!tableId) { out.push(event); continue; }
-    const key = `${event.type}:${tableId}:${Number(event.data?.recruitVersion ?? 0)}`;
+    if (closed.has(tableId) || latest.get(tableId) !== Number(event.data?.recruitVersion ?? 0)) continue;
+    const key = `${event.type}:${tableId}`;
     const at = seen.get(key);
     if (at === undefined) { seen.set(key, out.length); out.push(event); continue; }
     out[at] = event;

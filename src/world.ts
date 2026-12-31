@@ -151,6 +151,7 @@ class ParlorWorld implements World {
   recruitHint?: { fetchedAt: number; tables: RecruitTableHint[] };
   /** 同厅事件与 inbox 共用：tableId -> 已提示过的 recruitVersion。 */
   readonly hintedRecruits = new Map<string, number>();
+  readonly closedRecruitTables = new Set<string>();
   history?: LocalHistory;
   // 档案属于当前身份，退厅或换厅只结束房间事件流。
   historyAbort?: AbortController;

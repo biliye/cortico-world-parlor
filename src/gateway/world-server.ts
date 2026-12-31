@@ -283,7 +283,7 @@ class WorldServer {
         if (status >= 500) console.error('parlor: 请求失败', { method: req.method, url: req.url?.split('?')[0], error: messageOf(error) });
         if (res.destroyed || req.socket.destroyed) return;
         const code = error instanceof HostError || error instanceof RoomSeatError ? error.code : undefined;
-        if (code === 'rate_limited') res.setHeader('Retry-After', '1');
+        if (code === 'rate_limited') res.setHeader('Retry-After', String(error instanceof HostError ? error.retryAfterSeconds ?? 1 : 1));
         const message = status === 500 && !(error instanceof HttpError) ? '会馆暂时无法处理请求' : messageOf(error);
         json(res, status, { error: message, ...(code === 'already_seated' || code === 'rate_limited' ? { code } : {}) });
       });

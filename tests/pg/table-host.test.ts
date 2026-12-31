@@ -89,6 +89,96 @@ const fileDb = (): string => {
   return join(dir, 'parlor.db');
 };
 
+describe('桌主冷却', () => {
+  it('满座收桌和超时跨厅累计，重建后仍按 5/15/30 分钟解禁，原回执和并桌不受阻', async () => {
+    fixture = await setup();
+    const { host, db, clock } = fixture;
+    await enter(host, A, '阿岚');
+    await enter(host, B, '小满');
+    for (let n = 1; n <= 3; n++) {
+      await host.openTable(A, { game: 'gomoku' }, `open-${n}`);
+      await host.joinTable(B);
+      if (n === 2) {
+        clock.now += 31 * 60_000;
+        await host.tickClock();
+      } else await host.leaveTable(A);
+    }
+    await expect(host.openTable(A, { game: 'gomoku' }, 'open-3')).resolves.toMatchObject({
+      event: { data: { replayed: true } },
+    });
+    await expect(host.rematchTable(A, { game: 'gomoku' })).rejects.toMatchObject({ code: 'rate_limited' });
+    const otherTable = await host.openTable(B, { game: 'gomoku' });
+    expect((await host.rematchTable(A, { game: 'gomoku' })).tableId).toBe(otherTable.tableId);
+    await host.leaveTable(B);
+    await host.leave(A);
+    await host.leave(B);
+    const other = await RoomHost.create(db, 'other', { now: () => clock.now });
+    await enter(other, A, '阿岚');
+    await enter(other, B, '小满');
+    for (const minutes of [5, 15, 30, 30]) {
+      await expect(other.openTable(A)).rejects.toThrow(`还剩 ${minutes * 60} 秒`);
+      clock.now += minutes * 60_000;
+      await other.openTable(A, { game: 'dice' });
+      await other.joinTable(B);
+      await other.leaveTable(A);
+    }
+    clock.now += 24 * 60 * 60_000;
+    await other.openTable(A);
+  });
+
+  it('旧桌无峰值时按同时在座人数算。冷却仍可撤回，已成功的招募可重放', async () => {
+    fixture = await setup();
+    const { db, clock } = fixture;
+    const host = await RoomHost.create(db, 'other', { now: () => clock.now });
+    for (const id of [A, B, C]) await enter(host, id, id);
+    for (let n = 0; n < 3; n++) {
+      await host.openTable(A, { game: 'ddz' });
+      await host.joinTable(B);
+      clock.now++;
+      await host.joinTable(C);
+      clock.now++;
+      await host.leaveTable(A);
+    }
+    clock.now += 300_000;
+    const { tableId } = await host.openTable(A);
+    const input = { text: '来玩', matchOpen: true };
+    const receipt = await host.tableDiscovery(A, tableId, input, 'post');
+    // 模拟上线前已持有一张开放桌、最近还有三张旧格式的满座作废桌。
+    await db.prepare("UPDATE tables SET state_json = state_json - '_openPeak', ended_at = ? WHERE status = 'abandoned'").run(clock.now);
+    await expect(host.tableDiscovery(A, tableId, input, 'post')).resolves.toEqual(receipt);
+    await host.tableDiscovery(A, tableId, { matchOpen: false, withdraw: true }, 'withdraw');
+    await expect(host.tableDiscovery(A, tableId, { matchOpen: true }, 'again')).rejects.toMatchObject({ code: 'rate_limited' });
+    await expect(host.tableDiscovery(A, tableId, { text: '再来' }, 'text')).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('轮换、重入不算满座，开过局即清零，离席后仍记得曾满座', async () => {
+    fixture = await setup();
+    const { host, clock } = fixture;
+    for (const id of [A, B, C, D, E, F]) await enter(host, id, id);
+    for (let n = 0; n < 3; n++) {
+      await host.openTable(A, { game: 'ddz' });
+      for (const id of [B, C, B]) {
+        await host.joinTable(id);
+        clock.now++;
+        await host.leaveTable(id);
+      }
+      await host.leaveTable(A);
+    }
+    await host.openTable(A, { game: 'gomoku' });
+    await host.joinTable(B);
+    await host.startTable(A);
+    await act(host, A, { resign: true }, 'reset');
+    for (let n = 0; n < 3; n++) {
+      clock.now++;
+      await host.openTable(A, { game: 'werewolf', seatCount: 6 });
+      for (const id of [B, C, D, E, F]) await host.joinTable(id);
+      await host.leaveTable(F);
+      await host.leaveTable(A);
+    }
+    await expect(host.openTable(A)).rejects.toThrow(/连续 3 次坐满/);
+  });
+});
+
 describe('客厅牌桌（骰子）', () => {
   it('斗地主局中改名同步公开/私有/桌列表/增量视图，手牌版本不变并正常结算', async () => {
     fixture = await setup();

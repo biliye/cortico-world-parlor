@@ -6,7 +6,7 @@ import {
   WAKE_TIERS, decideWake, isAddressed, type InboxNews, type RecruitTableHint, type RoomEvent,
   type RoomSnapshot, type SelfTableState,
 } from '../protocol/protocol.ts';
-import { PendingMessages, collapseRecruitEvents, formatRecruitLine, renderRoomEvents, type WakeBatch } from '../world-render.ts';
+import { PendingMessages, replacedTables, collapseRecruitEvents, formatRecruitLine, renderRoomEvents, type WakeBatch } from '../world-render.ts';
 import {
   CHAT_BATCH_MS, RECRUIT_HINT_MAX, INBOX_REPROBE_MS, TIER_BUDGET, retryOnRateLimit,
   type FocusState,
@@ -146,6 +146,13 @@ export function onRoomEvent(this: ParlorWorldContext, event: RoomEvent): void {
     || (typeof event.data?.tableId === 'string' ? event.data.tableId === this.myTableId : this.focused))) {
     this.scheduleFocusRefresh();
   }
+  // 别桌收桌事件本身会被过滤，必须先让待发摘要和缓存的跨厅提示失效。
+  if (event.type === 'parlor.table.cancel' && typeof event.data?.tableId === 'string') {
+    this.closedRecruitTables.add(event.data.tableId);
+    if (this.closedRecruitTables.size > RECRUIT_HINT_MAX) {
+      this.closedRecruitTables.delete(this.closedRecruitTables.values().next().value!);
+    }
+  }
   // 公开牌局动态留给主动围观，不自动塞进桌外 Coo 的上下文或摘要。
   // 游标已推进，重连补发同样过滤；私视图和同桌聊天仍按原规则投递。
   // 例外：discovery 与「开桌就开放匹配」不是牌局进行动态，而是「这桌在等人」。
@@ -163,7 +170,8 @@ export function onRoomEvent(this: ParlorWorldContext, event: RoomEvent): void {
   if (recruitSignal) {
     const tableId = typeof event.data?.tableId === 'string' ? event.data.tableId : '';
     const version = Number(event.data?.recruitVersion ?? 0);
-    if (tableId && this.hintedRecruits.get(tableId) === version) return;
+    if (tableId && (this.hintedRecruits.get(tableId) === version
+      || replacedTables(event.data).some(old => this.hintedRecruits.has(old)))) return;
   }
   // 窗口制的纯桌面刷新（队友交了刀票/发言）不是行动请求：快照刷新即可，不叫醒。
   if (event.type === 'parlor.table.turn' && event.data?.decision === false) return;
@@ -319,7 +327,10 @@ export async function pushWake(this: ParlorWorldContext, batch: WakeBatch, addre
   const notice = this.ctx.cfg.recruitNotice;
   const kept = notice ? batch.events : batch.events.filter(event => event.type !== 'parlor.table.discovery');
   // 重连补发或同窗口重复推送会让同一桌同一版本进来两条，各补一次 join 引导就是重复提醒。
-  const events = this.collapseRecruit(kept);
+  const events = this.collapseRecruit(kept).filter(event => {
+    if (event.type !== 'parlor.table.discovery' && event.type !== 'parlor.table.open') return true;
+    return !this.closedRecruitTables.has(String(event.data?.tableId));
+  });
   if (events.length === 0) return;
   const { omitted, focus } = batch;
   // 这一批里事件自己已经说过的桌：同厅 discovery 与「开桌即开放匹配」。
@@ -330,7 +341,8 @@ export async function pushWake(this: ParlorWorldContext, batch: WakeBatch, addre
   // 先占住：摘要、桌聊、直投可能同时进来两个 pushWake，都读到同一份 hint 就会把
   // 同一版本带出去两次。这里立刻清空，投递成功才算真的提示过，失败再还回去。
   if (held) this.recruitHint = undefined;
-  const recruit = hinted?.filter(table => spoken.get(table.tableId) !== table.recruitVersion);
+  const replaced = new Set(events.flatMap(event => replacedTables(event.data)));
+  const recruit = hinted?.filter(table => !spoken.has(table.tableId) && !replaced.has(table.tableId));
   const line = recruit && recruit.length ? recruit : undefined;
   try {
     await this.host.pushEvent({
@@ -360,10 +372,7 @@ export async function pushWake(this: ParlorWorldContext, batch: WakeBatch, addre
   // 宿主收下之后才记「已提示」；抛错时 hint 留着，下一轮还能带。
   // 事件通路说的也是这一句提示，所以事件里的版本同样要记——否则 inbox 下一轮会再提一次。
   for (const [tableId, version] of spoken) this.rememberRecruit(tableId, version);
-  if (hinted) {
-    for (const table of hinted) this.rememberRecruit(table.tableId, table.recruitVersion);
-    this.recruitHint = undefined;
-  }
+  for (const table of recruit ?? []) this.rememberRecruit(table.tableId, table.recruitVersion);
 }
 
 export function collapseRecruit(this: ParlorWorldContext, events: RoomEvent[]): RoomEvent[] {
@@ -395,6 +404,8 @@ export function peekRecruitHint(this: ParlorWorldContext): RecruitTableHint[] | 
     return undefined;
   }
   const usable = hint.tables.filter(table => table.deadlineAt > now
+    && !this.closedRecruitTables.has(table.tableId)
+    && !table.replaces?.some(old => this.hintedRecruits.has(old))
     && table.tableId !== this.myTableId
     // 本厅的桌走 SSE 即时通知；换厅之后这里按新的 currentRoom 重新判一次。
     && table.room !== this.currentRoom);
@@ -550,7 +561,9 @@ export async function pushNews(this: ParlorWorldContext, feed: InboxNews): Promi
 
 /** 跨厅与大厅的招募只搭下一次自然唤醒；同版本已提示过的不再重复。 */
 export function absorbRecruit(this: ParlorWorldContext, tables: RecruitTableHint[]): void {
-  const fresh = tables.filter(table => this.hintedRecruits.get(table.tableId) !== table.recruitVersion);
+  const fresh = tables.filter(table => this.hintedRecruits.get(table.tableId) !== table.recruitVersion
+    && !this.closedRecruitTables.has(table.tableId)
+    && !table.replaces?.some(old => this.hintedRecruits.has(old)));
   this.recruitHint = fresh.length ? { fetchedAt: Date.now(), tables: fresh.slice(0, 3) } : undefined;
 }
 
