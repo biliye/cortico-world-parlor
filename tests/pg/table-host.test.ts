@@ -90,6 +90,48 @@ const fileDb = (): string => {
 };
 
 describe('桌主冷却', () => {
+  it('24 小时边缘触发的冷却保持到原截止，窗口外的记录不再累计', async () => {
+    fixture = await setup();
+    const { host, clock } = fixture;
+    await enter(host, A, '阿岚');
+    await enter(host, B, '小满');
+    const start = clock.now;
+    const hour = 3_600_000;
+    for (const elapsed of [0, 12 * hour, 24 * hour - 1000]) {
+      clock.now = start + elapsed;
+      await host.openTable(A, { game: 'gomoku' });
+      await host.joinTable(B);
+      await host.leaveTable(A);
+    }
+    await expect(host.openTable(A)).rejects.toMatchObject({ retryAfterSeconds: 300 });
+    clock.now += 2000;
+    await expect(host.openTable(A)).rejects.toMatchObject({ retryAfterSeconds: 298 });
+    clock.now += 298_000;
+    await host.openTable(A, { game: 'gomoku' });
+    await host.joinTable(B);
+    await host.leaveTable(A);
+    // 新一桌触发时最早那次已超过 24 小时，仍是三次档。
+    await expect(host.openTable(A)).rejects.toMatchObject({ retryAfterSeconds: 300 });
+  });
+
+  it('旧快照等人桌恢复后先退席再收桌，保留曾满座的证据', async () => {
+    fixture = await setup();
+    const { host, clock, db } = fixture;
+    await enter(host, A, '阿岚');
+    await enter(host, B, '小满');
+    for (let i = 0; i < 3; i++) {
+      await host.openTable(A, { game: 'gomoku' });
+      await host.joinTable(B);
+      if (i < 2) await host.leaveTable(A);
+      clock.now++;
+    }
+    await db.exec("UPDATE tables SET state_json = state_json - '_openPeak' WHERE status = 'open'");
+    const resumed = await RoomHost.create(db, 'lobby', { now: () => clock.now });
+    await resumed.leaveTable(B);
+    await resumed.leaveTable(A);
+    await expect(resumed.openTable(A)).rejects.toMatchObject({ retryAfterSeconds: 300 });
+  });
+
   it('满座收桌和超时跨厅累计，重建后仍按 5/15/30 分钟解禁，原回执和并桌不受阻', async () => {
     fixture = await setup();
     const { host, db, clock } = fixture;

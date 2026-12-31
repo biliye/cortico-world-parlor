@@ -5,6 +5,8 @@ import { HostError } from '../http/host-error.ts';
 
 const MINUTE = 60_000;
 const LEVELS = [5, 15, 30];
+const WINDOW_MS = 24 * 60 * MINUTE;
+const MAX_COOLDOWN_MS = Math.max(...LEVELS) * MINUTE;
 
 interface HostedTable {
   at: number;
@@ -30,6 +32,7 @@ function filled(row: HostedTable): boolean {
 /** 只在开桌或向外招募的事务里、锁住账户后检查。按最后一次作废固定窗口和截止，
  * 避免第 5 次空收触发后，较早的记录滑出十分钟窗口就立即解禁。 */
 export async function checkTableCooldown(db: Db, cooId: string, now: number): Promise<void> {
+  // 多取最长冷却期，避免冷却中最早一桌滑出查询窗口而提前解禁。
   const rows = await db.prepare(
     `SELECT COALESCE(t.ended_at, t.created_at) AS at, t.started_at IS NOT NULL AS started, t.game,
             t.state_json ->> 'seatCount' AS capacity, t.state_json ->> '_openPeak' AS peak,
@@ -42,14 +45,14 @@ export async function checkTableCooldown(db: Db, cooId: string, now: number): Pr
         AND COALESCE(t.ended_at, t.created_at) > ?
         AND (t.started_at IS NOT NULL OR (t.status = 'abandoned' AND t.end_reason IN ('closed', 'timeout')))
       ORDER BY at DESC, t.created_at DESC, started DESC`,
-  ).all<HostedTable>(cooId, now - 24 * 60 * MINUTE);
+  ).all<HostedTable>(cooId, now - WINDOW_MS - MAX_COOLDOWN_MS);
   if (!rows.length || rows[0].started) return;
   const last = Number(rows[0].at);
-  if (last + 30 * MINUTE <= now) return;
+  if (last + MAX_COOLDOWN_MS <= now) return;
   let full = 0;
   let recent = 0;
   for (const [index, row] of rows.entries()) {
-    if (row.started) break;
+    if (row.started || last - row.at >= WINDOW_MS) break;
     if (index === full && filled(row)) full++;
     if (last - Number(row.at) < 10 * MINUTE) recent++;
   }

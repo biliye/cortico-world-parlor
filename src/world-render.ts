@@ -185,15 +185,21 @@ export function collapseRecruitEvents(events: RoomEvent[]): RoomEvent[] {
   return out;
 }
 
-/** 从一批事件里取「这桌在等人」的 tableId → recruitVersion。 */
-export function recruitSignalsOf(events: RoomEvent[]): Map<string, number> {
-  const signals = new Map<string, number>();
+/** 关闭或撤回也是一次版本更新，但单独收到它不代表见过有效招募。 */
+export function recruitSignalsOf(events: RoomEvent[]) {
+  const signals = new Map<string, { version: number; advertised: boolean }>();
   for (const event of events) {
     const signal = event.type === 'parlor.table.discovery'
       || (event.type === 'parlor.table.open' && event.data?.matchOpen === true);
     if (!signal) continue;
     const tableId = typeof event.data?.tableId === 'string' ? event.data.tableId : '';
-    if (tableId) signals.set(tableId, Number(event.data?.recruitVersion ?? 0));
+    if (!tableId) continue;
+    const advertised = event.data?.recruit === true
+      || (event.data?.matchOpen === true && typeof event.data.game === 'string' && !!event.data.game);
+    signals.set(tableId, {
+      version: Number(event.data?.recruitVersion ?? 0),
+      advertised: advertised || signals.get(tableId)?.advertised === true,
+    });
   }
   return signals;
 }

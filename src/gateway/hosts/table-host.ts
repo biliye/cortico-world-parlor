@@ -267,7 +267,7 @@ class TableHost {
           throw new HostError('conflict', '这张桌子已经变化，请刷新后重试');
         }
         const revision = table.revision + 1;
-        const stateJson = serializeOpenState(draft, table.stateJson);
+        const stateJson = serializeOpenState(draft, table);
         await this.db.prepare('UPDATE tables SET state_json = ?, revision = ?, turn_seq = ?, updated_at = ? WHERE id = ?')
           .run(stateJson, revision, revision, this.now(), table.id);
         // 复用非决策私视图刷新，让桌主的开始条件同步更新，不额外叫醒 Coo。

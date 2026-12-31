@@ -35,8 +35,10 @@ export function activityActionsFromState(snapshot: unknown): TableActivityAction
 }
 
 /** 等人阶段尚未补脚本。席位重入会复用同一行，故把实际同时在座的峰值随快照保存。 */
-export function serializeOpenState(engine: TableEngine, previous?: string): string {
-  const peak = Math.max(engine.seatIds().length, Number(jsonObject(previous)?._openPeak ?? 0));
+export function serializeOpenState(engine: TableEngine, previous?: { engine: TableEngine; stateJson: string }): string {
+  // 旧快照没有峰值。恢复后第一步如果是退席，也要算上动作前的在座人数。
+  const peak = Math.max(engine.seatIds().length, previous?.engine.seatIds().length ?? 0,
+    Number(jsonObject(previous?.stateJson)?._openPeak ?? 0));
   return JSON.stringify({ ...engine.exportState() as object, _openPeak: peak });
 }
 

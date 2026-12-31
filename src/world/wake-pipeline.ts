@@ -170,8 +170,8 @@ export function onRoomEvent(this: ParlorWorldContext, event: RoomEvent): void {
   if (recruitSignal) {
     const tableId = typeof event.data?.tableId === 'string' ? event.data.tableId : '';
     const version = Number(event.data?.recruitVersion ?? 0);
-    if (tableId && (this.hintedRecruits.get(tableId) === version
-      || replacedTables(event.data).some(old => this.hintedRecruits.has(old)))) return;
+    if (tableId && (this.hintedRecruits.get(tableId)?.version === version
+      || replacedTables(event.data).some(old => this.hintedRecruits.get(old)?.advertised))) return;
   }
   // 窗口制的纯桌面刷新（队友交了刀票/发言）不是行动请求：快照刷新即可，不叫醒。
   if (event.type === 'parlor.table.turn' && event.data?.decision === false) return;
@@ -335,7 +335,7 @@ export async function pushWake(this: ParlorWorldContext, batch: WakeBatch, addre
   const { omitted, focus } = batch;
   // 这一批里事件自己已经说过的桌：同厅 discovery 与「开桌即开放匹配」。
   // 搭车的招募行要避开它们，否则同一条消息里会把同一桌说两遍。
-  const spoken = notice ? this.recruitSignalsOf(events) : new Map<string, number>();
+  const spoken = this.recruitSignalsOf(notice ? events : []);
   const held = this.recruitHint;
   const hinted = this.peekRecruitHint();
   // 先占住：摘要、桌聊、直投可能同时进来两个 pushWake，都读到同一份 hint 就会把
@@ -371,22 +371,23 @@ export async function pushWake(this: ParlorWorldContext, batch: WakeBatch, addre
   }
   // 宿主收下之后才记「已提示」；抛错时 hint 留着，下一轮还能带。
   // 事件通路说的也是这一句提示，所以事件里的版本同样要记——否则 inbox 下一轮会再提一次。
-  for (const [tableId, version] of spoken) this.rememberRecruit(tableId, version);
-  for (const table of recruit ?? []) this.rememberRecruit(table.tableId, table.recruitVersion);
+  for (const [tableId, signal] of spoken) this.rememberRecruit(tableId, signal.version, signal.advertised);
+  for (const table of recruit ?? []) this.rememberRecruit(table.tableId, table.recruitVersion, true);
 }
 
 export function collapseRecruit(this: ParlorWorldContext, events: RoomEvent[]): RoomEvent[] {
   return collapseRecruitEvents(events);
 }
 
-export function recruitSignalsOf(this: ParlorWorldContext, events: RoomEvent[]): Map<string, number> {
+export function recruitSignalsOf(this: ParlorWorldContext, events: RoomEvent[]) {
   return computeRecruitSignalsOf(events);
 }
 
 /** 记「这桌的这个版本已经提示过」；超过上限按最早记入的丢，桌号不会被复用。 */
-export function rememberRecruit(this: ParlorWorldContext, tableId: string, version: number): void {
+export function rememberRecruit(this: ParlorWorldContext, tableId: string, version: number, advertised: boolean): void {
+  const previous = this.hintedRecruits.get(tableId);
   this.hintedRecruits.delete(tableId);
-  this.hintedRecruits.set(tableId, version);
+  this.hintedRecruits.set(tableId, { version, advertised: advertised || previous?.advertised === true });
   while (this.hintedRecruits.size > RECRUIT_HINT_MAX) {
     const oldest = this.hintedRecruits.keys().next().value;
     if (oldest === undefined) break;
@@ -405,7 +406,7 @@ export function peekRecruitHint(this: ParlorWorldContext): RecruitTableHint[] | 
   }
   const usable = hint.tables.filter(table => table.deadlineAt > now
     && !this.closedRecruitTables.has(table.tableId)
-    && !table.replaces?.some(old => this.hintedRecruits.has(old))
+    && !table.replaces?.some(old => this.hintedRecruits.get(old)?.advertised)
     && table.tableId !== this.myTableId
     // 本厅的桌走 SSE 即时通知；换厅之后这里按新的 currentRoom 重新判一次。
     && table.room !== this.currentRoom);
@@ -561,9 +562,9 @@ export async function pushNews(this: ParlorWorldContext, feed: InboxNews): Promi
 
 /** 跨厅与大厅的招募只搭下一次自然唤醒；同版本已提示过的不再重复。 */
 export function absorbRecruit(this: ParlorWorldContext, tables: RecruitTableHint[]): void {
-  const fresh = tables.filter(table => this.hintedRecruits.get(table.tableId) !== table.recruitVersion
+  const fresh = tables.filter(table => this.hintedRecruits.get(table.tableId)?.version !== table.recruitVersion
     && !this.closedRecruitTables.has(table.tableId)
-    && !table.replaces?.some(old => this.hintedRecruits.has(old)));
+    && !table.replaces?.some(old => this.hintedRecruits.get(old)?.advertised));
   this.recruitHint = fresh.length ? { fetchedAt: Date.now(), tables: fresh.slice(0, 3) } : undefined;
 }
 

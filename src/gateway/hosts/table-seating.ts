@@ -316,7 +316,7 @@ export async function joinLocked(this: TableHostContext, cooId: string, table: L
     return asHostError(error);
   }
   const revision = table.revision + 1;
-  const stateJson = serializeOpenState(draft, table.stateJson);
+  const stateJson = serializeOpenState(draft, table);
   const receipt: TableReceipt = { tableId: table.id, revision };
   const appended = await withTransaction(this.db, async () => {
     await this.insertTableSeat(table.id, seat.id, cooId, await this.nextPosition(table.id), false, now);
@@ -496,7 +496,7 @@ export async function leave(this: TableHostContext, cooId: string, tableId?: str
     await this.markTableSeatLeft(table.id, seat.id, now);
     await this.removeActivePlayer(cooId);
     nextRevision = table.revision + 1;
-    nextState = serializeOpenState(draft, table.stateJson);
+    nextState = serializeOpenState(draft, table);
     const row = await this.appendTableEvent(table, left, now);
     await this.updateTableState(table.id, draft, nextRevision, nextState, now, {});
     await this.finishReceipt(receipt, draft);

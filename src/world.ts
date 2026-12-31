@@ -149,8 +149,8 @@ class ParlorWorld implements World {
   newsCursor: { publishAt: number; id: string } = { publishAt: 0, id: '' };
   /** 还没搭出去的招募提示；投递成功即清空，首版没有单独兜底推送。 */
   recruitHint?: { fetchedAt: number; tables: RecruitTableHint[] };
-  /** 同厅事件与 inbox 共用：tableId -> 已提示过的 recruitVersion。 */
-  readonly hintedRecruits = new Map<string, number>();
+  /** 同桌按已投递版本去重。跨桌只折叠确实发过加入或招募提示的桌。 */
+  readonly hintedRecruits = new Map<string, { version: number; advertised: boolean }>();
   readonly closedRecruitTables = new Set<string>();
   history?: LocalHistory;
   // 档案属于当前身份，退厅或换厅只结束房间事件流。
