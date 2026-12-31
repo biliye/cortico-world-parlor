@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import ClockText from './ClockText.vue';
 import type { GameCtx, GameView } from '../../lib/game-types.ts';
 
 type Point = { row: number; col: number };
@@ -148,6 +149,7 @@ async function resign(): Promise<void> {
         <div class="gomoku-meta">
           <span class="gomoku-plies"><b>{{ moveCount }}</b> 手</span>
           <span>{{ myColor === null ? '观战' : myColor === 1 ? '你执黑' : '你执白' }}</span>
+          <ClockText v-if="table.status === 'playing' && table.deadline" :deadline="table.deadline" :server-now="ctx.serverNow" />
         </div>
         <ul class="gomoku-seats">
           <li v-for="seat in table.seats" :key="seat.id" :class="{ current: seat.id === table.turn }">
@@ -274,7 +276,8 @@ async function resign(): Promise<void> {
 }
 
 .gomoku-side { display: grid; gap: 10px; }
-.gomoku-meta { display: flex; align-items: baseline; gap: 10px; padding: 2px 4px; color: var(--muted); font-size: 12px; }
+.gomoku-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 2px 4px; color: var(--muted); font-size: 12px; }
+.gomoku-meta .clock { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
 .gomoku-meta b { color: var(--text); font-size: 20px; font-variant-numeric: tabular-nums; margin-right: 2px; }
 .gomoku-seats { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .gomoku-seats li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--r-2); font-size: 13px; }

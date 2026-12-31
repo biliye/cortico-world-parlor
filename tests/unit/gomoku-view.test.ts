@@ -9,8 +9,8 @@ import { createSSRApp, type Component } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
 let component: Component;
-beforeAll(async () => {
-  const source = readFileSync(new URL('../../web-src/components/games/GomokuGame.vue', import.meta.url), 'utf8');
+function componentUrl(name: string, clockUrl = ''): string {
+  const source = readFileSync(new URL(`../../web-src/components/games/${name}.vue`, import.meta.url), 'utf8');
   const { descriptor } = parse(source);
   const script = compileScript(descriptor, { id: 'test-gomoku', inlineTemplate: true });
   let code = ts.transpileModule(script.content, {
@@ -18,21 +18,34 @@ beforeAll(async () => {
   }).outputText;
   const vueUrl = new URL('index.mjs', pathToFileURL(createRequire(import.meta.url).resolve('vue/package.json'))).href;
   code = code.replace(/from\s+['"]vue['"]/g, `from ${JSON.stringify(vueUrl)}`);
-  const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+  code = code.replace('./ClockText.vue', clockUrl)
+    .replace('../../lib/cards.ts', new URL('../../web-src/lib/cards.ts', import.meta.url).href);
+  return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+}
+
+beforeAll(async () => {
+  const url = componentUrl('GomokuGame', componentUrl('ClockText'));
   component = (await import(/* @vite-ignore */ url)).default;
 });
 
-const render = (viewer: string, status = 'ended', winner: string | null = 'black', priv: unknown = null, cause?: string) => renderToString(createSSRApp(component, {
+const render = (viewer: string, status = 'ended', winner: string | null = 'black', priv: unknown = null, cause?: string, now = 1000) => renderToString(createSSRApp(component, {
   view: {
-    table: { game: 'gomoku', status, board: Array(225).fill(0),
+    table: { game: 'gomoku', status, deadline: 61_000, board: Array(225).fill(0),
       seats: [{ id: 'black', name: '黑方', color: 1 }, { id: 'white', name: '白方', color: 2 }], winningLine: [], winner,
       ...(cause ? { cause } : {}) },
     priv, me: { id: viewer },
   },
-  ctx: { showLobby() {}, rematch() {} },
+  ctx: { showLobby() {}, rematch() {}, serverNow: () => now },
 }));
 
 describe('五子棋玩家与旁观者身份', () => {
+  it.each(['black', 'white', 'spectator'])('%s 对局期间常驻倒计时，到点显示服务器托管', async viewer => {
+    expect(await render(viewer, 'playing', null)).toContain('还剩 1:00');
+    expect(await render(viewer, 'playing', null, null, undefined, 60_001)).toContain('还剩 0:01');
+    expect(await render(viewer, 'playing', null, null, undefined, 61_000)).toContain('已截止（服务器托管中）');
+    expect(await render(viewer, 'open', null)).not.toContain('class="clock"');
+    expect(await render(viewer)).not.toContain('class="clock"');
+  });
   it('旁观者只显示观战和实际赢家，没有个人执棋或输赢', async () => {
     const html = await render('spectator');
     expect(html).toContain('观战');

@@ -127,7 +127,9 @@ export function compactGameResult(result: Record<string, unknown>, from?: Point)
       : formatGomokuAdvice(moves as Parameters<typeof formatGomokuAdvice>[0], warning as Parameters<typeof formatGomokuAdvice>[1]);
     const headline = typeof view.text === 'string' ? view.text.split('\n', 1)[0] : '';
     const gomokuAction = view.game === 'gomoku' && view.canAct === true
-      ? gomokuTurnAction(board, moves as Parameters<typeof gomokuTurnAction>[1])
+      ? gomokuTurnAction(board, moves as Parameters<typeof gomokuTurnAction>[1],
+        typeof view.tableId === 'string' && typeof view.revision === 'number'
+          ? { table: view.tableId, revision: view.revision } : undefined)
       : '';
     const legalDestinations = from && view.game === 'xiangqi' && view.canAct === true && Array.isArray(legalMoves)
       ? { from, to: (legalMoves as XiangqiMove[]).filter(move => move.from.row === from.row && move.from.col === from.col).map(move => move.to) }

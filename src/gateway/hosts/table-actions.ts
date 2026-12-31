@@ -1,6 +1,6 @@
 import { withTransaction } from '../db/db.ts';
 import { lockRoomRow, lockTableRow } from '../storage/locks.ts';
-import { HostError } from '../http/host-error.ts';
+import { HostError, StaleRevisionError } from '../http/host-error.ts';
 import { gameById } from '../games/registry.ts';
 import { XiangqiMoveError } from '../games/xiangqi-table.ts';
 import { isUniqueViolation } from '../storage/errors.ts';
@@ -33,7 +33,7 @@ export async function act(this: TableHostContext, cooId: string, action: unknown
       throw new HostError('invalid', '缺少牌桌版本。请刷新网页，或让 Coo 更新客厅扩展到最新版后再打牌');
     }
     if (options.revision !== table.revision) {
-      throw new HostError('conflict', '这一手已经过去了：你看到的是旧桌面，刷新后再来');
+      throw new StaleRevisionError(table.id, table.revision);
     }
   }
   const now = this.now();
@@ -65,7 +65,7 @@ export async function act(this: TableHostContext, cooId: string, action: unknown
     // 库里的 revision 必须还是我们手里这一版；不一致说明有别的写者推进过。
     const revisionInDb = await lockTableRow(this.db, table.id);
     if (revisionInDb !== undefined && revisionInDb !== table.revision) {
-      throw new HostError('conflict', '这一手已经过去了：刷新后再来');
+      throw new StaleRevisionError(table.id, revisionInDb);
     }
     await this.recordStep(table, draft, step, now, activityActions);
     await this.updateTableState(table.id, draft, revision, stateJson, now, step.ended ? { endedAt: now } : {});

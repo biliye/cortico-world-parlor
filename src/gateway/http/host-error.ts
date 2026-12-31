@@ -22,3 +22,14 @@ export class HostError extends Error {
     this.name = 'HostError';
   }
 }
+
+export class StaleRevisionError extends HostError {
+  readonly tableId: string;
+  readonly currentRevision: number;
+
+  constructor(tableId: string, currentRevision: number) {
+    super('conflict', `这一手已经过去了，你看到的是旧桌面。当前桌面版本 revision=${currentRevision}。请先查看最新桌面再重新决策，不要直接重放旧落子。`);
+    this.tableId = tableId;
+    this.currentRevision = currentRevision;
+  }
+}

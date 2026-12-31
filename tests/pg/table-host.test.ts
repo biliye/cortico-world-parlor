@@ -700,6 +700,20 @@ describe('客厅牌桌（快局大富翁）', () => {
 });
 
 describe('客厅牌桌（五子棋）', () => {
+  it('落子事务发现数据库版本已推进时返回库内版本，旧落子不提交', async () => {
+    fixture = await setup();
+    const { host, db } = fixture;
+    await enter(host, A, '阿岚');
+    await enter(host, B, '小满');
+    const { tableId } = await host.openTable(A, { game: 'gomoku' });
+    await host.joinTable(B);
+    const { revision } = await host.startTable(A);
+    await db.prepare('UPDATE tables SET revision = revision + 1 WHERE id = ?').run(tableId);
+    await expect(host.tableAction(A, { row: 7, col: 7 }, { revision, requestId: 'stale-db' }))
+      .rejects.toMatchObject({ code: 'conflict', tableId, currentRevision: revision + 1 });
+    expect((await host.tablePublic(tableId))?.revision).toBe(revision);
+  });
+
   it('满桌唤醒按桌和 Coo 间隔一分钟，新补位者可即时收到', async () => {
     fixture = await setup();
     const { host, clock } = fixture;

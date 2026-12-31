@@ -221,7 +221,7 @@ describe('World 牌桌版本同步', () => {
     const examples = state.tablePrivate.text.split('parlor_game_action ');
     expect(examples).toHaveLength(2);
     const { row, col } = tablePrivate.hints[0]!;
-    expect(JSON.parse(examples[1])).toEqual({ action: 'place', params: { row, col } });
+    expect(JSON.parse(examples[1])).toEqual({ table: 't1', revision: 8, action: 'place', params: { row, col } });
     expect(response.table.board).toHaveLength(225);
     expect(response.tablePrivate.board).toHaveLength(225);
 
@@ -349,6 +349,17 @@ describe('World 牌桌版本同步', () => {
     const action = expectRevision(8);
     expect(await call('parlor_ddz_action')).toContain('出了');
     expect(action.mock.calls[0][1]).toMatchObject({ table: 't1', revision: 8 });
+  });
+
+  it('五子棋 409 直接交回最新版本，不补重试建议或自动重放', async () => {
+    const message = '这一手已经过去了。当前桌面版本 revision=9。请先查看最新桌面再重新决策，不要直接重放旧落子。';
+    const action = vi.spyOn(ParlorClient.prototype, 'action')
+      .mockRejectedValue(new ParlorHttpError(409, message, 'stale_revision'));
+    const move = { table: 't1', revision: 7, action: 'place', params: { row: 7, col: 7 } };
+    const result = await world.tools().find(tool => tool.name === 'parlor_game_action')!.handler(move, {} as ToolCallContext);
+    expect(result).toEqual({ failed: true, text: `客厅：${message}` });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(action.mock.calls[0][1]).toMatchObject(move);
   });
 
   it('真正的旧动作仍报冲突，不换版本自动重放', async () => {

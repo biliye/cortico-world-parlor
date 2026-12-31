@@ -115,7 +115,7 @@ export async function recordStep(this: TableHostContext,
     // 脚本陪练不是房间席位：它们的视图不进事件流。
     if (!(await this.seatById(seatId))) return;
     const revision = table.revision + 1;
-    const notification = engine.turnNotification?.(seatId, table.id, revision);
+    const notification = engine.turnNotification?.(seatId, table.id, revision, now);
     const view = notification?.view ?? engine.view(seatId) as Record<string, unknown> | null;
     const text = notification?.text ?? engine.privateText(seatId, now);
     if (!view || !text) return;
