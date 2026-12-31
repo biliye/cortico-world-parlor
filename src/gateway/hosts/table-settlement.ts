@@ -22,6 +22,8 @@ export interface LiveTable {
   revision: number;
   stateJson: string;
   activityActions?: TableActivityActions;
+  /** 跨宿主纠正棋盘后，在该席读到新私视图前防止只改版本重放同一落点。 */
+  rejectedPlacement?: { seatId: string; revision: number; row: number; col: number };
   frozen: boolean;
   /** 被托管（移除/掉线）的席位：轮到他们时脚本代打，不占他们的截止时间。 */
   autoSeats: Set<string>;

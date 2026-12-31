@@ -753,7 +753,41 @@ describe('客厅牌桌（五子棋）', () => {
     await db.prepare('UPDATE tables SET revision = revision + 1 WHERE id = ?').run(tableId);
     await expect(host.tableAction(A, { row: 7, col: 7 }, { revision, requestId: 'stale-db' }))
       .rejects.toMatchObject({ code: 'conflict', tableId, currentRevision: revision + 1 });
-    expect((await host.tablePublic(tableId))?.revision).toBe(revision);
+    expect(await host.tablePublic(tableId)).toMatchObject({ revision: revision + 1 });
+    expect((await host.tablePublic(tableId))?.last).toBeUndefined();
+    const view = await host.tableSlice(A, tableId);
+    expect(view.tablePrivate?.revision).toBe(revision + 1);
+    await expect(host.tableAction(A, { row: 7, col: 7 }, { revision: revision + 1, requestId: 'after-read' }))
+      .resolves.toMatchObject({ revision: revision + 2 });
+  });
+
+  it('双宿主冲突同步最新棋盘和版本，旧动作不重放，查桌后可重新决策', async () => {
+    fixture = await setup();
+    const { host, db, clock } = fixture;
+    await enter(host, A, '阿岚');
+    await enter(host, B, '小满');
+    const { tableId } = await host.openTable(A, { game: 'gomoku' });
+    await host.joinTable(B);
+    const { revision } = await host.startTable(A);
+    const other = await RoomHost.create(db, 'lobby', { now: () => clock.now });
+    const move = { row: 7, col: 7 };
+    await expect(host.tableAction(A, move, { revision, requestId: 'stale-write' }))
+      .rejects.toMatchObject({ currentRevision: revision + 1 });
+    expect((await host.tablePublic(tableId))?.revision).toBe(revision + 1);
+    expect((await host.tablePublic(tableId))?.last).toBeUndefined();
+    // 另一席查询或动作路由读取公开桌面，不等于本人看过新棋盘。
+    await host.snapshot(B);
+    await expect(host.tableAction(A, move, { revision: revision + 1, requestId: 'blind-retry' }))
+      .rejects.toMatchObject({ currentRevision: revision + 1 });
+    await other.tableAction(A, { row: 6, col: 6 }, { revision: revision + 1, requestId: 'other-place' });
+    // 内存版本与请求也不一致时，应回读最新提交，不用内存旧值报错。
+    await expect(host.tableAction(A, move, { revision, requestId: 'stale-input' }))
+      .rejects.toMatchObject({ currentRevision: revision + 2 });
+    const current = await host.snapshot(B);
+    expect(current.table).toMatchObject({ revision: revision + 2, last: { row: 6, col: 6 } });
+    expect(current.tablePrivate).toMatchObject({ revision: revision + 2, canAct: true });
+    await host.tableAction(B, move, { revision: revision + 2, requestId: 'new-decision' });
+    expect(await host.tablePublic(tableId)).toMatchObject({ revision: revision + 3, last: move });
   });
 
   it('满桌唤醒按桌和 Coo 间隔一分钟，新补位者可即时收到', async () => {

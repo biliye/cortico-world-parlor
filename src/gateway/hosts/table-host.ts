@@ -225,6 +225,10 @@ class TableHost {
   private privateView(engine: TableEngine, tableId: string, revision: number, seatId: string): TablePrivateSummary | null {
     const text = engine.privateText(seatId, this.now());
     if (!text) return null;
+    const table = this.tables.get(tableId);
+    if (table?.rejectedPlacement?.seatId === seatId && table.rejectedPlacement.revision === revision) {
+      delete table.rejectedPlacement;
+    }
     return {
       ...(engine.view(seatId) as Record<string, unknown>),
       game: engine.game,

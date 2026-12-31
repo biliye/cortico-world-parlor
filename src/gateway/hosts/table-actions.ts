@@ -5,16 +5,20 @@ import { gameById } from '../games/registry.ts';
 import { XiangqiMoveError } from '../games/xiangqi-table.ts';
 import { isUniqueViolation } from '../storage/errors.ts';
 import type { TableStep } from '../../protocol/table-engine.ts';
+import { isPoint } from '../../protocol/games/gomoku-rules.ts';
 import type { RoomEvent } from '../../protocol/protocol.ts';
 import { recordTableAction, serializeTableState } from './table-activity.ts';
+import { refreshAfterConflict } from './table-restore.ts';
 import { type TableReceipt, type TableActOptions, clampText, asHostError } from './table-support.ts';
 import type { TableHostContext } from './table-host.ts';
 
 export async function act(this: TableHostContext, cooId: string, action: unknown, options: TableActOptions = {}): Promise<TableReceipt> {
   const table = await this.requireMyTable(cooId, options.tableId);
   const releaseTable = await this.lockTable(table.id);
+  let seatId: string | undefined;
   try {
   const seat = await this.requireSeat(cooId);
+  seatId = seat.id;
   if (table.frozen) throw new HostError('conflict', '这张桌子恢复失败，已经被隔离开了');
   const requestId = options.requestId;
   const replay = await this.replayReceipt(cooId, requestId, {
@@ -32,7 +36,9 @@ export async function act(this: TableHostContext, cooId: string, action: unknown
     if (options.revision === undefined) {
       throw new HostError('invalid', '缺少牌桌版本。请刷新网页，或让 Coo 更新客厅扩展到最新版后再打牌');
     }
-    if (options.revision !== table.revision) {
+    const rejected = table.rejectedPlacement;
+    if (options.revision !== table.revision || (rejected?.revision === table.revision
+      && rejected.seatId === seat.id && isPoint(action) && rejected.row === action.row && rejected.col === action.col)) {
       throw new StaleRevisionError(table.id, table.revision);
     }
   }
@@ -82,6 +88,19 @@ export async function act(this: TableHostContext, cooId: string, action: unknown
   if (duplicateAct) return duplicateAct;
   this.publishState(table, draft, revision, stateJson, { activityActions });
   return receipt;
+  } catch (error) {
+    if (error instanceof StaleRevisionError) {
+      // 客户端与内存不一致时也要核对库，不能把旧宿主自己的版本当成最新版本。
+      const previous = table.revision;
+      const latest = await refreshAfterConflict(this, table);
+      if (latest !== undefined) {
+        if (latest > previous && table.game === 'gomoku' && seatId && isPoint(action)) {
+          table.rejectedPlacement = { seatId, revision: latest, row: action.row, col: action.col };
+        }
+        throw new StaleRevisionError(table.id, latest);
+      }
+    }
+    throw error;
   } finally {
     releaseTable();
   }
