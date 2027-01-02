@@ -88,6 +88,8 @@ export interface TableEngine {
   autoPlay(seatId: string, now: number): TableStep | null;
   has(seatId: string): boolean;
   seatIds(): string[];
+  /** 结算时可按完整牌局进一步排除仅跳过等无效操作，不能给未操作的席位补计活跃。 */
+  hasActivity?(seatId: string): boolean;
   /** 认证客户端续连时刷新等人桌本席位的能力；不改游戏状态或等待期限。 */
   updateClientVersion?(seatId: string, version: string): boolean;
   join(seat: TableSeat): TableEvent;

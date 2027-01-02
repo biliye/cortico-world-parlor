@@ -25,15 +25,17 @@ export const QUESTION_RULES = [
   '每手 90 秒。出题超时则流局，提问者跳过或超时占一次，桌主答题超时记为未答并换人。',
 ];
 
-export function wordText(move: string, value: unknown): string | undefined {
+export function wordText(move: string, value: unknown, legacy = false): string | undefined {
   if (!Object.hasOwn(WORD_LIMITS, move)) {
     if (value !== undefined) throw new Error('这个动作不需要文字');
     return undefined;
   }
   const limit = WORD_LIMITS[move as keyof typeof WORD_LIMITS];
   const text = typeof value === 'string' ? value.trim() : '';
+  // 组合符、变体选择符、填充符等不能单独成句。保留有可见主体的组合表情和重音。
+  const visible = legacy ? /[^\s\p{Cf}]/u : /[^\s\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u;
   if (!text || text.length > limit || /[\p{Cc}\p{Cs}\u2028\u2029]/u.test(text)
-    || !/[^\s\p{Cf}]/u.test(text)) throw new Error('请写一行有效文字，最多 ' + limit + ' 字');
+    || !visible.test(text)) throw new Error('请写一行有效文字，最多 ' + limit + ' 字');
   return text;
 }
 

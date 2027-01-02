@@ -50,17 +50,18 @@ export function engineTableState(state: unknown): unknown {
 }
 
 export function tableActivityPlayers(
-  game: string,
+  engine: TableEngine,
   seats: readonly { seat_id: string; coo_id: string | null; is_bot: number }[],
   results: readonly TableSeatResult[],
   actions: TableActivityActions,
 ): { cooId: string; team: string | null }[] {
   const participants = new Map<string, { cooId: string; team: string | null }>();
   const bySeatId = new Map(seats.map(seat => [seat.seat_id, seat]));
-  const minimum = minimumActions(game);
+  const minimum = minimumActions(engine.game);
   for (const result of results) {
     const seat = bySeatId.get(result.seatId);
     if (!seat?.coo_id || seat.is_bot || (actions.get(seat.seat_id) ?? 0) < minimum) continue;
+    if (engine.hasActivity?.(seat.seat_id) === false) continue;
     participants.set(seat.coo_id, { cooId: seat.coo_id, team: result.team ?? null });
   }
   const players = [...participants.values()];

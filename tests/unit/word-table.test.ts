@@ -49,6 +49,7 @@ describe('文字桌', () => {
     expect(t.public().turn).toBe('d');
     expect(t.autoPlay('a', 120)).toBeNull();
     expect(t.autoPlay('d', 5)?.views).toEqual(['a']);
+    expect(t.seatIds().map(id => t.hasActivity(id))).toEqual([true, false, false, false]);
     for (let i=5; i<9; i++) play(t, 'write', '第' + i + '句');
     expect(play(t, 'write', '雨停了。')).toMatchObject({ ended: true, seatResults: null });
     const done = restore(t);
@@ -80,7 +81,8 @@ describe('文字桌', () => {
 
   it('出题超时流局，问题未答不假定为否，最后一问等桌主答完', () => {
     const idle = setup('twenty-questions');
-    expect(idle.tick(100)).toMatchObject({ ended: true });
+    expect(idle.tick(100)).toMatchObject({ ended: true, events: [{ ratingExcluded: true }] });
+    expect(idle.hasActivity('a')).toBe(false);
     expect(restore(idle).public()).not.toHaveProperty('answer');
     const t = setup('twenty-questions');
     play(t, 'secret', '猫');
@@ -104,6 +106,55 @@ describe('文字桌', () => {
     play(max, 'secret', '猫');
     for (let i=0; i<20; i++) { play(max, 'ask', '能飞吗'); play(max, 'no'); }
     expect(restore(max).public().winners).toEqual(['a']);
+  });
+
+  it('拒绝只有格式、组合和填充字符的谜底或猜测，保留正常组合表情', () => {
+    const t = setup('twenty-questions', 2);
+    const emoji = '👩‍💻';
+    for (const move of ['secret', 'guess']) {
+      const before = t.exportState();
+      for (const text of ['\uFE0F', '\u3164', '\u2800', ' \u034F\u200B\u0301', '\u115F']) {
+        expect(() => play(t, move, text)).toThrow(/有效文字/);
+        expect(() => gameActionBody(TWENTY_QUESTIONS, move, { text, turnNo: t.public().turnNo })).toThrow(/有效文字/);
+      }
+      expect(t.exportState()).toEqual(before);
+      play(t, move, emoji);
+    }
+    expect(restore(t).public()).toMatchObject({ answer: emoji, winners: ['b'], entries: [{ text: emoji }] });
+  });
+
+  it.each([
+    ['👩‍💻', '👩💻'],
+    ['🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}', '🏴'],
+  ])('保留组合表情的连接符和旗帜标签，%s 与 %s 不等价', (secret, guess) => {
+    const t = setup('twenty-questions', 2);
+    play(t, 'secret', secret);
+    play(t, 'guess', guess);
+    expect(t.public().entries[0].result).toBe('wrong');
+    expect(play(t, 'guess', secret).ended).toBe(true);
+  });
+
+  it.each([['茶\u200B壶', '茶壶'], ['茶壶', '茶\u200B壶'], ['Ａ\u2060 杯', 'a杯'],
+    ['café', 'CAFE\u200B\u0301']])('比对谜底 %s 与猜测 %s 时忽略不可见间隔', (secret, guess) => {
+    const t = setup('twenty-questions', 2);
+    play(t, 'secret', secret);
+    const result = play(restore(t), 'guess', guess);
+    expect(result.events.at(-1)?.data?.winners).toEqual(['b']);
+    expect(result.events.at(-1)?.ratingExcluded).toBeUndefined();
+  });
+
+  it('旧快照不改判过去的猜测，续局用新规则，重复恢复保持结果', () => {
+    const t = setup('twenty-questions', 2);
+    const old = { ...t.exportState(), legacySteps: undefined,
+      steps: [{ move: 'secret', text: '茶\u200B壶' }, { move: 'guess', text: '茶壶' }] };
+    t.restoreState(JSON.parse(JSON.stringify(old)));
+    expect(t.public().entries[0].result).toBe('wrong');
+    expect(() => play(t, 'guess', '\uFE0F')).toThrow();
+    play(t, 'guess', '茶壶');
+    expect(restore(t).public()).toMatchObject({ winners: ['b'], entries: [{ result: 'wrong' }, { result: 'correct' }] });
+    expect(() => t.restoreState({ ...old, legacySteps: 3 })).toThrow();
+    t.restoreState({ ...old, steps: [{ move: 'secret', text: '\uFE0F' }] });
+    expect(restore(t).public().turn).toBe('b');
   });
 
   it('协议和引擎分别拒绝缺字、超长、换行和错阶段，不改变原状态', () => {

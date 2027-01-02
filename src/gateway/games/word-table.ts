@@ -7,7 +7,19 @@ import { TableError, type TableEngine, type TableEvent, type TableSeat, type Tab
 
 type Step = { move: WordMove | 'timeout'; text?: string };
 type Seat = Pick<TableSeat, 'id' | 'name'>;
-const normalized = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+
+// 只过滤比对键，原文不变。保留组合表情的连接符和旗帜标签，以免把 👩‍💻 和 👩💻 判为相同。
+const emojiJoiner = /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic})/u;
+const flagSequence = /\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}/u;
+const spacing = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+const matchParts = new RegExp('(' + emojiJoiner.source + '|' + flagSequence.source + ')|' + spacing.source, 'gu');
+
+function normalized(s: string, legacy: boolean) {
+  if (legacy) return s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+  return s.replace(matchParts, '$1')
+    .normalize('NFKC').replace(/\s+/gu, '').toLowerCase();
+}
+
 const seat = ({ id, name }: TableSeat): Seat => ({ id, name });
 
 /** 轮次由已接受的动作唯一确定。出题、提问、回答各有自己的 turnNo。 */
@@ -19,6 +31,8 @@ export class WordTable implements TableEngine {
   private readonly turnMs: number;
   private seats: Seat[];
   private steps: Step[] = [];
+  // 旧快照按原规则回放已提交的前缀，避免先前猜错的一手在恢复时提前结束牌局。
+  private legacySteps = 0;
   private entries: WordEntry[] = [];
   private secret?: string;
   private deadline = 0;
@@ -34,6 +48,11 @@ export class WordTable implements TableEngine {
 
   has(id: string) { return this.seats.some(s => s.id === id); }
   seatIds() { return this.seats.map(s => s.id); }
+  // 旧快照会把主动跳过也记成一次操作。按实际记录核对，免得恢复后给空手计活跃。
+  hasActivity(id: string) {
+    if (!this.story && id === this.host) return Boolean(this.secret);
+    return this.entries.some(entry => entry.seat === id && entry.move !== 'pass');
+  }
   private get story() { return this.game === 'story-chain'; }
   private get last() { return this.entries.at(-1); }
   private get answering() { return this.last?.move === 'ask' && !this.last.result; }
@@ -87,9 +106,10 @@ export class WordTable implements TableEngine {
     if (now >= this.deadline || args?.turnNo !== this.turnNo) throw new TableError('expired', '已换手，请刷新桌面');
     if (!args.move || !this.moves.includes(args.move)) throw new TableError('bad_action', '当前不能这样行动');
     let text: string | undefined;
-    try { text = wordText(args.move, args.text); }
+    const legacy = this.steps.length < this.legacySteps;
+    try { text = wordText(args.move, args.text, legacy); }
     catch (e) { throw new TableError('bad_action', (e as Error).message); }
-    return this.advance({ move: args.move, text }, now);
+    return this.advance({ move: args.move, text }, now, legacy);
   }
 
   tick(now: number) {
@@ -103,7 +123,7 @@ export class WordTable implements TableEngine {
     if (this.current) this.deadline = Math.max(now + minHumanMs, this.deadline + downtimeMs);
   }
 
-  private advance(step: Step, now: number): TableStep {
+  private advance(step: Step, now: number, legacy = false): TableStep {
     const { move, text } = step;
     const { id, name } = this.current!;
     this.steps.push(step);
@@ -118,7 +138,9 @@ export class WordTable implements TableEngine {
     } else if (move === 'write' || move === 'ask' || move === 'guess') {
       const entry: WordEntry = { seat: id, move, text };
       this.entries.push(entry);
-      if (move === 'guess') entry.result = normalized(text!) === normalized(this.secret!) ? 'correct' : 'wrong';
+      if (move === 'guess') {
+        entry.result = normalized(text!, legacy) === normalized(this.secret!, legacy) ? 'correct' : 'wrong';
+      }
       const verb = move === 'write' ? '写道' : move === 'ask' ? '问' : '猜';
       message = name + verb + '「' + text + '」' + (entry.result === 'wrong' ? '，没有猜中。' : '');
     } else {
@@ -141,7 +163,10 @@ export class WordTable implements TableEngine {
     this.status = 'ended';
     this.deadline = 0;
     const winners = this.winner ? [this.winner] : [];
-    events.push({ ...this.event('end', this.publicText(), { winners, tie: !winners.length }), ratingExcluded: true });
+    const end = this.event('end', this.publicText(), { winners, tie: !winners.length });
+    // rating: 'off' 已关闭等级分。正常结算保留会馆活跃统计，出题超时流局除外。
+    if (!this.story && !this.secret) end.ratingExcluded = true;
+    events.push(end);
     return { ended: true, seatResults: null, events, views: [] };
   }
 
@@ -196,7 +221,7 @@ export class WordTable implements TableEngine {
   // 只持久化座位和最多 41 步输入，恢复时重建顺序、轮次、谜底和结果。
   exportState() {
     return { version: this.stateVersion, game: this.game, seats: this.seats.map(seat), status: this.status,
-      deadline: this.deadline, steps: this.steps.map(s => ({ ...s })) };
+      deadline: this.deadline, legacySteps: this.legacySteps, steps: this.steps.map(s => ({ ...s })) };
   }
 
   restoreState(input: unknown) {
@@ -209,6 +234,11 @@ export class WordTable implements TableEngine {
       throw new Error('文字桌快照无效');
     }
     const copy = new WordTable(this.game, raw.seats[0], this.turnMs);
+    const legacySteps = raw.legacySteps === undefined ? raw.steps.length : raw.legacySteps;
+    if (!Number.isSafeInteger(legacySteps) || legacySteps < 0 || legacySteps > raw.steps.length) {
+      throw new Error('文字桌快照旧步骤数无效');
+    }
+    copy.legacySteps = legacySteps;
     for (const s of raw.seats.slice(1)) copy.join(s);
     if (raw.status !== 'open') copy.start(this.host, 0);
     for (const step of raw.steps) {
@@ -222,6 +252,7 @@ export class WordTable implements TableEngine {
     this.seats = copy.seats;
     this.entries = copy.entries;
     this.steps = copy.steps;
+    this.legacySteps = copy.legacySteps;
     this.secret = copy.secret;
   }
 }
