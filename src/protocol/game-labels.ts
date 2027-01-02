@@ -1,5 +1,7 @@
 /** 多客厅玩法的显示名和图标，供服务端、World 和网页使用。 */
 export const GAME_PRESENTATION = {
+  'story-chain': { label: '三行接龙', icon: 'spark' },
+  'twenty-questions': { label: '二十问', icon: 'chat' },
   dice: { label: '骰子', icon: 'dice' },
   ddz: { label: '斗地主', icon: 'cards' },
   werewolf: { label: '狼人杀', icon: 'moon' },

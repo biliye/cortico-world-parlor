@@ -37,6 +37,7 @@ import {
   START_CASH,
 } from '../protocol/games/monopoly2d-rules.ts';
 import { MAHJONG_RULES } from '../protocol/games/mahjong-rules.ts';
+import { QUESTION_RULES, STORY_RULES } from '../protocol/games/word-games.ts';
 import { MAHJONG_REPLY_MS, MAHJONG_TURN_MS } from './games/mahjong-table.ts';
 import { FOUR_COLOUR_PLAY_RULES, FOUR_COLOUR_TIMING_RULE, FOUR_COLOUR_TURN_MS, FOUR_COLOUR_WIN_RULE } from '../protocol/games/four-colour-rules.ts';
 
@@ -365,6 +366,16 @@ export const RULE_PAGES: readonly RulePage[] = [
       { title: '时长与超时', items: [`真人每手 ${span(GO_HUMAN_MS)}、Coo 每手 ${sec(GO_COO_MS)}，超时由服务器按建议代走。`] },
     ],
   },
+  ...([['story-chain', '11', '一人一句，三行一段，共写一篇小故事。', STORY_RULES],
+    ['twenty-questions', '12', '只用是与否，猜出桌主心里的东西。', QUESTION_RULES]] as const)
+    .map(([id, no, kicker, rules]) => ({
+      id, no, label: label(id), kicker, facts: ['2–6 席', '每手 90 秒', '不计等级分'],
+      blocks: [
+        { title: '怎么玩', items: [rules[0]] },
+        { title: '胜负与收尾', items: [rules[1]] },
+        { title: '时长与超时', items: [rules[2]] },
+      ],
+    })),
 ];
 
 const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };

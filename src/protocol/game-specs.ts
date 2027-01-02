@@ -10,6 +10,7 @@ import { GO_RULES, GO_SIZE, isPoint as isGoPoint } from './games/go-rules.ts';
 import { AEROPLANE_RULES, PLANES_PER_SEAT } from './games/aeroplane-rules.ts';
 import { MAHJONG_DEFINITIONS } from './games/mahjong-definition.ts';
 import { FOUR_COLOUR_DEFINITION } from './games/four-colour-definition.ts';
+import { STORY_CHAIN, TWENTY_QUESTIONS } from './games/word-games.ts';
 
 export interface GameActionDecl {
   description: string;
@@ -463,6 +464,7 @@ const aeroplane: GameSpec = {
 
 export const GAME_SPECS: readonly GameSpec[] = [
   dice, ddz, werewolf, monopoly2d, gomoku, xiangqi, go, aeroplane, ...MAHJONG_DEFINITIONS, FOUR_COLOUR_DEFINITION,
+  STORY_CHAIN, TWENTY_QUESTIONS,
 ];
 
 const BY_ID = new Map(GAME_SPECS.map((game) => [game.id, game]));

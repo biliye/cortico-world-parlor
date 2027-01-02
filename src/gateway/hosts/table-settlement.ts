@@ -135,7 +135,7 @@ export async function settleTable(
     ? ratedSeatResults(seatResults == null ? 'winner' : 'rank', seatResults, engine.seatIds(), winnerSeatIds, data.tie === true)
     : seatRanks;
   const activityPlayers = activityResults && activityActions && engine.status === 'ended'
-    ? tableActivityPlayers(table.game, allSeats, activityResults, activityActions)
+    ? tableActivityPlayers(engine, allSeats, activityResults, activityActions)
     : [];
   // 围棋贴目会给空盘判胜。等级分也要求双方各主动落过一子。
   const goWithoutPlay = table.game === 'go' && seatRanks !== null && activityPlayers.length === 0;

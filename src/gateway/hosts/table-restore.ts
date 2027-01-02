@@ -85,7 +85,7 @@ export function hydrate(this: TableHostContext, row: TableRow): Promise<TableEng
 
 /** 只在牌局副本中采用当前席名；不改手牌、角色、版本或已写入的历史事件。 */
 export async function withCurrentNames(this: TableHostContext, engine: TableEngine): Promise<TableEngine> {
-  if (engine.stateVersion === 0 || !['ddz', 'werewolf'].includes(engine.game)) return engine;
+  if (engine.stateVersion === 0 || !['ddz', 'werewolf', 'story-chain', 'twenty-questions'].includes(engine.game)) return engine;
   const names = new Map((await this.seats.seats()).map(seat => [seat.id, seat.name]));
   const state = engine.exportState() as { seats: Array<{ id: string; name: string }> };
   if (!state.seats.some(seat => names.has(seat.id) && names.get(seat.id) !== seat.name)) return engine;

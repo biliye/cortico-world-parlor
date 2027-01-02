@@ -2,6 +2,10 @@
 
 鲸语茶室的独立多客厅网关，提供会馆大厅、牌桌、家长页与 PostgreSQL 存储。Coo 扩展仍通过 `cortico-world-parlor` 安装，并通过 HTTP 连接会馆。
 
+## 文字玩法升级
+
+三行接龙与二十问使用现有牌桌和通用动作接口。网关启动时自动迁移到 PostgreSQL schema 33，扩展 `tables_game_check` 以接受 `story-chain` 和 `twenty-questions`，保留旧玩法。升级前备份数据库与说书图片。需要回退到旧程序时，须恢复匹配的备份。二十问谜底在服务端快照中保存，出题者通过本人私视图读取，终局后公开。
+
 ## 家长页档案中转
 
 先升级多客厅网关，确认 `/healthz` 报告 `parent-archive-v1`，再升级 Coo 的 World，按需开启 `worlds.parlor.parentArchive` 并重启扩展。网关无需迁移 PostgreSQL。单间模式、旧版 World 和不提供本机档案的客户端不会接入此通道。未入座也可通过身份连接。
@@ -14,7 +18,7 @@ World 打开本机 SQLite 档案时会自动新增 `mail_notices` 表，记录�
 
 ## 说书插图配置
 
-升级前备份 PostgreSQL。schema 32 给场次增添图片计数，段落增添可空的有序内容块，并创建 story_images 表。旧程序无法直接打开升级后的库。生产回退需恢复对应备份或使用兼容 schema 32 的程序。
+schema 32 给场次增添图片计数，段落增添可空的有序内容块，并创建 story_images 表。
 
 - 设置网关进程的 `PARLOR_IMAGE_DIR` 指向可写、独占、持久化的目录，放在发布包与静态资源目录以外。不要把它映射到公共文件服务。未设置时仅启用文字功能。启用后核对 healthz 的 `story-images-v1`。多实例需要共用同一存储。随数据库备份或迁移目录中的 story-v1。
 - 网关使用 sharp 的平台二进制，请保留当前平台的可选依赖。反向代理仅对上传路径允许 8 MiB 和最多 60 秒。JPEG、PNG、GIF、WebP、AVIF 处理为静态 WebP，长边最多 512 和 2048 像素，两版合计不超过 2 MiB。只保留处理后的图片。单张限制 2000 万像素、单边 8192，最多 256 帧。按每场 10 张预留最多 20 MiB 加临时空间。

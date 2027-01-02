@@ -2,6 +2,7 @@
 
 import { tableCapacity } from '../../src/protocol/table-engine.ts';
 import { GAME_SPECS } from '../../src/protocol/game-specs.ts';
+import { STORY_RULES, QUESTION_RULES } from '../../src/protocol/games/word-games.ts';
 import type { GameId } from '../../src/protocol/game-labels.ts';
 import { MAHJONG_RULES } from '../../src/protocol/games/mahjong-rules.ts';
 import { AEROPLANE_RULES } from '../../src/protocol/games/aeroplane-rules.ts';
@@ -21,6 +22,14 @@ export interface GameDef {
 }
 
 const presentation = {
+  'story-chain': {
+    endScreen: true, blurb: '从第一句开始，接住上一位的故事，三行写成一段。',
+    foot: '2–6 人 · 共写九行', guide: STORY_RULES,
+  },
+  'twenty-questions': {
+    endScreen: true, blurb: '桌主想一个东西，其余人轮流提问或直接猜谜底。',
+    foot: '2–6 人 · 二十次机会', guide: QUESTION_RULES,
+  },
   dice: {
     endScreen: false,
     blurb: '两到四人，暗骰、可重掷两次，合计最高者赢。', foot: '暗骰 · 重掷 · 比点数',

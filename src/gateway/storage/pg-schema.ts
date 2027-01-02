@@ -18,7 +18,7 @@ import { STORY_SCHEMA_SQL } from './story-schema.ts';
 export const MAX_USER_ROOM_CAPACITY = 30;
 export const HALL_CAPACITY = 1500;
 
-export const PG_SCHEMA_VERSION = 32;
+export const PG_SCHEMA_VERSION = 33;
 
 export const PG_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -729,5 +729,11 @@ CREATE INDEX IF NOT EXISTS ix_accounts_player_active ON accounts(player_coo_id)
       published BOOLEAN NOT NULL DEFAULT FALSE,
       UNIQUE (round_id, upload_key)
     );
+  ` },
+  { version: 33, name: 'tables-word-games', sql: `
+    ALTER TABLE tables DROP CONSTRAINT tables_game_check;
+    ALTER TABLE tables ADD CONSTRAINT tables_game_check
+      CHECK (game IN ('dice','ddz','monopoly','werewolf','monopoly2d','gomoku','xiangqi','go','aeroplane',
+        'mahjong-sichuan','mahjong-guangdong','four-colour','story-chain','twenty-questions'));
   ` },
 ];
