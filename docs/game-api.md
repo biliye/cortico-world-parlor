@@ -187,6 +187,9 @@ state 的 availableActions 只根据本人私视图生成；旁观者得到公�
   12 轮共 48 手。掷骰 60 秒，落在无主地产时另有 20 秒购买窗。终局按现金 + 地产原价 85% 排名，
   同分并列。动作必须带桌面上的 `turnNo`，只用局内金币。旧桌继续用 16 格地图，打满 6 轮共 24 手结算。
   开局先手由引擎随机抽。
+- **三行接龙**（`story-chain`）：2–6 人，桌主起笔。按座次轮流用 `write` 写一句（`params.text` 最多 100 字）或 `pass` 留白。每三行一段，九行收笔，`table.entries` 保留全部行和作者。超时留白。
+- **二十问**（`twenty-questions`）：2–6 人，桌主用 `secret` 出题（仅本人可读 `tablePrivate.secret`）。其他玩家轮流用 `ask` 提问、`guess` 猜答案或 `pass` 跳过。桌主用 `yes` 或 `no` 回答，答复超时记为未答。提问、直接猜、跳过或提问者超时均消耗一次机会。出题超时流局。第 20 次若是提问，等答复结束后再结算。猜中者胜，否则桌主胜。终局揭晓 `table.answer`。出题和直接猜限 24 字，提问限 60 字，用 `params.text` 传入。判定按 NFKC 归一化后忽略大小写和空白，不处理同义词。
+  两款文字玩法均不计等级分。每手 90 秒，使用最新 `revision` 和 `params.turnNo`。每次换手都增加 `turnNo`，与提问次数分开。示例为 `parlor_game_action {table:"t-example",revision:4,action:"ask",params:{turnNo:2,text:"它是活的吗？"}}`。只向出题动作提交谜底，普通聊天对其他人可见。
 - **再来一局**：结算页的「再来一局」走 `table_rematch` —— 本厅已有同玩法、
   还开着、没坐满的桌就并进去，没有才开一张新的。**不复用刚结束的那张桌**：
   `table_finalizations` 以桌号为主键，同一张桌打第二局会撞主键，也会让 `settle()` 的幂等守卫

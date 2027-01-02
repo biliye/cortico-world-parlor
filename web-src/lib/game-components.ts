@@ -49,6 +49,7 @@ function lazyGame(loader: () => Promise<Component>): Component {
 const Monopoly2dGame = lazyGame(() => import('../components/games/Monopoly2dGame.vue'));
 const loadMahjong = () => import('../components/games/MahjongGame.vue');
 const MahjongGame = lazyGame(loadMahjong);
+const WordGame = lazyGame(() => import('../components/games/WordGame.vue'));
 
 /** 当前桌的素材在等待开局时就可以请求。 */
 export function preloadTableArt(game: string | undefined): void {
@@ -60,6 +61,8 @@ export function preloadTableArt(game: string | undefined): void {
 }
 
 const COMPONENTS: Record<string, Component> = {
+  'story-chain': WordGame,
+  'twenty-questions': WordGame,
   ddz: DdzGame,
   'mahjong-sichuan': MahjongGame,
   'mahjong-guangdong': MahjongGame,

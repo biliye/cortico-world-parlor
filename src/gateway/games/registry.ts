@@ -12,6 +12,7 @@ import { WerewolfTable } from './werewolf-table.ts';
 import { AeroplaneTable } from './aeroplane-table.ts';
 import { MahjongTable } from './mahjong-table.ts';
 import { FourColourTable } from './four-colour-table.ts';
+import { WordTable } from './word-table.ts';
 
 export interface GameCreateContext {
   /** 开桌者：id/name 之外带服务端席位类型与客户端能力版本（狼人杀开局校验用）。 */
@@ -31,6 +32,8 @@ export interface GameCreateContext {
 export type GameDefinition = GameSpec & { create(ctx: GameCreateContext): TableEngine };
 
 const factories: Record<GameId, GameDefinition['create']> = {
+  'story-chain': ({ host, turnMs }) => new WordTable('story-chain', host, turnMs),
+  'twenty-questions': ({ host, turnMs }) => new WordTable('twenty-questions', host, turnMs),
   dice: (ctx) => new DiceTable({
     host: ctx.host,
     now: ctx.now,

@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { GAME_SPECS } from '../src/protocol/game-specs.ts';
+import { WordTable } from '../src/gateway/games/word-table.ts';
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const seat = { id: 's1', cooId: 'sample', name: '小满', kind: 'human' };
 const wolfTable = { id: 'wolf', game: 'werewolf', status: 'open', seats: [], capacity: 9 };
 
-async function open(room, recommended = false) {
+async function open(room, recommended = false, fixture = null) {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -29,9 +30,15 @@ async function open(room, recommended = false) {
     }
     if (path.endsWith('/stream')) return route.fulfill({ contentType: 'text/event-stream', body: ': ok\n\n' });
     if (path.endsWith('/location')) return route.fulfill({ json: { room, seat } });
+    if (fixture && path.endsWith('/action')) {
+      const body = route.request().postDataJSON();
+      fixture.play(body);
+      return route.fulfill({ json: { ok: true, seq: fixture.revision, ...fixture.snapshot() } });
+    }
     if (path.endsWith('/room')) return route.fulfill({ json: {
       id: room, name: '测试', seat, seats: [seat], latest: 0, now: Date.now(),
       tables: room === 'hall' ? [] : [wolfTable], events: [], online: [],
+      ...fixture?.snapshot(),
     } });
     const rooms = recommended ? [
       { id: 'test', name: '推荐', seats: 12, capacity: 30, mine: true, games: ['werewolf'] },
@@ -40,7 +47,7 @@ async function open(room, recommended = false) {
     return route.fulfill({ json: { rooms, items: [], events: [], messages: [], announcements: [],
       news: [], seats: [], recruitments: [], capabilities: [] } });
   });
-  await page.goto('https://parlor.test/play?room=' + room);
+  await page.goto('https://parlor.test/play?room=' + room + (fixture ? '&view=table&table=test' : ''));
   return { page, errors };
 }
 
@@ -151,11 +158,66 @@ async function checkHall(recommended) {
   await page.close();
 }
 
+async function checkWordTable(game, host) {
+  const story = game === 'story-chain';
+  const other = { id: 's2', name: '小雪' };
+  const engine = new WordTable(game, host ? seat : other);
+  engine.join(host ? other : seat);
+  engine.start(engine.host, Date.now());
+  const spec = GAME_SPECS.find(item => item.id === game);
+  const fixture = {
+    revision: 3,
+    snapshot() {
+      const table = { ...engine.public(), id: 'test', revision: this.revision, text: engine.publicText() };
+      const tablePrivate = { ...engine.view(seat.id), tableId: table.id, revision: this.revision };
+      return { table, tables: [table], tablePrivate };
+    },
+    play(body) {
+      assert.equal(body.type, spec.actionType);
+      assert.equal(body.table, 'test');
+      assert.equal(body.revision, this.revision);
+      assert.ok(body.requestId);
+      engine.act(seat.id, spec.toAction(body), Date.now());
+      this.revision++;
+      if (body.move === 'secret') {
+        engine.act(other.id, { move: 'ask', text: '能装水吗？', turnNo: 2 }, Date.now());
+        this.revision++;
+      }
+    },
+  };
+  if (!host) engine.act(other.id, { move: 'secret', text: '茶壶', turnNo: 1 }, Date.now());
+  const { page, errors } = await open('sample', false, fixture);
+  const board = page.locator('.word-game');
+  const click = name => board.getByRole('button', { name, exact: true }).click();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await board.waitFor();
+    assert.ok(await board.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  if (!host) {
+    assert.ok(!(await board.innerText()).includes('茶壶'));
+    await click('直接猜');
+  }
+  await board.locator('input').fill(story ? '忽然下起了雨。' : '茶壶');
+  await click(story ? '写下这一句' : host ? '封存谜底' : '猜谜底');
+  if (story) await board.getByText('忽然下起了雨。').waitFor();
+  else if (host) {
+    await click('是');
+    await board.getByText('是', { exact: true }).and(board.locator('.clue b')).waitFor();
+    assert.equal(await board.locator('.clue b').innerText(), '是');
+  } else await board.getByText('再来一局').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 try {
+  await checkWordTable('story-chain', true);
+  await checkWordTable('twenty-questions', true);
+  await checkWordTable('twenty-questions', false);
   await checkRoom();
   await checkHall(false);
   await checkHall(true);
-  console.log('客厅、聊天与牌桌断点，大厅明暗主题、快速匹配、收藏与我的客厅通过。');
+  console.log('三行接龙与二十问操作，客厅、聊天与牌桌断点，大厅明暗主题、快速匹配、收藏与我的客厅通过。');
 } finally {
   await browser.close();
 }

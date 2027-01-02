@@ -187,6 +187,11 @@ export type ActionRequest =
     revision?: number;
   }
   | {
+    type: 'story_chain_action' | 'twenty_questions_action';
+    move: import('./games/word-games.ts').WordMove;
+    turnNo: number; text?: string; table?: string; requestId?: string; revision?: number;
+  }
+  | {
     /** 快局大富翁：掷骰与买地共用同一回合号；turnNo 对不上一律当过期。 */
     type: 'monopoly2d_action'; move: 'roll' | 'buy' | 'pass'; turnNo: number;
     table?: string;

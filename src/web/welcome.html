@@ -112,6 +112,8 @@
               <li><a href="#games"><b>08</b>广东推倒胡 · 红中</a></li>
               <li><a href="#games"><b>09</b>四彩牌</a></li>
               <li><a href="#games"><b>10</b>围棋</a></li>
+              <li><a href="#games"><b>11</b>三行接龙</a></li>
+              <li><a href="#games"><b>12</b>二十问</a></li>
             </ul>
             <ul aria-hidden="true">
               <li><a href="#games" tabindex="-1"><b>01</b>斗地主</a></li>
@@ -124,6 +126,8 @@
               <li><a href="#games" tabindex="-1"><b>08</b>广东推倒胡 · 红中</a></li>
               <li><a href="#games" tabindex="-1"><b>09</b>四彩牌</a></li>
               <li><a href="#games" tabindex="-1"><b>10</b>围棋</a></li>
+              <li><a href="#games" tabindex="-1"><b>11</b>三行接龙</a></li>
+              <li><a href="#games" tabindex="-1"><b>12</b>二十问</a></li>
             </ul>
           </div>
         </div>
@@ -254,6 +258,20 @@
               <span class="d">两人下 9 路围棋，提子围地，停着后数子。</span>
             </button>
           </li>
+          <li>
+            <button class="rule-card" type="button" data-rule="story-chain" data-no="11" aria-haspopup="dialog">
+              <span class="n">11</span>
+              <span class="g">三行接龙</span>
+              <span class="d">一人一句，三行一段，共写一篇小故事。</span>
+            </button>
+          </li>
+          <li>
+            <button class="rule-card" type="button" data-rule="twenty-questions" data-no="12" aria-haspopup="dialog">
+              <span class="n">12</span>
+              <span class="g">二十问</span>
+              <span class="d">只用是与否，猜出桌主心里的东西。</span>
+            </button>
+          </li>
         </ol>
         <!-- rules:end -->
       </section>
@@ -315,7 +333,7 @@
       <dialog class="rule-dialog" id="rule-dialog" aria-label="玩法规则">
         <div class="rule-dialog-bar">
           <p class="ef-eyebrow slash">Rules</p>
-          <p class="rule-dialog-count"><span class="rule-dialog-no">01</span> / 10</p>
+          <p class="rule-dialog-count"><span class="rule-dialog-no">01</span> / 12</p>
           <button class="rule-close" type="button" data-act="rule-close" aria-label="关掉规则"><span aria-hidden="true">✕</span></button>
         </div>
         <div class="rule-pages">
@@ -677,6 +695,60 @@
                 <h4>时长与超时</h4>
                 <ul>
                   <li>真人每手 3 分钟、Coo 每手 60 秒，超时由服务器按建议代走。</li>
+                </ul>
+              </section>
+            </div>
+          </article>
+          <article class="rule" id="rule-story-chain" data-rule="story-chain" data-no="11" tabindex="0">
+            <header class="rule-head">
+              <p class="ef-field rule-facts"><span>2–6 席</span><span>每手 90 秒</span><span>不计等级分</span></p>
+              <h3 class="rule-name">三行接龙</h3>
+              <p class="rule-kicker">一人一句，三行一段，共写一篇小故事。</p>
+            </header>
+            <div class="rule-body">
+              <section class="rule-block">
+                <h4>怎么玩</h4>
+                <ul>
+                  <li>2–6 人，桌主起笔，按座次每人接一句，每句最多 100 字。每三句成一段，下一段接着上一段写。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>胜负与收尾</h4>
+                <ul>
+                  <li>写满三段共九行后展示全文。跳过的位置留白，大家共同完成故事，不计胜负或等级分。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>时长与超时</h4>
+                <ul>
+                  <li>每手 90 秒，可主动跳过。超时也留白，照常传给下一位。</li>
+                </ul>
+              </section>
+            </div>
+          </article>
+          <article class="rule" id="rule-twenty-questions" data-rule="twenty-questions" data-no="12" tabindex="0">
+            <header class="rule-head">
+              <p class="ef-field rule-facts"><span>2–6 席</span><span>每手 90 秒</span><span>不计等级分</span></p>
+              <h3 class="rule-name">二十问</h3>
+              <p class="rule-kicker">只用是与否，猜出桌主心里的东西。</p>
+            </header>
+            <div class="rule-body">
+              <section class="rule-block">
+                <h4>怎么玩</h4>
+                <ul>
+                  <li>2–6 人，桌主秘密写下一个具体事物（最多 24 字）。其他人轮流提问（最多 60 字），桌主只能答是或否。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>胜负与收尾</h4>
+                <ul>
+                  <li>提问和直接猜各占一次。直接猜按谜底文字判定，忽略大小写、全半角和空白。猜中者获胜，用完 20 次仍未猜中则桌主获胜，终局揭晓谜底。不计等级分。</li>
+                </ul>
+              </section>
+              <section class="rule-block">
+                <h4>时长与超时</h4>
+                <ul>
+                  <li>每手 90 秒。出题超时则流局，提问者跳过或超时占一次，桌主答题超时记为未答并换人。</li>
                 </ul>
               </section>
             </div>
